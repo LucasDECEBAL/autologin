@@ -169,7 +169,7 @@ fn replace_once(temporary: &Path, target: &Path) -> std::io::Result<()> {
         // La suppression puis le renommage gardent un etat coherent, avec les
         // memes tentatives que Python.
         fs::remove_file(target)?;
-        return fs::rename(temporary, target);
+        fs::rename(temporary, target)
     }
     #[cfg(not(windows))]
     {
