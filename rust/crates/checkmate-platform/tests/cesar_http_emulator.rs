@@ -9,8 +9,10 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use checkmate_core::config::{self, Config, DefaultPaths};
+use checkmate_core::detection;
 use checkmate_platform::cesar_http::{CesarHttp, SESSION_COOKIE};
 use checkmate_platform::cookies::CookieJar;
+use time::{Date, Month};
 
 struct Server {
     child: Child,
@@ -95,6 +97,11 @@ fn se_connecte_a_l_emulateur_et_garde_le_cookie() {
         saved.get("127.0.0.1", SESSION_COOKIE).is_some(),
         "cookie PHPSESSID non enregistre"
     );
+    let today = Date::from_calendar_date(2026, Month::November, 16).expect("date");
+    let signal = detection::calendar_signal(&dashboard.body, today)
+        .expect("calendrier")
+        .expect("emargement ouvert");
+    assert_eq!(signal.label, "Mathematiques");
 
     let _ = std::fs::remove_dir_all(&directory);
 }
