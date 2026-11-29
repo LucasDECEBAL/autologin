@@ -1,0 +1,167 @@
+{
+  "domain": "detection",
+  "description": "Cas de detection du calendrier CESAR et de la cle de signal. Rejoues par checkmate_watcher.http_session et checkmate-core::detection.",
+  "cases": [
+    {
+      "name": "detecte_ligne_ouverte",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[{&quot;uuid&quot;: &quot;c1&quot;, &quot;description&quot;: &quot;Mathematiques&quot;, &quot;attendanceSheetLines&quot;: [{&quot;uuid&quot;: &quot;l1&quot;, &quot;createdAt&quot;: 1700000000000, &quot;signingOff&quot;: true, &quot;signature&quot;: {&quot;signed&quot;: false}, &quot;planningGroupSubscription&quot;: {&quot;studentRegistration&quot;: {&quot;uuid&quot;: &quot;etudiant&quot;}}}]}]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "label": "Mathematiques",
+        "key": "10a74aed11da43cc"
+      }
+    },
+    {
+      "name": "ligne_expiree",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[{&quot;uuid&quot;: &quot;c1&quot;, &quot;description&quot;: &quot;Mathematiques&quot;, &quot;attendanceSheetLines&quot;: [{&quot;uuid&quot;: &quot;l1&quot;, &quot;createdAt&quot;: 1700000000000, &quot;signingOff&quot;: true, &quot;signature&quot;: {&quot;signed&quot;: false}, &quot;planningGroupSubscription&quot;: {&quot;studentRegistration&quot;: {&quot;uuid&quot;: &quot;etudiant&quot;}}}]}]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700004000\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "signal": null
+      }
+    },
+    {
+      "name": "ligne_deja_signee",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[{&quot;uuid&quot;: &quot;c1&quot;, &quot;description&quot;: &quot;Mathematiques&quot;, &quot;attendanceSheetLines&quot;: [{&quot;uuid&quot;: &quot;l1&quot;, &quot;createdAt&quot;: 1700000000000, &quot;signingOff&quot;: true, &quot;signature&quot;: {&quot;signed&quot;: true}, &quot;planningGroupSubscription&quot;: {&quot;studentRegistration&quot;: {&quot;uuid&quot;: &quot;etudiant&quot;}}}]}]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "signal": null
+      }
+    },
+    {
+      "name": "emargement_non_ouvert",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[{&quot;uuid&quot;: &quot;c1&quot;, &quot;description&quot;: &quot;Mathematiques&quot;, &quot;attendanceSheetLines&quot;: [{&quot;uuid&quot;: &quot;l1&quot;, &quot;createdAt&quot;: 1700000000000, &quot;signingOff&quot;: false, &quot;signature&quot;: {&quot;signed&quot;: false}, &quot;planningGroupSubscription&quot;: {&quot;studentRegistration&quot;: {&quot;uuid&quot;: &quot;etudiant&quot;}}}]}]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "signal": null
+      }
+    },
+    {
+      "name": "autre_etudiant",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[{&quot;uuid&quot;: &quot;c1&quot;, &quot;description&quot;: &quot;Mathematiques&quot;, &quot;attendanceSheetLines&quot;: [{&quot;uuid&quot;: &quot;l1&quot;, &quot;createdAt&quot;: 1700000000000, &quot;signingOff&quot;: true, &quot;signature&quot;: {&quot;signed&quot;: false}, &quot;planningGroupSubscription&quot;: {&quot;studentRegistration&quot;: {&quot;uuid&quot;: &quot;etudiant&quot;}}}]}]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;autre&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "signal": null
+      }
+    },
+    {
+      "name": "libelle_repli",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[{&quot;uuid&quot;: &quot;c1&quot;, &quot;attendanceSheetLines&quot;: [{&quot;uuid&quot;: &quot;l1&quot;, &quot;createdAt&quot;: 1700000000000, &quot;signingOff&quot;: true, &quot;signature&quot;: {&quot;signed&quot;: false}, &quot;planningGroupSubscription&quot;: {&quot;studentRegistration&quot;: {&quot;uuid&quot;: &quot;etudiant&quot;}}}], &quot;schoolSubject&quot;: {&quot;shortName&quot;: &quot;Histoire&quot;}}]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "label": "Histoire",
+        "key": "10a74aed11da43cc"
+      }
+    },
+    {
+      "name": "calendrier_absent",
+      "op": "calendar",
+      "input": {
+        "html": "<html></html>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "error": "TransportError",
+        "message": "calendrier CESAR absent de la reponse HTTP"
+      }
+    },
+    {
+      "name": "attributs_incomplets",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[]\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "error": "TransportError",
+        "message": "attributs du calendrier CESAR incomplets"
+      }
+    },
+    {
+      "name": "json_cours_invalide",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"pas du json\" data-tui-calendar-student-registration-value=\"{&quot;uuid&quot;: &quot;etudiant&quot;}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "error": "TransportError",
+        "message": "JSON des cours invalide"
+      }
+    },
+    {
+      "name": "etudiant_absent",
+      "op": "calendar",
+      "input": {
+        "html": "<div data-tui-calendar-event-lesson-schedules-value=\"[]\" data-tui-calendar-student-registration-value=\"{}\" data-tui-calendar-max-time-attendance-value=\"60\" data-tui-calendar-time-server-value=\"1700000030\"></div>",
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "error": "TransportError",
+        "message": "identifiant etudiant absent du calendrier"
+      }
+    },
+    {
+      "name": "cle_uuid",
+      "op": "signal_key",
+      "input": {
+        "payload": {
+          "course_uuid": "c1",
+          "line_uuid": "l1",
+          "label": "x",
+          "row": "1"
+        },
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "key": "10a74aed11da43cc"
+      }
+    },
+    {
+      "name": "cle_repli",
+      "op": "signal_key",
+      "input": {
+        "payload": {
+          "label": "Mathematiques",
+          "row": "1700000000000"
+        },
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "key": "4aa2ed50684afcb0"
+      }
+    },
+    {
+      "name": "cle_repli_action",
+      "op": "signal_key",
+      "input": {
+        "payload": {
+          "action": "signer",
+          "label": "Mathematiques",
+          "row": "42"
+        },
+        "today": "2026-11-16"
+      },
+      "expect": {
+        "key": "2741612d0d48ecf9"
+      }
+    }
+  ]
+}

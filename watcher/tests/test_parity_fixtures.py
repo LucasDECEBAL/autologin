@@ -8,17 +8,19 @@ comportement reel de `checkmate_watcher` et qu'ils ne derivent pas.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
+from checkmate_watcher.cesar import signal_key
 from checkmate_watcher.config import ConfigError, load_config
 from checkmate_watcher.http_session import (
     HttpTransportError,
     classify_response,
     csrf_token,
     cvec_fields,
+    detect_signal,
     is_login_path,
     login_fields,
 )
@@ -50,7 +52,14 @@ from checkmate_watcher.updates import (
 )
 
 FIXTURES = Path(__file__).resolve().parents[2] / "rust" / "fixtures" / "parity"
-DOMAINS = ("config", "schedule", "login", "release_notes", "updates")
+DOMAINS = (
+    "config",
+    "schedule",
+    "login",
+    "detection",
+    "release_notes",
+    "updates",
+)
 
 
 def _load(domain: str) -> dict:
@@ -173,6 +182,23 @@ def _login(case, defaults, monkeypatch, tmp_path):
         except HttpTransportError as error:
             return {"error": "TransportError", "message": str(error)}
         return {"value": None}
+    raise AssertionError(f"operation inconnue : {op}")
+
+
+def _detection(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    op = case["op"]
+    if op == "calendar":
+        try:
+            signal = detect_signal(data["html"])
+        except HttpTransportError as error:
+            return {"error": "TransportError", "message": str(error)}
+        if signal is None:
+            return {"signal": None}
+        return {"label": signal.label, "key": signal.key}
+    if op == "signal_key":
+        today = date.fromisoformat(data["today"])
+        return {"key": signal_key(data["payload"], today)}
     raise AssertionError(f"operation inconnue : {op}")
 
 
@@ -301,6 +327,7 @@ HANDLERS = {
     ),
     "schedule": _schedule,
     "login": _login,
+    "detection": _detection,
     "release_notes": _release_notes,
     "updates": _updates,
 }

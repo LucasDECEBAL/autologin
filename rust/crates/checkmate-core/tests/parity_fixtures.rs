@@ -10,18 +10,27 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use checkmate_core::config::{self, Config, DefaultPaths};
+use checkmate_core::detection;
 use checkmate_core::html;
 use checkmate_core::login;
 use checkmate_core::policy::update_policy;
 use checkmate_core::release_notes;
 use checkmate_core::schedule::{self, Schedule};
+use checkmate_core::signal::{self, SignalPayload};
 use checkmate_core::state::State;
 use checkmate_core::updates::{self, Asset, Release, Version};
 use serde_json::{Value, json};
-use time::PrimitiveDateTime;
 use time::macros::format_description;
+use time::{Date, PrimitiveDateTime};
 
-const DOMAINS: [&str; 5] = ["config", "schedule", "login", "release_notes", "updates"];
+const DOMAINS: [&str; 6] = [
+    "config",
+    "schedule",
+    "login",
+    "detection",
+    "release_notes",
+    "updates",
+];
 
 fn fixture_path(domain: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -253,6 +262,37 @@ fn run_login(case: &Value) -> Value {
     }
 }
 
+fn date_of(value: &Value, key: &str) -> Date {
+    let pattern = format_description!("[year]-[month]-[day]");
+    Date::parse(&text(value, key), &pattern)
+        .unwrap_or_else(|error| panic!("date {key} invalide : {error}"))
+}
+
+fn run_detection(case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "calendar" => {
+            match detection::calendar_signal(&text(input, "html"), date_of(input, "today")) {
+                Ok(Some(signal)) => json!({"label": signal.label, "key": signal.key}),
+                Ok(None) => json!({"signal": null}),
+                Err(message) => json!({"error": "TransportError", "message": message}),
+            }
+        }
+        "signal_key" => {
+            let payload = &input["payload"];
+            let parsed = SignalPayload {
+                course_uuid: text(payload, "course_uuid"),
+                line_uuid: text(payload, "line_uuid"),
+                label: text(payload, "label"),
+                row: text(payload, "row"),
+                action: text(payload, "action"),
+            };
+            json!({"key": signal::signal_key(&parsed, date_of(input, "today"))})
+        }
+        other => panic!("operation de detection inconnue : {other}"),
+    }
+}
+
 fn notes_payload() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
@@ -423,6 +463,7 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
         "config" => run_config(case),
         "schedule" => run_schedule(defaults, case),
         "login" => run_login(case),
+        "detection" => run_detection(case),
         "release_notes" => run_release_notes(case),
         "updates" => run_updates(case),
         other => panic!("domaine inconnu : {other}"),
