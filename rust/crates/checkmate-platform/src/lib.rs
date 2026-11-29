@@ -32,6 +32,7 @@ pub mod signature_helper;
 pub mod state_io;
 pub mod support_io;
 pub mod tray;
+pub mod watcher_engine;
 pub mod update_io;
 
 /// Plateforme de compilation, pour les journaux et le diagnostic.
