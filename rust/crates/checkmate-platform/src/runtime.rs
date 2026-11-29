@@ -216,6 +216,7 @@ fn unix_now() -> i64 {
 /// Service local en cours.
 pub struct RuntimeService {
     path: PathBuf,
+    port: u16,
     shutdown: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -236,29 +237,29 @@ impl RuntimeService {
         let port = listener.local_addr()?.port();
         let token = new_token();
         write_runtime(&path, port, &token)?;
-        listener.set_nonblocking(true)?;
         let shutdown = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&shutdown);
         let thread = std::thread::spawn(move || {
+            // Accept bloquant : aucun reveil periodique au repos. L'arret est
+            // declenche par une connexion locale qui debloque `accept`.
             while !stop_flag.load(Ordering::Acquire) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        let snapshot = Arc::clone(&snapshot);
-                        let context = context.clone();
-                        let token = token.clone();
-                        std::thread::spawn(move || {
-                            let _ = serve(stream, &snapshot, &context, &token);
-                        });
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+                let Ok((stream, _)) = listener.accept() else {
+                    break;
+                };
+                if stop_flag.load(Ordering::Acquire) {
+                    break;
                 }
+                let snapshot = Arc::clone(&snapshot);
+                let context = context.clone();
+                let token = token.clone();
+                std::thread::spawn(move || {
+                    let _ = serve(stream, &snapshot, &context, &token);
+                });
             }
         });
         Ok(Self {
             path,
+            port,
             shutdown,
             thread: Some(thread),
         })
@@ -268,6 +269,9 @@ impl RuntimeService {
 impl Drop for RuntimeService {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Release);
+        // Debloque l'accept bloquant sans attente active.
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let _ = TcpStream::connect_timeout(&address, std::time::Duration::from_millis(200));
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -329,6 +333,8 @@ fn serve(
     context: &ActionContext,
     token: &str,
 ) -> std::io::Result<()> {
+    // Une connexion muette ne doit pas immobiliser un thread.
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
