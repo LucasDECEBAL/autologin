@@ -1070,10 +1070,12 @@ mod tests {
 
     #[test]
     fn refuse_un_endpoint_invalide() {
-        assert!(load(&format!(
-            "{MINIMAL}[broadcast]\nendpoint = \"ftp://exemple\""
-        ))
-        .is_err());
+        assert!(
+            load(&format!(
+                "{MINIMAL}[broadcast]\nendpoint = \"ftp://exemple\""
+            ))
+            .is_err()
+        );
     }
 
     #[test]
