@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from checkmate_watcher import cli
@@ -39,7 +40,7 @@ def test_commande_transmet_les_drapeaux():
         "/opt/checkmate",
         "run",
         "--config",
-        "/tmp/config.toml",
+        str(Path("/tmp/config.toml").expanduser()),
         "--once",
         "--dry-run",
         "--auto",

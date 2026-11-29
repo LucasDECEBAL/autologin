@@ -291,6 +291,7 @@ fn set_private(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)]
 fn set_private(_path: &Path) -> io::Result<()> {
     Ok(())
 }
