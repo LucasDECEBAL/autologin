@@ -7,7 +7,8 @@
 
 use std::fmt;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+use time::macros::format_description;
+use time::{Date, Duration, PrimitiveDateTime, Time, Weekday};
 
 /// Noms de jours acceptes, indexes comme `datetime.weekday()` (lundi = 0).
 pub const DAY_NAMES: [(&str, u8); 7] = [
@@ -41,25 +42,26 @@ impl std::error::Error for ScheduleError {}
 /// Une plage `[debut, fin)` dans une journee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
-    pub start: NaiveTime,
-    pub end: NaiveTime,
+    pub start: Time,
+    pub end: Time,
 }
 
 impl Window {
     /// L'instant appartient a la plage, fin exclue.
     #[must_use]
-    pub fn contains(&self, moment: NaiveTime) -> bool {
+    pub fn contains(&self, moment: Time) -> bool {
         self.start <= moment && moment < self.end
     }
 }
 
 impl fmt::Display for Window {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let pattern = format_description!("[hour]:[minute]");
         write!(
             formatter,
             "{}-{}",
-            self.start.format("%H:%M"),
-            self.end.format("%H:%M")
+            self.start.format(&pattern).unwrap_or_default(),
+            self.end.format(&pattern).unwrap_or_default()
         )
     }
 }
@@ -82,17 +84,28 @@ impl Default for Schedule {
     }
 }
 
+fn weekday_index(day: Date) -> u8 {
+    match day.weekday() {
+        Weekday::Monday => 0,
+        Weekday::Tuesday => 1,
+        Weekday::Wednesday => 2,
+        Weekday::Thursday => 3,
+        Weekday::Friday => 4,
+        Weekday::Saturday => 5,
+        Weekday::Sunday => 6,
+    }
+}
+
 impl Schedule {
     /// Le jour est couvert par le planning.
     #[must_use]
-    pub fn covers(&self, moment: NaiveDateTime) -> bool {
-        let weekday = u8::try_from(moment.weekday().num_days_from_monday()).unwrap_or(7);
-        self.days.contains(&weekday)
+    pub fn covers(&self, moment: PrimitiveDateTime) -> bool {
+        self.days.contains(&weekday_index(moment.date()))
     }
 
     /// Plage active a cet instant, ou `None`.
     #[must_use]
-    pub fn active_window(&self, moment: NaiveDateTime) -> Option<Window> {
+    pub fn active_window(&self, moment: PrimitiveDateTime) -> Option<Window> {
         if !self.enabled || !self.covers(moment) {
             return None;
         }
@@ -105,23 +118,24 @@ impl Schedule {
 
     /// Cle stable d'un creneau : date ISO et index de plage.
     #[must_use]
-    pub fn window_key(&self, moment: NaiveDateTime) -> Option<String> {
+    pub fn window_key(&self, moment: PrimitiveDateTime) -> Option<String> {
         if !self.enabled {
             return None;
         }
         let window = self.active_window(moment)?;
         let index = self.windows.iter().position(|item| *item == window)?;
-        Some(format!("{}#{index}", moment.date().format("%Y-%m-%d")))
+        let pattern = format_description!("[year]-[month]-[day]");
+        Some(format!("{}#{index}", moment.date().format(&pattern).ok()?))
     }
 
     /// Prochain debut de plage strictement apres cet instant.
     #[must_use]
-    pub fn next_start(&self, moment: NaiveDateTime) -> Option<NaiveDateTime> {
+    pub fn next_start(&self, moment: PrimitiveDateTime) -> Option<PrimitiveDateTime> {
         if !self.enabled {
             return None;
         }
         for offset in 0..8 {
-            let day = moment.date().checked_add_days(chrono::Days::new(offset))?;
+            let day = moment.date().checked_add(Duration::days(offset))?;
             if !self.covers_day(day) {
                 continue;
             }
@@ -135,11 +149,11 @@ impl Schedule {
     /// Delai avant la prochaine ouverture, au moins une seconde.
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
-    pub fn seconds_until_next(&self, moment: NaiveDateTime) -> f64 {
+    pub fn seconds_until_next(&self, moment: PrimitiveDateTime) -> f64 {
         match self.next_start(moment) {
             None => 3600.0,
             Some(next) => {
-                let seconds = (next - moment).num_milliseconds() as f64 / 1000.0;
+                let seconds = (next - moment).whole_milliseconds() as f64 / 1000.0;
                 seconds.max(1.0)
             }
         }
@@ -166,16 +180,15 @@ impl Schedule {
         format!("{days} {windows}")
     }
 
-    fn covers_day(&self, day: NaiveDate) -> bool {
-        let weekday = u8::try_from(day.weekday().num_days_from_monday()).unwrap_or(7);
-        self.days.contains(&weekday)
+    fn covers_day(&self, day: Date) -> bool {
+        self.days.contains(&weekday_index(day))
     }
 
-    fn first_start_after(&self, day: NaiveDate, moment: NaiveDateTime) -> Option<NaiveDateTime> {
+    fn first_start_after(&self, day: Date, moment: PrimitiveDateTime) -> Option<PrimitiveDateTime> {
         let mut windows = self.windows.clone();
         windows.sort_by_key(|window| window.start);
         for window in windows {
-            let candidate = day.and_time(window.start);
+            let candidate = PrimitiveDateTime::new(day, window.start);
             if candidate > moment {
                 return Some(candidate);
             }
@@ -185,22 +198,22 @@ impl Schedule {
 }
 
 /// Lit `HH:MM`, avec les memes refus que Python.
-pub fn parse_time(value: &str) -> Result<NaiveTime, ScheduleError> {
+pub fn parse_time(value: &str) -> Result<Time, ScheduleError> {
     let text = value.trim();
     let Some((hours, minutes)) = text.split_once(':') else {
         return Err(ScheduleError(format!(
             "heure invalide : {value:?} (attendu HH:MM)"
         )));
     };
-    let hours = hours.trim().parse::<u32>();
-    let minutes = minutes.trim().parse::<u32>();
+    let hours = hours.trim().parse::<u8>();
+    let minutes = minutes.trim().parse::<u8>();
     let (Ok(hours), Ok(minutes)) = (hours, minutes) else {
         return Err(ScheduleError(format!(
             "heure invalide : {value:?} (attendu HH:MM)"
         )));
     };
-    NaiveTime::from_hms_opt(hours, minutes, 0)
-        .ok_or_else(|| ScheduleError(format!("heure invalide : {value:?} (attendu HH:MM)")))
+    Time::from_hms(hours, minutes, 0)
+        .map_err(|_| ScheduleError(format!("heure invalide : {value:?} (attendu HH:MM)")))
 }
 
 /// Lit une plage `HH:MM-HH:MM`, fin strictement apres le debut.
@@ -289,7 +302,7 @@ pub fn day_name(index: u8) -> Option<&'static str> {
 
 /// Arrondit les secondes d'une plage pour l'affichage `HH:MM`.
 #[must_use]
-pub fn time_text(time: NaiveTime) -> String {
+pub fn time_text(time: Time) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
@@ -297,8 +310,9 @@ pub fn time_text(time: NaiveTime) -> String {
 mod tests {
     use super::*;
 
-    fn moment(text: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").expect("instant")
+    fn moment(text: &str) -> PrimitiveDateTime {
+        let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+        PrimitiveDateTime::parse(text, &pattern).expect("instant")
     }
 
     fn plan() -> Schedule {
@@ -345,5 +359,11 @@ mod tests {
             Some("2026-11-16#0")
         );
         assert_eq!(plan.window_key(moment("2026-11-16T12:30:00")), None);
+    }
+
+    #[test]
+    fn nomme_les_jours_dans_l_ordre() {
+        assert_eq!(day_name(0), Some("mon"));
+        assert_eq!(day_name(6), Some("sun"));
     }
 }

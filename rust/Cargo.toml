@@ -32,7 +32,7 @@ ureq = { version = "3.5.2", features = ["json"] }
 # sont epinglees a une version exacte, comme GPUI, et passent par `cargo deny`.
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "display", "serde"] }
 fs2 = "=0.4.3"
-chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
+time = { version = "=0.3.55", features = ["formatting", "parsing", "macros", "local-offset"] }
 # Trousseau systeme : Secret Service (zbus) sous Linux, Credential Manager sous
 # Windows, Keychain sous macOS. La feature `v1` garde l'API simple Entry.
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }

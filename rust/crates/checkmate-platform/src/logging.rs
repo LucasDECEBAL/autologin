@@ -12,7 +12,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use time::OffsetDateTime;
+use time::macros::format_description;
 
 /// Taille maximale d'un journal avant rotation.
 pub const MAX_BYTES: u64 = 2_000_000;
@@ -123,13 +124,11 @@ impl Logger {
         if level < self.level {
             return;
         }
-        let line = format!(
-            "{} {} {}: {}",
-            Local::now().format("%H:%M:%S"),
-            level.label(),
-            name,
-            message
-        );
+        let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+        let stamp = now
+            .format(&format_description!("[hour]:[minute]:[second]"))
+            .unwrap_or_default();
+        let line = format!("{} {} {}: {}", stamp, level.label(), name, message);
         if self.console {
             println!("{line}");
         }

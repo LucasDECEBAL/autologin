@@ -13,7 +13,8 @@ use checkmate_core::support::{
     ARCHIVE_CONFIG, ARCHIVE_DIAGNOSTICS, ARCHIVE_LOGS, ARCHIVE_SUMMARY, MAX_DIAGNOSTIC_BYTES,
     bundle_name, log_tail,
 };
-use chrono::Local;
+use time::OffsetDateTime;
+use time::macros::format_description;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -35,7 +36,12 @@ pub fn build_support_bundle(
 }
 
 fn resolve_target(output: Option<&Path>) -> Result<PathBuf, String> {
-    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+    let stamp = now
+        .format(&format_description!(
+            "[year][month][day]-[hour][minute][second]"
+        ))
+        .unwrap_or_default();
     let target = output.map_or_else(
         || crate::paths::default_support_dir().join(bundle_name(&stamp)),
         Path::to_path_buf,
