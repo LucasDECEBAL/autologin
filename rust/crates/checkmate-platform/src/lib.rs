@@ -12,10 +12,13 @@
 use std::path::PathBuf;
 
 pub mod autostart;
+pub mod config_io;
+pub mod credentials;
 pub mod icon;
 pub mod instance;
 pub mod log;
 pub mod notify;
+pub mod paths;
 pub mod tray;
 
 /// Plateforme de compilation, pour les journaux et le diagnostic.

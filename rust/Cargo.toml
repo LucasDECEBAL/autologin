@@ -28,6 +28,15 @@ checkmate-ui = { path = "crates/checkmate-ui" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 ureq = { version = "3.5.2", features = ["json"] }
+# Tranche T3 : services applicatifs. Toutes les nouvelles dependances externes
+# sont epinglees a une version exacte, comme GPUI, et passent par `cargo deny`.
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "display", "serde"] }
+fs2 = "=0.4.3"
+chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
+# Trousseau systeme : Secret Service (zbus) sous Linux, Credential Manager sous
+# Windows, Keychain sous macOS. La feature `v1` garde l'API simple Entry.
+keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
+dirs = "=7.0.0"
 # GPUI est epingle a une version exacte, jamais une branche. Les features
 # plateforme sont ajoutees par crate : x11 et wayland sous Linux,
 # windows-manifest sous Windows, font-kit partout. Procedure de montee dans
