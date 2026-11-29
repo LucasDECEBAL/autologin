@@ -216,6 +216,11 @@ Depuis T4, la commande Python `run` délègue au binaire Rust quand il est
 installé. Python ne sert plus qu'à la signature et journalise, en repli, dans
 `checkmate-python.log` : `checkmate-watcher.log` n'a qu'un seul écrivain.
 
+Le helper de signature utilise l'interpréteur Python qui a installé CheckMate.
+Si l'installation place Python ailleurs, la variable `CHECKMATE_PYTHON` désigne
+l'interpréteur à utiliser ; `checkmate self-test` vérifie qu'il sait importer
+`checkmate_watcher.sign_helper`.
+
 `checkmate status` affiche le canal, le planning et les compteurs sans ouvrir de
 fenêtre. `checkmate self-test` vérifie la configuration, la signature et la
 session CESAR sans signer. `checkmate migrate` sauvegarde les fichiers d'une
