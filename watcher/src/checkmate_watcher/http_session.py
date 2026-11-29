@@ -310,6 +310,11 @@ def _calendar_signal(attrs: dict[str, str]) -> AttendanceSignal | None:
     return None
 
 
+def detect_signal(page: str) -> AttendanceSignal | None:
+    """Signal d'emargement d'une page, ou None si rien n'est ouvert."""
+    return _calendar_signal(_parse_calendar(page))
+
+
 def _cookie_data(cookie: Cookie) -> dict:
     return {
         "name": cookie.name,

@@ -615,21 +615,24 @@ def _hash_signal_basis(basis: str) -> str:
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 
-def _fallback_signal_key(payload: dict[str, str]) -> str:
+def _fallback_signal_key(
+    payload: dict[str, str], today: date | None = None
+) -> str:
     action = _signal_text(payload.get("action"))
     row = _signal_text(payload.get("row"))
     label = _signal_text(payload.get("label"))
-    basis = "|".join([date.today().isoformat(), action or label, row])
+    day = today or date.today()
+    basis = "|".join([day.isoformat(), action or label, row])
     return _hash_signal_basis(basis)
 
 
-def signal_key(payload: dict[str, str]) -> str:
+def signal_key(payload: dict[str, str], today: date | None = None) -> str:
     """Cle stable pour dedupliquer un emargement entre deux cycles."""
     course_uuid = _signal_text(payload.get("course_uuid"))
     line_uuid = _signal_text(payload.get("line_uuid"))
     if course_uuid and line_uuid:
         return _hash_signal_basis(f"{course_uuid}|{line_uuid}")
-    return _fallback_signal_key(payload)
+    return _fallback_signal_key(payload, today)
 
 
 class CesarSession:
