@@ -53,5 +53,10 @@ def default_log_file() -> Path:
     return log_dir() / "checkmate-watcher.log"
 
 
+def python_log_file() -> Path:
+    """Journal du repli Python, distinct de celui du moteur Rust."""
+    return log_dir() / "checkmate-python.log"
+
+
 def default_update_dir() -> Path:
     return data_dir() / "updates"
