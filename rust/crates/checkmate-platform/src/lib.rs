@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 pub mod analytics_io;
 pub mod autostart;
+pub mod broadcast_io;
 pub mod config_io;
 pub mod credentials;
 pub mod http;
