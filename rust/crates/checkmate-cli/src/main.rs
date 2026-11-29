@@ -1,8 +1,9 @@
 //! Point d'entree du binaire `checkmate`.
 //!
-//! Le squelette se contente d'afficher l'identite de l'application. Les
-//! commandes `run`, `setup`, `status`, `capture`, `self-test`, `update` et
-//! `support-bundle` arrivent avec la tranche T4.
+//! Sans argument, le binaire affiche son identite. Les commandes de service T3
+//! (`config`, `state`, `update`, `run --once`, `notes`, `analytics`,
+//! `broadcast`, `selectors`, `support-bundle`, `credentials`) sont decrites par
+//! `checkmate help`. La boucle de surveillance reste Python jusqu'en T4.
 //!
 //! `--bench-hold-ms` retient le processus le temps de mesurer son pic memoire.
 //! Ce drapeau interne au harnais disparaitra avec le vrai mode daemon.
@@ -16,11 +17,20 @@ fn bench_hold() -> Option<u64> {
 }
 
 fn main() {
-    println!(
-        "{} [{}]",
-        checkmate_ui::title(),
-        checkmate_platform::target()
-    );
+    let arguments: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|argument| !argument.starts_with(HOLD_FLAG))
+        .collect();
+    if arguments.is_empty() {
+        println!(
+            "{} [{}]",
+            checkmate_ui::title(),
+            checkmate_platform::target()
+        );
+    } else {
+        let code = checkmate_cli::commands::run(&arguments);
+        std::process::exit(code);
+    }
     if let Some(milliseconds) = bench_hold() {
         std::thread::sleep(Duration::from_millis(milliseconds));
     }
