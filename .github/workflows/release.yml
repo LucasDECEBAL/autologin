@@ -135,9 +135,9 @@ jobs:
         with:
           workspaces: rust -> target
 
-      - name: Compiler la coquille GPUI
+      - name: Compiler les binaires Rust
         working-directory: rust
-        run: cargo build --release -p checkmate-cli --bin checkmate-ui
+        run: cargo build --release -p checkmate-cli --bin checkmate --bin checkmate-ui
 
       - name: Archive Linux
         run: bash packaging/build-linux.sh "${{ needs.channel.outputs.version }}"

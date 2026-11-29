@@ -31,6 +31,18 @@ jobs:
       - name: Tests unitaires Windows
         run: uv run pytest -q
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Toolchain Rust epinglee
+        working-directory: rust
+        run: rustup show
+
+      - name: Binaire natif
+        working-directory: rust
+        run: cargo build --release -p checkmate-cli --bin checkmate-ui
+
       - name: Bundle PyInstaller
         run: uv run pyinstaller packaging/checkmate.spec --noconfirm --clean
 

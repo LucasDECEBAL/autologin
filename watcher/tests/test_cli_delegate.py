@@ -48,6 +48,16 @@ def test_commande_transmet_les_drapeaux():
     ]
 
 
+def test_binaire_voisin_de_l_interpreteur(monkeypatch, tmp_path):
+    name = "checkmate.exe" if cli.os.name == "nt" else "checkmate"
+    binary = tmp_path / name
+    binary.write_text("", encoding="utf-8")
+    monkeypatch.delenv("CHECKMATE_BIN", raising=False)
+    monkeypatch.setattr(cli.sys, "executable", str(tmp_path / "python"))
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    assert cli._rust_binary() == str(binary)
+
+
 def test_binaire_surcharge(monkeypatch, tmp_path):
     binary = tmp_path / "checkmate"
     binary.write_text("", encoding="utf-8")

@@ -1060,7 +1060,15 @@ def _rust_binary() -> str | None:
     override = os.environ.get("CHECKMATE_BIN")
     if override and Path(override).is_file():
         return override
-    return shutil.which("checkmate")
+    name = "checkmate.exe" if os.name == "nt" else "checkmate"
+    executable = Path(sys.executable)
+    for candidate in (
+        executable.parent / name,
+        executable.parent / "_internal" / name,
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which(name)
 
 
 def _rust_command(binary: str, args) -> list[str]:
