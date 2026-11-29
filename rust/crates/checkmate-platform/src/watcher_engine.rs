@@ -138,21 +138,6 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         return 0;
     }
 
-    if options.once {
-        let today = local_date();
-        match CesarHttp::open(&config).and_then(|mut session| session.check(today)) {
-            Ok(Some(signal)) => {
-                logger.info("watcher", &format!("emargement detecte : {}", signal.label));
-            }
-            Ok(None) => logger.info("watcher", "rien a signer"),
-            Err(error) => {
-                logger.warn("watcher", &error.0);
-                return 1;
-            }
-        }
-        return 0;
-    }
-
     if let Some(pause) = pause(&config, &state) {
         logger.info(
             "watcher",
@@ -162,6 +147,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 format_moment(pause.resume)
             ),
         );
+        if options.once {
+            return 0;
+        }
         wait_for_new_window(&config, pause.window_key.as_deref(), &stop);
         if stop.load(Ordering::Relaxed) {
             return 0;
@@ -205,6 +193,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 Err(error) => {
                     consecutive_errors += 1;
                     fail(&mut state, logger, &config, &error.0);
+                    if options.once {
+                        return 1;
+                    }
                     if engine::should_restart(consecutive_errors) {
                         consecutive_errors = 0;
                     }
@@ -293,6 +284,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 }
             }
             None => {}
+        }
+        if options.once {
+            return 0;
         }
         sleep_seconds(poll_seconds(&config), &stop);
     }
