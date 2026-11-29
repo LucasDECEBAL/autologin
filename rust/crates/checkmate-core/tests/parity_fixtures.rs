@@ -184,6 +184,20 @@ fn run_schedule(defaults: &Value, case: &Value) -> Value {
                 "window_key" => json!({"key": plan.window_key(now)}),
                 "next_start" => json!({"at": plan.next_start(now).map(format_instant)}),
                 "seconds_until_next" => json!({"seconds": plan.seconds_until_next(now) as i64}),
+                "situation" => {
+                    let done = strings_at(input, "done");
+                    let reasons = input["reasons"].as_object().cloned().unwrap_or_default();
+                    let situation = plan.situation(
+                        now,
+                        |key| done.iter().any(|item| item == key),
+                        |key| reasons.get(key).and_then(Value::as_str).map(str::to_owned),
+                    );
+                    json!({
+                        "reason": situation.reason.as_str(),
+                        "window": situation.window.map(|window| window.to_string()),
+                        "key": situation.key,
+                    })
+                }
                 other => panic!("operation de planning inconnue : {other}"),
             }
         }

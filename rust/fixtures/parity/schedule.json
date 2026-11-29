@@ -150,6 +150,40 @@
       "op": "window_key",
       "input": {"now": "2026-11-16T10:00:00", "enabled": false},
       "expect": {"key": null}
+    },
+    {
+      "name": "situation_desactivee",
+      "op": "situation",
+      "input": {"now": "2026-11-16T10:00:00", "enabled": false},
+      "expect": {"reason": "disabled", "window": null, "key": null}
+    },
+    {
+      "name": "situation_hors_plage",
+      "op": "situation",
+      "input": {"now": "2026-11-16T12:30:00"},
+      "expect": {"reason": "outside", "window": null, "key": null}
+    },
+    {
+      "name": "situation_active",
+      "op": "situation",
+      "input": {"now": "2026-11-16T10:00:00"},
+      "expect": {"reason": "active", "window": "09:00-12:00", "key": "2026-11-16#0"}
+    },
+    {
+      "name": "situation_signee",
+      "op": "situation",
+      "input": {"now": "2026-11-16T10:00:00", "done": ["2026-11-16#0"]},
+      "expect": {"reason": "signed", "window": "09:00-12:00", "key": "2026-11-16#0"}
+    },
+    {
+      "name": "situation_absente",
+      "op": "situation",
+      "input": {
+        "now": "2026-11-16T10:00:00",
+        "done": ["2026-11-16#0"],
+        "reasons": {"2026-11-16#0": "absent"}
+      },
+      "expect": {"reason": "absent", "window": "09:00-12:00", "key": "2026-11-16#0"}
     }
   ]
 }

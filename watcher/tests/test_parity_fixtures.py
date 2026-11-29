@@ -123,6 +123,21 @@ def _schedule(case, defaults, monkeypatch, tmp_path):
         return {"at": plan.next_start(now).isoformat(timespec="seconds")}
     if op == "seconds_until_next":
         return {"seconds": plan.seconds_until_next(now)}
+    if op == "situation":
+        done = set(data.get("done", []))
+        reasons = data.get("reasons", {})
+        situation = plan.situation(
+            now,
+            done.__contains__,
+            reasons.get,
+        )
+        return {
+            "reason": situation.reason,
+            "window": None
+            if situation.window is None
+            else str(situation.window),
+            "key": situation.key,
+        }
     raise AssertionError(f"operation inconnue : {op}")
 
 
