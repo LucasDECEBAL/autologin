@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use checkmate_core::config::{self, Config, DefaultPaths};
+use checkmate_core::html;
+use checkmate_core::login;
 use checkmate_core::policy::update_policy;
 use checkmate_core::release_notes;
 use checkmate_core::schedule::{self, Schedule};
@@ -19,7 +21,7 @@ use serde_json::{Value, json};
 use time::PrimitiveDateTime;
 use time::macros::format_description;
 
-const DOMAINS: [&str; 4] = ["config", "schedule", "release_notes", "updates"];
+const DOMAINS: [&str; 5] = ["config", "schedule", "login", "release_notes", "updates"];
 
 fn fixture_path(domain: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -204,6 +206,53 @@ fn run_schedule(defaults: &Value, case: &Value) -> Value {
     }
 }
 
+fn run_login(case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "csrf" => match html::first_input(&text(input, "html"), login::CSRF_FIELD) {
+            Ok(token) => json!({"token": token}),
+            Err(_) => json!({"error": "TransportError"}),
+        },
+        "login_fields" => {
+            let fields = login::login_fields(
+                &text(input, "username"),
+                &text(input, "password"),
+                &text(input, "csrf"),
+            );
+            json!({
+                "fields": fields
+                    .iter()
+                    .map(|(name, value)| json!([name, value]))
+                    .collect::<Vec<_>>(),
+            })
+        }
+        "cvec_fields" => {
+            let fields = login::cvec_fields(&text(input, "token"));
+            json!({
+                "fields": fields
+                    .iter()
+                    .map(|(name, value)| json!([name, value]))
+                    .collect::<Vec<_>>(),
+            })
+        }
+        "is_login_path" => json!({
+            "value": login::is_login_path(&text(input, "path"), &text(input, "login_path")),
+        }),
+        "classify" => {
+            let status = input["status"].as_u64().unwrap_or_default() as u16;
+            match login::classify_response(
+                status,
+                &text(input, "body"),
+                input["retry_after"].as_str(),
+            ) {
+                Ok(()) => json!({"value": null}),
+                Err(message) => json!({"error": "TransportError", "message": message}),
+            }
+        }
+        other => panic!("operation de connexion inconnue : {other}"),
+    }
+}
+
 fn notes_payload() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
@@ -373,6 +422,7 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
     match domain {
         "config" => run_config(case),
         "schedule" => run_schedule(defaults, case),
+        "login" => run_login(case),
         "release_notes" => run_release_notes(case),
         "updates" => run_updates(case),
         other => panic!("domaine inconnu : {other}"),
@@ -380,7 +430,7 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
 }
 
 #[test]
-fn les_quatre_fixtures_existent() {
+fn les_fixtures_existent() {
     for domain in DOMAINS {
         assert!(fixture_path(domain).is_file(), "{domain}.json absent");
     }

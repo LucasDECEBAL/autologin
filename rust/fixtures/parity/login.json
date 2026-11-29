@@ -1,0 +1,80 @@
+{
+  "domain": "login",
+  "description": "Cas purs de la connexion CESAR en HTTP : jeton CSRF, formulaires, chemins et refus de reponse. Rejoues par checkmate_watcher.http_session et checkmate-core::login.",
+  "cases": [
+    {
+      "name": "csrf_depuis_page",
+      "op": "csrf",
+      "input": {
+        "html": "<form><input name=\"_csrf_token\" value=\"tok&amp;1\"></form>"
+      },
+      "expect": {"token": "tok&1"}
+    },
+    {
+      "name": "csrf_absent",
+      "op": "csrf",
+      "input": {"html": "<form></form>"},
+      "expect": {"error": "TransportError"}
+    },
+    {
+      "name": "champs_connexion",
+      "op": "login_fields",
+      "input": {"username": "  demo ", "password": "secret", "csrf": "tok"},
+      "expect": {
+        "fields": [
+          ["_username", "demo"],
+          ["_password", "secret"],
+          ["_csrf_token", "tok"],
+          ["_referer", ""]
+        ]
+      }
+    },
+    {
+      "name": "champs_cvec",
+      "op": "cvec_fields",
+      "input": {"token": "cvec"},
+      "expect": {
+        "fields": [
+          ["cvec_file[skip]", "skip"],
+          ["cvec_file[_token]", "cvec"]
+        ]
+      }
+    },
+    {
+      "name": "chemin_connexion",
+      "op": "is_login_path",
+      "input": {"path": "/connexion/x", "login_path": "/connexion/"},
+      "expect": {"value": true}
+    },
+    {
+      "name": "chemin_voisin_refuse",
+      "op": "is_login_path",
+      "input": {"path": "/connexions", "login_path": "/connexion"},
+      "expect": {"value": false}
+    },
+    {
+      "name": "reponse_saine",
+      "op": "classify",
+      "input": {"status": 200, "body": "<html>ok</html>"},
+      "expect": {"value": null}
+    },
+    {
+      "name": "reponse_429",
+      "op": "classify",
+      "input": {"status": 429, "body": "", "retry_after": "30"},
+      "expect": {"error": "TransportError", "match": "Retry-After=30"}
+    },
+    {
+      "name": "reponse_500",
+      "op": "classify",
+      "input": {"status": 500, "body": ""},
+      "expect": {"error": "TransportError", "match": "CESAR HTTP 500"}
+    },
+    {
+      "name": "reponse_challenge",
+      "op": "classify",
+      "input": {"status": 200, "body": "Just a moment"},
+      "expect": {"error": "TransportError", "match": "challenge CESAR"}
+    }
+  ]
+}

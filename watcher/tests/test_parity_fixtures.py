@@ -14,6 +14,14 @@ from pathlib import Path
 import pytest
 
 from checkmate_watcher.config import ConfigError, load_config
+from checkmate_watcher.http_session import (
+    HttpTransportError,
+    classify_response,
+    csrf_token,
+    cvec_fields,
+    is_login_path,
+    login_fields,
+)
 from checkmate_watcher.release_notes import (
     CELEBRATED_VERSION_KEY,
     LAST_VERSION_KEY,
@@ -42,7 +50,7 @@ from checkmate_watcher.updates import (
 )
 
 FIXTURES = Path(__file__).resolve().parents[2] / "rust" / "fixtures" / "parity"
-DOMAINS = ("config", "schedule", "release_notes", "updates")
+DOMAINS = ("config", "schedule", "login", "release_notes", "updates")
 
 
 def _load(domain: str) -> dict:
@@ -138,6 +146,33 @@ def _schedule(case, defaults, monkeypatch, tmp_path):
             else str(situation.window),
             "key": situation.key,
         }
+    raise AssertionError(f"operation inconnue : {op}")
+
+
+def _login(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    op = case["op"]
+    if op == "csrf":
+        try:
+            return {"token": csrf_token(data["html"])}
+        except HttpTransportError:
+            return {"error": "TransportError"}
+    if op == "login_fields":
+        fields = login_fields(data["username"], data["password"], data["csrf"])
+        return {"fields": [[name, value] for name, value in fields.items()]}
+    if op == "cvec_fields":
+        fields = cvec_fields(data["token"])
+        return {"fields": [[name, value] for name, value in fields.items()]}
+    if op == "is_login_path":
+        return {"value": is_login_path(data["path"], data["login_path"])}
+    if op == "classify":
+        try:
+            classify_response(
+                data["status"], data["body"], data.get("retry_after")
+            )
+        except HttpTransportError as error:
+            return {"error": "TransportError", "message": str(error)}
+        return {"value": None}
     raise AssertionError(f"operation inconnue : {op}")
 
 
@@ -265,6 +300,7 @@ HANDLERS = {
         case, monkeypatch, tmp_path
     ),
     "schedule": _schedule,
+    "login": _login,
     "release_notes": _release_notes,
     "updates": _updates,
 }
@@ -290,7 +326,7 @@ def test_fixture_de_parite(domain, defaults, case, monkeypatch, tmp_path):
         assert actual.get(key) == value, f"{key} : {actual.get(key)!r}"
 
 
-def test_les_quatre_fixtures_existent():
+def test_les_fixtures_existent():
     assert {path.stem for path in FIXTURES.glob("*.json")} == set(DOMAINS)
 
 
