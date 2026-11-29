@@ -179,6 +179,37 @@ Puis redémarre le service :
 systemctl --user restart checkmate-watcher
 ```
 
+## Services Rust et redémarrage
+
+Depuis la version 1.0, une partie des services est assurée par le binaire Rust
+`checkmate` : configuration, état, journaux, trousseau et mises à jour. Le
+moteur Python relit ces fichiers au démarrage. Après une modification faite par
+Rust, par exemple un changement de canal avec `checkmate config channel beta`,
+il faut donc redémarrer CheckMate pour que Python en tienne compte. Cette limite
+est temporaire et disparaîtra quand la boucle passera elle aussi au Rust.
+
+Le mot de passe est stocké dans le trousseau du système : Secret Service sous
+Linux, Credential Manager sous Windows. S'il est absent ou verrouillé, CheckMate
+utilise un fichier local chiffré et limité aux permissions `600` dans le dossier
+de données. Ce repli protège contre une lecture accidentelle, pas contre un
+attaquant qui exécute déjà du code sous ton compte. Aucun mot de passe n'est
+écrit dans les journaux.
+
+Commandes utiles :
+
+```bash
+checkmate config show
+checkmate config channel beta
+checkmate state show
+checkmate update check
+checkmate run --once
+checkmate notes
+checkmate support-bundle
+```
+
+`checkmate run --once` rend le code 3 quand une mise à jour obligatoire bloque
+le démarrage. Si GitHub est injoignable, CheckMate démarre normalement.
+
 ## Messages de l'équipe
 
 Le mainteneur peut diffuser un court message à toutes les installations :

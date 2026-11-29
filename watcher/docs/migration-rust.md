@@ -52,8 +52,12 @@ tranche T0.
   `checkmate-native.log`. Aucun drapeau de bascule ne survit a la tranche : le
   repli Python ne s'active que si `checkmate-ui` manque ou echoue.
 - **T3** : la config, l'etat, les logs, le trousseau, les mises a jour et les
-  notes passent au Rust. Python lit `config.toml` et `state.json` sans les
-  ecrire. La boucle et la signature restent Python.
+  notes passent au Rust. Rust ecrit `config.toml`, `state.json`, les journaux et
+  le cache des selecteurs ; Python les relit au demarrage. La CLI `checkmate`
+  expose `config`, `state`, `update`, `run --once`, `notes`, `analytics`,
+  `broadcast`, `selectors`, `support-bundle` et `credentials`. La boucle et la
+  signature restent Python. Le repli chiffre du trousseau est documente dans le
+  guide utilisateur.
 - **T4** : la boucle, le planning, la detection HTTP et l'etat passent au Rust.
   Python ne garde que la signature, appelee comme helper. L'API locale est
   conservee jusqu'a la fin de la tranche puis retiree en T6.
@@ -65,13 +69,22 @@ tranche T0.
 
 ## Etat partage
 
-Pendant T1 a T3, Rust ne modifie ni `config.toml` ni `state.json`. Toute action
+Pendant T1 et T2, Rust ne modifie ni `config.toml` ni `state.json`. Toute action
 qui les change passe par `/api/action`, donc par Python. Un test de contrat sur
 l'API locale detecte les divergences.
 
-Pendant T3, Python lit `config.toml` et `state.json` au demarrage uniquement.
-Un redemarrage est necessaire apres une modification faite par Rust. Ce
-comportement temporaire est documente dans le guide utilisateur.
+A partir de T3, Rust devient proprietaire de `config.toml`, `state.json`, des
+journaux, du trousseau et des mises a jour. La coquille Rust et la CLI
+`checkmate` ecrivent ces fichiers ; Python les lit au demarrage uniquement. Un
+redemarrage de Python est donc necessaire apres une modification faite par
+Rust (canal, etat, notes ou mise a jour). Ce comportement temporaire est
+documente dans le guide utilisateur et disparait en T4, quand la boucle passe
+elle aussi au Rust.
+
+Le format reste compatible dans les deux sens : un `state.json` ecrit par
+Python est relu sans perte par Rust, qui conserve les cles inconnues, et un
+`state.json` ecrit par Rust reste lisible par `state.py`. Les memes fixtures de
+parite couvrent la configuration, le planning, les notes et les mises a jour.
 
 ## Retour arriere
 
