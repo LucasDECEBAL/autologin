@@ -24,6 +24,7 @@ pub mod paths;
 pub mod releases_io;
 pub mod state_io;
 pub mod tray;
+pub mod update_io;
 
 /// Plateforme de compilation, pour les journaux et le diagnostic.
 #[must_use]
