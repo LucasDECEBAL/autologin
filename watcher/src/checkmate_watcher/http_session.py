@@ -85,9 +85,71 @@ def _first_input(inputs: dict[str, list[str]], name: str) -> str:
     return values[0]
 
 
-def _cvec_payload(response) -> dict:
-    token = _first_input(_parse_inputs(response.text), "cvec_file[_token]")
+def classify_response(
+    status: int, text: str, retry_after: str | None = None
+) -> None:
+    """Refuse une reponse qui empeche une detection fiable.
+
+    Regle partagee avec `checkmate-core::login`.
+    """
+    if status in (403, 429) or status >= 500:
+        detail = (
+            f", Retry-After={retry_after}"
+            if status == 429 and retry_after
+            else ""
+        )
+        raise HttpTransportError(f"CESAR HTTP {status}{detail}")
+    if status >= 400:
+        raise HttpTransportError(f"CESAR HTTP {status}")
+    lowered = text.lower()
+    if any(marker in lowered for marker in CHALLENGE_MARKERS):
+        raise HttpTransportError(
+            "challenge CESAR detecte, detection HTTP interrompue"
+        )
+
+
+def csrf_token(page: str) -> str:
+    """Jeton CSRF du formulaire de connexion."""
+    return _first_input(_parse_inputs(page), "_csrf_token")
+
+
+def login_fields(username: str, password: str, csrf: str) -> dict:
+    """Corps du formulaire de connexion, dans l'ordre de CESAR."""
+    return {
+        "_username": username.strip(),
+        "_password": password,
+        "_csrf_token": csrf,
+        "_referer": "",
+    }
+
+
+def cvec_fields(token: str) -> dict:
+    """Corps du formulaire qui saute l'etape CVEC."""
     return {"cvec_file[skip]": "skip", "cvec_file[_token]": token}
+
+
+def login_headers(base_url: str, login_url: str) -> dict:
+    """En-tetes d'impersonation Chrome pour la connexion."""
+    return {
+        "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Origin": base_url,
+        "Referer": login_url,
+    }
+
+
+def is_login_path(path: str, login_path: str) -> bool:
+    """Le chemin appartient au formulaire de connexion."""
+    base = login_path.rstrip("/")
+    return path == base or path.startswith(base + "/")
+
+
+def cvec_token(page: str) -> str:
+    """Jeton de l'etape CVEC."""
+    return _first_input(_parse_inputs(page), "cvec_file[_token]")
+
+
+def _cvec_payload(response) -> dict:
+    return cvec_fields(cvec_token(response.text))
 
 
 def _parse_calendar(text: str) -> dict[str, str]:
@@ -397,28 +459,15 @@ class HttpCesarSession:
             raise HttpTransportError("session HTTP non ouverte")
         return self._session
 
-    def _http_status_error(self, response) -> HttpTransportError:
-        status = response.status_code
-        detail = ""
-        if status == 429 and response.headers.get("Retry-After"):
-            detail = f", Retry-After={response.headers['Retry-After']}"
-        return HttpTransportError(f"CESAR HTTP {status}{detail}")
-
     def _raise_for_status(self, response) -> None:
-        status = response.status_code
-        if status in (403, 429) or status >= 500:
-            raise self._http_status_error(response)
-        if status >= 400:
-            raise HttpTransportError(f"CESAR HTTP {status}")
-        lowered = response.text.lower()
-        if any(marker in lowered for marker in CHALLENGE_MARKERS):
-            raise HttpTransportError(
-                "challenge CESAR detecte, detection HTTP interrompue"
-            )
+        classify_response(
+            response.status_code,
+            response.text,
+            response.headers.get("Retry-After"),
+        )
 
     def _is_login_path(self, path: str) -> bool:
-        login_path = self.config.cesar.login_path.rstrip("/")
-        return path == login_path or path.startswith(login_path + "/")
+        return is_login_path(path, self.config.cesar.login_path)
 
     def _login_form(self) -> str:
         session = self._require_http_session()
@@ -426,22 +475,19 @@ class HttpCesarSession:
             self.config.cesar.login_url, timeout=45, allow_redirects=True
         )
         self._raise_for_status(page)
-        return _first_input(_parse_inputs(page.text), "_csrf_token")
+        return csrf_token(page.text)
 
     def _login_payload(self, csrf: str) -> dict:
-        return {
-            "_username": self.config.cesar.username.strip(),
-            "_password": self.config.cesar.password,
-            "_csrf_token": csrf,
-            "_referer": "",
-        }
+        return login_fields(
+            self.config.cesar.username,
+            self.config.cesar.password,
+            csrf,
+        )
 
     def _login_headers(self) -> dict:
-        return {
-            "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
-            "Origin": self.config.cesar.base_url,
-            "Referer": self.config.cesar.login_url,
-        }
+        return login_headers(
+            self.config.cesar.base_url, self.config.cesar.login_url
+        )
 
     def _post_login(self, csrf: str):
         session = self._require_http_session()
