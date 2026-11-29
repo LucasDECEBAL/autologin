@@ -129,7 +129,9 @@ where
         SituationReason::Disabled | SituationReason::Active => return None,
     };
     let seconds = schedule.seconds_until_next(now);
-    let resume = now + Duration::milliseconds((seconds * 1000.0) as i64);
+    // Arrondi au milliseconde superieur : sans cela, la reprise s'affiche une
+    // seconde avant l'ouverture reelle.
+    let resume = now + Duration::milliseconds((seconds * 1000.0).ceil() as i64);
     Some(Pause {
         reason,
         resume,

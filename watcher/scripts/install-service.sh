@@ -47,11 +47,17 @@ else
     if [ -f "$ROOT/checkmate-ui" ]; then
         cp -a "$ROOT/checkmate-ui" "$APP_DIR/"
     fi
+    if [ -f "$ROOT/checkmate" ]; then
+        cp -a "$ROOT/checkmate" "$APP_DIR/"
+    fi
 fi
 
 "$ROOT/scripts/create-venv.sh" "$APP_DIR"
 if [ -f "$APP_DIR/checkmate-ui" ]; then
     install -m 755 "$APP_DIR/checkmate-ui" "$APP_DIR/.venv/bin/checkmate-ui"
+fi
+if [ -f "$APP_DIR/checkmate" ]; then
+    install -m 755 "$APP_DIR/checkmate" "$APP_DIR/.venv/bin/checkmate"
 fi
 echo "Application installee dans $APP_DIR"
 
