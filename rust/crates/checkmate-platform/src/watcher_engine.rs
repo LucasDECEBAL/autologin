@@ -560,7 +560,9 @@ fn sleep_seconds(seconds: f64, stop: &AtomicBool) {
             return;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        std::thread::sleep(remaining.min(Duration::from_millis(200)));
+        // Un reveil par seconde suffit pour l'arret, et divise par cinq les
+        // reveils inutiles d'un cycle de dix secondes.
+        std::thread::sleep(remaining.min(Duration::from_secs(1)));
     }
 }
 
