@@ -19,6 +19,7 @@ keyring.workspace = true
 chacha20poly1305.workspace = true
 rand.workspace = true
 sha2.workspace = true
+zip.workspace = true
 dirs.workspace = true
 # Notifications bureau : zbus sous Linux, WinRT sous Windows. Version exacte,
 # jamais une branche. La crate reste optionnelle par cible via ses features
