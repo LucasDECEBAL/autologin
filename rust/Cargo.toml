@@ -36,6 +36,9 @@ chrono = { version = "=0.4.45", default-features = false, features = ["clock", "
 # Trousseau systeme : Secret Service (zbus) sous Linux, Credential Manager sous
 # Windows, Keychain sous macOS. La feature `v1` garde l'API simple Entry.
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
+chacha20poly1305 = "=0.11.0"
+rand = "=0.10.4"
+sha2 = "=0.11.2"
 dirs = "=7.0.0"
 # GPUI est epingle a une version exacte, jamais une branche. Les features
 # plateforme sont ajoutees par crate : x11 et wayland sous Linux,
