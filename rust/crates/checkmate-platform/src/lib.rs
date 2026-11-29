@@ -14,12 +14,14 @@ use std::path::PathBuf;
 pub mod autostart;
 pub mod config_io;
 pub mod credentials;
+pub mod http;
 pub mod icon;
 pub mod instance;
 pub mod log;
 pub mod logging;
 pub mod notify;
 pub mod paths;
+pub mod releases_io;
 pub mod state_io;
 pub mod tray;
 

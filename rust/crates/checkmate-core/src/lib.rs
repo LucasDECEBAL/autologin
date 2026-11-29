@@ -19,6 +19,7 @@ pub mod setup;
 pub mod state;
 pub mod status;
 pub mod timefmt;
+pub mod updates;
 
 #[cfg(test)]
 mod tests {
