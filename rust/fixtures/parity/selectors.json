@@ -1,0 +1,116 @@
+{
+  "domain": "selectors",
+  "description": "Validation et fusion des selecteurs distants CESAR.",
+  "cases": [
+    {
+      "name": "valide",
+      "op": "validate",
+      "input": {
+        "payload": {
+          "min_version": "0.0.0",
+          "selectors": {
+            "login_username": [
+              " #user "
+            ],
+            "signature_canvas": [
+              "#pad",
+              "#canvas"
+            ]
+          }
+        },
+        "current_version": "0.7.0"
+      },
+      "expect": {
+        "selectors": {
+          "login_username": [
+            "#user"
+          ],
+          "signature_canvas": [
+            "#pad",
+            "#canvas"
+          ]
+        }
+      }
+    },
+    {
+      "name": "refuse_cles_inconnues",
+      "op": "validate",
+      "input": {
+        "payload": {
+          "selectors": {
+            "inconnu": [
+              "#x"
+            ]
+          }
+        },
+        "current_version": "0.7.0"
+      },
+      "expect": {
+        "error": "chargement des selecteurs : cles inconnues"
+      }
+    },
+    {
+      "name": "refuse_contenu_interdit",
+      "op": "validate",
+      "input": {
+        "payload": {
+          "selectors": {
+            "login_username": [
+              "javascript:alert(1)"
+            ]
+          }
+        },
+        "current_version": "0.7.0"
+      },
+      "expect": {
+        "error": "selecteur login_username : contenu interdit"
+      }
+    },
+    {
+      "name": "refuse_liste_vide",
+      "op": "validate",
+      "input": {
+        "payload": {
+          "selectors": {
+            "login_username": []
+          }
+        },
+        "current_version": "0.7.0"
+      },
+      "expect": {
+        "error": "selecteur login_username : liste vide attendue"
+      }
+    },
+    {
+      "name": "refuse_version_incompatible",
+      "op": "validate",
+      "input": {
+        "payload": {
+          "min_version": "9.0.0",
+          "selectors": {
+            "login_username": [
+              "#x"
+            ]
+          }
+        },
+        "current_version": "0.7.0"
+      },
+      "expect": {
+        "error": "chargement des selecteurs : version incompatible"
+      }
+    },
+    {
+      "name": "refuse_table_absente",
+      "op": "validate",
+      "input": {
+        "payload": {
+          "min_version": "0.0.0"
+        },
+        "current_version": "0.7.0"
+      },
+      "expect": {
+        "error": "chargement des selecteurs : table absente"
+      }
+    }
+  ]
+}

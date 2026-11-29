@@ -9,12 +9,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use checkmate_core::broadcast;
 use checkmate_core::config::{self, Config, DefaultPaths};
 use checkmate_core::detection;
 use checkmate_core::html;
 use checkmate_core::login;
 use checkmate_core::policy::update_policy;
 use checkmate_core::release_notes;
+use checkmate_core::remote_selectors;
 use checkmate_core::schedule::{self, Schedule};
 use checkmate_core::signal::{self, SignalPayload};
 use checkmate_core::state::State;
@@ -23,12 +25,14 @@ use serde_json::{Value, json};
 use time::macros::format_description;
 use time::{Date, PrimitiveDateTime};
 
-const DOMAINS: [&str; 7] = [
+const DOMAINS: [&str; 9] = [
     "config",
     "schedule",
     "login",
     "detection",
     "state",
+    "selectors",
+    "broadcast",
     "release_notes",
     "updates",
 ];
@@ -351,6 +355,42 @@ fn run_state(defaults: &Value, case: &Value) -> Value {
     }
 }
 
+fn run_selectors(case: &Value) -> Value {
+    let input = &case["input"];
+    match remote_selectors::validate_payload(&input["payload"], &text(input, "current_version")) {
+        Ok(selectors) => json!({"selectors": selectors}),
+        Err(message) => json!({"error": message}),
+    }
+}
+
+fn run_broadcast(case: &Value) -> Value {
+    let input = &case["input"];
+    let messages = broadcast::parse_messages(&input["payload"]);
+    match text(case, "op").as_str() {
+        "parse" => json!({
+            "messages": messages
+                .iter()
+                .map(|message| json!({
+                    "id": message.id,
+                    "title": message.title,
+                    "text": message.text,
+                }))
+                .collect::<Vec<_>>(),
+        }),
+        "unseen" => {
+            let last_id = input["last_id"].as_i64().unwrap_or_default();
+            json!({
+                "ids": broadcast::unseen(&messages, last_id)
+                    .iter()
+                    .map(|message| message.id)
+                    .collect::<Vec<_>>(),
+            })
+        }
+        "newest_id" => json!({"id": broadcast::newest_id(&messages)}),
+        other => panic!("operation de diffusion inconnue : {other}"),
+    }
+}
+
 fn notes_payload() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
@@ -523,6 +563,8 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
         "login" => run_login(case),
         "detection" => run_detection(case),
         "state" => run_state(defaults, case),
+        "selectors" => run_selectors(case),
+        "broadcast" => run_broadcast(case),
         "release_notes" => run_release_notes(case),
         "updates" => run_updates(case),
         other => panic!("domaine inconnu : {other}"),

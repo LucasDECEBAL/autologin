@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from checkmate_watcher.broadcast import newest_id, parse_messages, unseen
 from checkmate_watcher.cesar import signal_key
 from checkmate_watcher.config import ConfigError, load_config
 from checkmate_watcher.http_session import (
@@ -31,6 +32,7 @@ from checkmate_watcher.release_notes import (
     prepare_release_celebration,
     release_note,
 )
+from checkmate_watcher.remote_selectors import _validate_payload
 from checkmate_watcher.schedule import (
     Schedule,
     ScheduleError,
@@ -58,6 +60,8 @@ DOMAINS = (
     "login",
     "detection",
     "state",
+    "selectors",
+    "broadcast",
     "release_notes",
     "updates",
 )
@@ -252,6 +256,44 @@ def _state(case, defaults, monkeypatch, tmp_path):
     raise AssertionError(f"operation inconnue : {op}")
 
 
+def _selectors(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    try:
+        return {
+            "selectors": _validate_payload(
+                data["payload"], data["current_version"]
+            )
+        }
+    except (TypeError, ValueError) as error:
+        return {"error": str(error)}
+
+
+def _broadcast(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    messages = parse_messages(data["payload"])
+    op = case["op"]
+    if op == "parse":
+        return {
+            "messages": [
+                {
+                    "id": message.id,
+                    "title": message.title,
+                    "text": message.text,
+                }
+                for message in messages
+            ]
+        }
+    if op == "unseen":
+        return {
+            "ids": [
+                message.id for message in unseen(messages, data["last_id"])
+            ]
+        }
+    if op == "newest_id":
+        return {"id": newest_id(messages)}
+    raise AssertionError(f"operation inconnue : {op}")
+
+
 def _release_notes(case, defaults, monkeypatch, tmp_path):
     op = case["op"]
     data = case["input"]
@@ -379,6 +421,8 @@ HANDLERS = {
     "login": _login,
     "detection": _detection,
     "state": _state,
+    "selectors": _selectors,
+    "broadcast": _broadcast,
     "release_notes": _release_notes,
     "updates": _updates,
 }
