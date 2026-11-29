@@ -59,6 +59,13 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         Err(error) => logger.warn("watcher", &error),
         Ok(_) => {}
     }
+    if !options.dry_run && signature_helper::resolve_interpreter().is_none() {
+        logger.error(
+            "watcher",
+            "helper de signature introuvable : installer le paquet Python ou definir CHECKMATE_PYTHON",
+        );
+        return 1;
+    }
     let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
     let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
     let _ = state.increment("stats.starts", 1);
@@ -74,8 +81,15 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     let _runtime = if options.once {
         None
     } else {
-        runtime::RuntimeService::start(Arc::clone(&snapshot), Arc::clone(&stop)).ok()
+        let context = runtime::ActionContext {
+            config_path: options.config_path.clone(),
+            state_path: config.watcher.state_file.clone(),
+            config: config.clone(),
+            stop: Arc::clone(&stop),
+        };
+        runtime::RuntimeService::start(Arc::clone(&snapshot), context).ok()
     };
+    let _tray = if options.once { None } else { spawn_tray() };
     let instance = if options.once {
         None
     } else {
@@ -548,6 +562,61 @@ fn sleep_seconds(seconds: f64, stop: &AtomicBool) {
         let remaining = deadline.saturating_duration_since(Instant::now());
         std::thread::sleep(remaining.min(Duration::from_millis(200)));
     }
+}
+
+struct TrayGuard {
+    child: std::process::Child,
+}
+
+impl Drop for TrayGuard {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn spawn_tray() -> Option<TrayGuard> {
+    let binary = tray_binary()?;
+    let mut command = std::process::Command::new(binary);
+    command
+        .arg("--tray")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0008);
+    }
+    command.spawn().ok().map(|child| TrayGuard { child })
+}
+
+fn tray_binary() -> Option<PathBuf> {
+    if let Ok(value) = std::env::var("CHECKMATE_UI_BINARY") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let name = if cfg!(windows) {
+        "checkmate-ui.exe"
+    } else {
+        "checkmate-ui"
+    };
+    let mut candidates = Vec::new();
+    if let Some(directory) = signature_helper::executable_directory() {
+        candidates.push(directory.join(name));
+        candidates.push(directory.join("_internal").join(name));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|entry| entry.join(name)));
+    }
+    candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
 fn install_stop_flag() -> Arc<AtomicBool> {

@@ -5,8 +5,9 @@
 //! aucun secret par la ligne de commande.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -35,13 +36,67 @@ impl Outcome {
 }
 
 fn interpreter() -> String {
-    std::env::var("CHECKMATE_PYTHON").unwrap_or_else(|_| {
+    resolve_interpreter().unwrap_or_else(|| {
         if cfg!(windows) {
             "python".to_owned()
         } else {
             "python3".to_owned()
         }
     })
+}
+
+/// Interpretes candidats, du plus specifique au plus general.
+fn candidates() -> Vec<String> {
+    let mut found = Vec::new();
+    if let Ok(value) = std::env::var("CHECKMATE_PYTHON") {
+        found.push(value);
+    }
+    let name = if cfg!(windows) {
+        "python.exe"
+    } else {
+        "python3"
+    };
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
+        found.push(directory.join(name).display().to_string());
+        found.push(directory.join("_internal").join(name).display().to_string());
+    }
+    if cfg!(windows) {
+        found.push("python".to_owned());
+        found.push("python3".to_owned());
+    } else {
+        found.push("python3".to_owned());
+        found.push("python".to_owned());
+    }
+    found
+}
+
+fn probe(candidate: &str) -> bool {
+    std::process::Command::new(candidate)
+        .args(["-c", "import checkmate_watcher.sign_helper"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Premier interpreteur qui importe le helper, une seule fois par processus.
+#[must_use]
+pub fn resolve_interpreter() -> Option<String> {
+    static RESOLVED: OnceLock<Option<String>> = OnceLock::new();
+    RESOLVED
+        .get_or_init(|| candidates().into_iter().find(|candidate| probe(candidate)))
+        .clone()
+}
+
+/// Chemin du binaire courant, pour les diagnostics.
+#[must_use]
+pub fn executable_directory() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
 }
 
 /// Lance le helper et attend sa reponse.

@@ -22,6 +22,7 @@ use time::macros::format_description;
 
 use crate::paths;
 use crate::state_io::StateStore;
+use crate::{config_io, notify, release_notes_io, signature_helper};
 
 const TOKEN_HEADER: &str = "x-checkmate-token";
 const RUNTIME_NAME: &str = "runtime.json";
@@ -33,6 +34,15 @@ pub struct Blocked {
     pub reason: String,
     pub url: String,
     pub migration: Option<String>,
+}
+
+/// Contexte des actions du tableau de bord.
+#[derive(Clone)]
+pub struct ActionContext {
+    pub config_path: PathBuf,
+    pub state_path: PathBuf,
+    pub config: Config,
+    pub stop: Arc<AtomicBool>,
 }
 
 /// Valeurs necessaires a un instantane.
@@ -212,14 +222,14 @@ pub struct RuntimeService {
 
 impl RuntimeService {
     /// Demarre l'ecoute et ecrit `runtime.json`.
-    pub fn start(snapshot: Arc<Mutex<Value>>, stop: Arc<AtomicBool>) -> std::io::Result<Self> {
-        Self::start_with(snapshot, stop, paths::data_dir().join(RUNTIME_NAME))
+    pub fn start(snapshot: Arc<Mutex<Value>>, context: ActionContext) -> std::io::Result<Self> {
+        Self::start_with(snapshot, context, paths::data_dir().join(RUNTIME_NAME))
     }
 
     /// Variante qui choisit le chemin de `runtime.json`, pour les tests.
     pub fn start_with(
         snapshot: Arc<Mutex<Value>>,
-        stop: Arc<AtomicBool>,
+        context: ActionContext,
         path: PathBuf,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?;
@@ -234,10 +244,10 @@ impl RuntimeService {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let snapshot = Arc::clone(&snapshot);
-                        let stop = Arc::clone(&stop);
+                        let context = context.clone();
                         let token = token.clone();
                         std::thread::spawn(move || {
-                            let _ = serve(stream, &snapshot, &stop, &token);
+                            let _ = serve(stream, &snapshot, &context, &token);
                         });
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -315,7 +325,7 @@ fn set_private(_path: &Path) -> std::io::Result<()> {
 fn serve(
     mut stream: TcpStream,
     snapshot: &Mutex<Value>,
-    stop: &AtomicBool,
+    context: &ActionContext,
     token: &str,
 ) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -359,18 +369,125 @@ fn serve(
             reader
                 .take(content_length as u64)
                 .read_to_string(&mut body)?;
-            let action: Value = serde_json::from_str(&body).unwrap_or_default();
-            match action["action"].as_str() {
-                Some("stop") => {
-                    stop.store(true, Ordering::Release);
-                    respond(&mut stream, 200, &json!({"status": "ok"}))
-                }
-                Some("check-update") => respond(&mut stream, 200, &json!({"status": "ok"})),
-                _ => respond(&mut stream, 400, &json!({"error": "action inconnue"})),
+            let payload: Value = serde_json::from_str(&body).unwrap_or_default();
+            match perform(context, &payload) {
+                Ok(value) => respond(&mut stream, 200, &value),
+                Err((status, message)) => respond(&mut stream, status, &json!({"error": message})),
             }
         }
         _ => respond(&mut stream, 404, &json!({"error": "route inconnue"})),
     }
+}
+
+fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+    let action = payload["action"].as_str().unwrap_or_default();
+    match action {
+        "quit" | "stop" => {
+            context.stop.store(true, Ordering::Release);
+            Ok(json!({"status": "ok"}))
+        }
+        "check-update" => Ok(json!({"status": "ok"})),
+        "test-notification" => {
+            let notice = notify::Notice::new("CheckMate", "Notification de test.");
+            let outcome = notify::send(&notice);
+            let delivered = !matches!(outcome, notify::NotifyOutcome::Unavailable(_));
+            Ok(json!({"status": "ok", "delivered": delivered}))
+        }
+        "configure" => {
+            spawn_python(&["setup"]);
+            Ok(json!({"status": "ok"}))
+        }
+        "open-logs" => {
+            open_path(&paths::default_log_file());
+            Ok(json!({"status": "ok"}))
+        }
+        "dismiss-release" => {
+            let version = payload["version"]
+                .as_str()
+                .unwrap_or(checkmate_core::VERSION)
+                .to_owned();
+            let mut store =
+                StateStore::open(&context.state_path, context.config.watcher.dedupe_ttl);
+            release_notes_io::dismiss(store.state_mut(), &version);
+            store
+                .save()
+                .map_err(|error| (500, format!("etat non enregistre : {error}")))?;
+            Ok(json!({"status": "ok", "version": version}))
+        }
+        "set-channel" => {
+            let channel = payload["channel"]
+                .as_str()
+                .filter(|value| !value.is_empty())
+                .ok_or((400, "canal manquant".to_owned()))?;
+            config_io::save_channel(&context.config_path, channel)
+                .map_err(|error| (500, error.0))?;
+            Ok(json!({"status": "ok", "channel": channel}))
+        }
+        "install-update" => {
+            let executable = std::env::current_exe()
+                .map_err(|error| (500, format!("binaire courant introuvable : {error}")))?;
+            spawn_detached(
+                executable.as_os_str(),
+                &[
+                    "update",
+                    "now",
+                    "--yes",
+                    "--path",
+                    &context.config_path.display().to_string(),
+                ],
+            );
+            Ok(json!({"status": "ok"}))
+        }
+        _ => Err((400, "action inconnue".to_owned())),
+    }
+}
+
+fn spawn_python(arguments: &[&str]) {
+    let Some(python) = signature_helper::resolve_interpreter() else {
+        crate::log::warn("interpreteur Python introuvable pour l'action configure");
+        return;
+    };
+    spawn_detached(
+        std::ffi::OsStr::new(&python),
+        &[&["-m", "checkmate_watcher"], arguments].concat(),
+    );
+}
+
+fn spawn_detached(program: &std::ffi::OsStr, arguments: &[&str]) {
+    let mut command = std::process::Command::new(program);
+    command
+        .args(arguments)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0008);
+    }
+    let _ = command.spawn();
+}
+
+fn open_path(path: &Path) {
+    #[cfg(target_os = "linux")]
+    let program = "xdg-open";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    let program = "true";
+    let _ = std::process::Command::new(program)
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 fn respond(stream: &mut TcpStream, status: u16, payload: &Value) -> std::io::Result<()> {
@@ -406,9 +523,18 @@ mod tests {
         let path = directory.join(RUNTIME_NAME);
         let snapshot = Arc::new(Mutex::new(json!({"mode": "blocked"})));
         let stop = Arc::new(AtomicBool::new(false));
-        let service =
-            RuntimeService::start_with(Arc::clone(&snapshot), Arc::clone(&stop), path.clone())
-                .expect("service");
+        let config = checkmate_core::config::default_config(
+            &checkmate_core::config::DefaultPaths::placeholder(),
+            checkmate_core::VERSION,
+        );
+        let context = ActionContext {
+            config_path: directory.join("config.toml"),
+            state_path: directory.join("state.json"),
+            config,
+            stop: Arc::clone(&stop),
+        };
+        let service = RuntimeService::start_with(Arc::clone(&snapshot), context, path.clone())
+            .expect("service");
         let runtime: Value =
             serde_json::from_str(&fs::read_to_string(&path).expect("runtime")).expect("json");
         let port = u16::try_from(runtime["port"].as_u64().expect("port")).expect("port");

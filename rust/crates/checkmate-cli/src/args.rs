@@ -243,7 +243,7 @@ fn self_test(args: &SelfTestArgs) -> i32 {
     };
     println!("configuration : ok ({})", path.display());
     match helper_probe() {
-        Ok(()) => println!("helper de signature : ok"),
+        Ok(()) => {}
         Err(error) => {
             eprintln!("helper de signature : {error}");
             return 1;
@@ -314,21 +314,15 @@ fn migrate(args: &MigrateArgs) -> i32 {
 }
 
 fn helper_probe() -> Result<(), String> {
-    let python = std::env::var("CHECKMATE_PYTHON").unwrap_or_else(|_| {
-        if cfg!(windows) {
-            "python".to_owned()
-        } else {
-            "python3".to_owned()
+    match checkmate_platform::signature_helper::resolve_interpreter() {
+        Some(interpreter) => {
+            println!("helper de signature : ok ({interpreter})");
+            Ok(())
         }
-    });
-    let status = std::process::Command::new(&python)
-        .args(["-c", "import checkmate_watcher.sign_helper"])
-        .status()
-        .map_err(|error| format!("{python} introuvable : {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("module checkmate_watcher absent de {python}"))
+        None => Err(
+            "aucun interpreteur n'importe checkmate_watcher.sign_helper (definir CHECKMATE_PYTHON)"
+                .to_owned(),
+        ),
     }
 }
 
