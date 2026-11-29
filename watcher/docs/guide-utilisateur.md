@@ -207,7 +207,8 @@ checkmate notes
 checkmate support-bundle
 ```
 
-`checkmate run` lance la surveillance et `--once` fait un seul cycle. Le code 3
+`checkmate run` lance la surveillance, l'icone et le tableau de bord local ;
+`--once` fait un seul cycle sans icone ni service local. Le code 3
 signale une mise à jour obligatoire ; si GitHub est injoignable, CheckMate
 démarre normalement. `--dry-run` détecte sans signer et `--auto` signe sans
 confirmation.

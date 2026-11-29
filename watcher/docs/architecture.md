@@ -240,10 +240,14 @@ comme `curl_cffi`. Les cookies restent dans `http-cookies.json`, en `600`.
 - suspend la surveillance hors plage, sur creneau signe ou absent ;
 - detecte, deduplique, demande confirmation ou signe par le helper Python ;
 - redemarre la session apres trois erreurs consecutives et s'arrete proprement
-  sur SIGTERM et SIGINT.
+  sur SIGTERM et SIGINT ;
+- demarre `checkmate-ui --tray` apres l'API locale et l'arrete avec la boucle.
 
 L'API locale sert `GET /api/status` et `POST /api/action` avec
-`X-CheckMate-Token`, sur `127.0.0.1` uniquement. `runtime.json` garde le format
+`X-CheckMate-Token`, sur `127.0.0.1` uniquement. Toutes les actions du tableau
+de bord sont couvertes : `quit`, `configure`, `test-notification`,
+`check-update`, `install-update`, `dismiss-release`, `open-logs` et
+`set-channel`. `runtime.json` garde le format
 Python. Le service est retire en T6.
 
 ## Migration Rust

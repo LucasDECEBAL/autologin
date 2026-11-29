@@ -119,9 +119,10 @@ Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
 
 ### Signature et helper Python
 
-- Le helper exige un interpreteur qui importe `checkmate_watcher` ;
-  `CHECKMATE_PYTHON` doit etre pose par l'installeur. Sans lui, `checkmate
-  self-test` echoue et toute signature echoue.
+- Le helper exige un interpreteur qui importe `checkmate_watcher`. La boucle
+  essaie `CHECKMATE_PYTHON`, le Python voisin du binaire, puis `python3` et
+  `python`. L'installeur doit malgre tout poser `CHECKMATE_PYTHON` quand son
+  interpreteur n'est pas sur le `PATH` ; `checkmate self-test` le verifie.
 - Les identifiants passent par l'environnement de l'enfant
   (`CHECKMATE_USERNAME`, `CHECKMATE_PASSWORD`). Ce canal disparait avec le
   helper en T5 ; le CDP Rust devra lire le trousseau et son repli directement.
@@ -133,9 +134,9 @@ Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
 - `runtime.json` et `/api/status`/`/api/action` sont encore servis par Rust. Le
   retrait en T6 exige que GPUI lise l'etat natif, avec un test de contrat avant
   suppression.
-- La boucle Rust ne demarre pas la tray elle-meme : `checkmate-ui --tray` lit
-  `runtime.json`. L'icone d'attention en mode bloque n'a donc pas ete verifiee
-  de bout en bout.
+- La boucle Rust demarre desormais `checkmate-ui --tray` et l'arrete avec
+  elle. L'icone d'attention en mode bloque n'a pas ete verifiee de bout en bout
+  sur un bureau reel.
 - Aucun port ne doit rester ouvert apres le retrait, y compris en cas d'arret
   brutal ; `runtime.json` perime doit etre ignore par PID.
 
