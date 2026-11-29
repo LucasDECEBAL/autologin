@@ -66,6 +66,56 @@ impl fmt::Display for Window {
     }
 }
 
+/// Etat du planning a un instant donne.
+///
+/// Les variantes reprennent les motif de `Situation.reason` cote Python, qui
+/// alimente les libelles du tableau de bord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SituationReason {
+    /// Planning desactive.
+    Disabled,
+    /// Hors d'une plage couverte.
+    Outside,
+    /// Plage active, rien de termine.
+    Active,
+    /// Creneau deja termine par une signature.
+    Signed,
+    /// Creneau deja termine par une absence.
+    Absent,
+}
+
+impl SituationReason {
+    /// Motif textuel, identique a Python.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::Outside => "outside",
+            Self::Active => "active",
+            Self::Signed => "signed",
+            Self::Absent => "absent",
+        }
+    }
+
+    /// Motif d'un creneau termine, `signed` par defaut comme Python.
+    #[must_use]
+    pub fn from_reason(value: &str) -> Self {
+        if value == "absent" {
+            Self::Absent
+        } else {
+            Self::Signed
+        }
+    }
+}
+
+/// Situation d'un creneau : motif, plage et cle stable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Situation {
+    pub reason: SituationReason,
+    pub window: Option<Window>,
+    pub key: Option<String>,
+}
+
 /// Planning de surveillance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
@@ -126,6 +176,44 @@ impl Schedule {
         let index = self.windows.iter().position(|item| *item == window)?;
         let pattern = format_description!("[year]-[month]-[day]");
         Some(format!("{}#{index}", moment.date().format(&pattern).ok()?))
+    }
+
+    /// Decrit le creneau courant, en interrogeant l'etat du disque.
+    ///
+    /// `is_done` indique qu'un creneau a deja ete traite et `reason_for` donne
+    /// son motif. Un motif absent ou inconnu retombe sur `signed`, comme
+    /// `Situation.reason or "signed"` cote Python.
+    pub fn situation<F, R>(&self, moment: PrimitiveDateTime, is_done: F, reason_for: R) -> Situation
+    where
+        F: Fn(&str) -> bool,
+        R: Fn(&str) -> Option<String>,
+    {
+        if !self.enabled {
+            return Situation {
+                reason: SituationReason::Disabled,
+                window: None,
+                key: None,
+            };
+        }
+        let Some(window) = self.active_window(moment) else {
+            return Situation {
+                reason: SituationReason::Outside,
+                window: None,
+                key: None,
+            };
+        };
+        let key = self.window_key(moment);
+        let reason = match key.as_deref() {
+            Some(value) if is_done(value) => reason_for(value)
+                .as_deref()
+                .map_or(SituationReason::Signed, SituationReason::from_reason),
+            _ => SituationReason::Active,
+        };
+        Situation {
+            reason,
+            window: Some(window),
+            key,
+        }
     }
 
     /// Prochain debut de plage strictement apres cet instant.
@@ -365,5 +453,50 @@ mod tests {
     fn nomme_les_jours_dans_l_ordre() {
         assert_eq!(day_name(0), Some("mon"));
         assert_eq!(day_name(6), Some("sun"));
+    }
+
+    #[test]
+    fn decrit_la_situation_du_creneau() {
+        let plan = plan();
+        let never = |_: &str| false;
+        let none = |_: &str| None;
+        let disabled = Schedule {
+            enabled: false,
+            ..plan.clone()
+        };
+        assert_eq!(
+            disabled
+                .situation(moment("2026-11-16T10:00:00"), never, none)
+                .reason,
+            SituationReason::Disabled
+        );
+        assert_eq!(
+            plan.situation(moment("2026-11-16T12:30:00"), never, none)
+                .reason,
+            SituationReason::Outside
+        );
+        let active = plan.situation(moment("2026-11-16T10:00:00"), never, none);
+        assert_eq!(active.reason, SituationReason::Active);
+        assert_eq!(
+            active.window.map(|window| window.to_string()).as_deref(),
+            Some("09:00-12:00")
+        );
+        assert_eq!(active.key.as_deref(), Some("2026-11-16#0"));
+    }
+
+    #[test]
+    fn reprend_le_motif_d_un_creneau_termine() {
+        let plan = plan();
+        let done = |key: &str| key == "2026-11-16#0";
+        let signe = plan.situation(moment("2026-11-16T10:00:00"), done, |_| None);
+        assert_eq!(signe.reason, SituationReason::Signed);
+        let absent = plan.situation(moment("2026-11-16T10:00:00"), done, |_| {
+            Some("absent".to_owned())
+        });
+        assert_eq!(absent.reason, SituationReason::Absent);
+        let inconnu = plan.situation(moment("2026-11-16T10:00:00"), done, |_| {
+            Some("bizarre".to_owned())
+        });
+        assert_eq!(inconnu.reason, SituationReason::Signed);
     }
 }

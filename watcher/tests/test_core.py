@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from checkmate_watcher.cesar import is_success_confirmation, signal_key
 from checkmate_watcher.state import StateStore
 
@@ -64,3 +66,30 @@ def test_state_ignore_un_fichier_corrompu(tmp_path):
     assert not store.seen("abc")
     store.mark("abc")
     assert path.is_file()
+
+
+def test_state_conserve_les_cles_inconnues(tmp_path):
+    path = tmp_path / "state.json"
+    path.write_text(
+        '{"signals": {}, "meta": {}, "future": {"version": 2}}',
+        encoding="utf-8",
+    )
+    store = StateStore(path, ttl=60)
+    store.set_meta("last_ok_at", "2026-11-16T10:00:00")
+
+    reloaded = json.loads(path.read_text(encoding="utf-8"))
+    assert reloaded["future"] == {"version": 2}
+    assert reloaded["meta"]["last_ok_at"] == "2026-11-16T10:00:00"
+
+
+def test_state_reprend_apres_redemarrage(tmp_path):
+    path = tmp_path / "state.json"
+    store = StateStore(path, ttl=3600)
+    store.mark("2026-11-16#0", now=1000.0)
+    store.mark_window("2026-11-16#0", now=1000.0, reason="absent")
+
+    reloaded = StateStore(path, ttl=3600)
+    assert reloaded.seen("2026-11-16#0", now=1000.0)
+    assert reloaded.window_done("2026-11-16#0")
+    assert reloaded.window_reason("2026-11-16#0") == "absent"
+    assert not reloaded.seen("2026-11-16#0", now=1000.0 + 3601)

@@ -9,17 +9,33 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use checkmate_core::broadcast;
 use checkmate_core::config::{self, Config, DefaultPaths};
+use checkmate_core::detection;
+use checkmate_core::html;
+use checkmate_core::login;
 use checkmate_core::policy::update_policy;
 use checkmate_core::release_notes;
+use checkmate_core::remote_selectors;
 use checkmate_core::schedule::{self, Schedule};
+use checkmate_core::signal::{self, SignalPayload};
 use checkmate_core::state::State;
 use checkmate_core::updates::{self, Asset, Release, Version};
 use serde_json::{Value, json};
-use time::PrimitiveDateTime;
 use time::macros::format_description;
+use time::{Date, PrimitiveDateTime};
 
-const DOMAINS: [&str; 4] = ["config", "schedule", "release_notes", "updates"];
+const DOMAINS: [&str; 9] = [
+    "config",
+    "schedule",
+    "login",
+    "detection",
+    "state",
+    "selectors",
+    "broadcast",
+    "release_notes",
+    "updates",
+];
 
 fn fixture_path(domain: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -184,9 +200,194 @@ fn run_schedule(defaults: &Value, case: &Value) -> Value {
                 "window_key" => json!({"key": plan.window_key(now)}),
                 "next_start" => json!({"at": plan.next_start(now).map(format_instant)}),
                 "seconds_until_next" => json!({"seconds": plan.seconds_until_next(now) as i64}),
+                "situation" => {
+                    let done = strings_at(input, "done");
+                    let reasons = input["reasons"].as_object().cloned().unwrap_or_default();
+                    let situation = plan.situation(
+                        now,
+                        |key| done.iter().any(|item| item == key),
+                        |key| reasons.get(key).and_then(Value::as_str).map(str::to_owned),
+                    );
+                    json!({
+                        "reason": situation.reason.as_str(),
+                        "window": situation.window.map(|window| window.to_string()),
+                        "key": situation.key,
+                    })
+                }
                 other => panic!("operation de planning inconnue : {other}"),
             }
         }
+    }
+}
+
+fn run_login(case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "csrf" => match html::first_input(&text(input, "html"), login::CSRF_FIELD) {
+            Ok(token) => json!({"token": token}),
+            Err(_) => json!({"error": "TransportError"}),
+        },
+        "login_fields" => {
+            let fields = login::login_fields(
+                &text(input, "username"),
+                &text(input, "password"),
+                &text(input, "csrf"),
+            );
+            json!({
+                "fields": fields
+                    .iter()
+                    .map(|(name, value)| json!([name, value]))
+                    .collect::<Vec<_>>(),
+            })
+        }
+        "cvec_fields" => {
+            let fields = login::cvec_fields(&text(input, "token"));
+            json!({
+                "fields": fields
+                    .iter()
+                    .map(|(name, value)| json!([name, value]))
+                    .collect::<Vec<_>>(),
+            })
+        }
+        "is_login_path" => json!({
+            "value": login::is_login_path(&text(input, "path"), &text(input, "login_path")),
+        }),
+        "classify" => {
+            let status = input["status"].as_u64().unwrap_or_default() as u16;
+            match login::classify_response(
+                status,
+                &text(input, "body"),
+                input["retry_after"].as_str(),
+            ) {
+                Ok(()) => json!({"value": null}),
+                Err(message) => json!({"error": "TransportError", "message": message}),
+            }
+        }
+        other => panic!("operation de connexion inconnue : {other}"),
+    }
+}
+
+fn date_of(value: &Value, key: &str) -> Date {
+    let pattern = format_description!("[year]-[month]-[day]");
+    Date::parse(&text(value, key), &pattern)
+        .unwrap_or_else(|error| panic!("date {key} invalide : {error}"))
+}
+
+fn run_detection(case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "calendar" => {
+            match detection::calendar_signal(&text(input, "html"), date_of(input, "today")) {
+                Ok(Some(signal)) => json!({"label": signal.label, "key": signal.key}),
+                Ok(None) => json!({"signal": null}),
+                Err(message) => json!({"error": "TransportError", "message": message}),
+            }
+        }
+        "signal_key" => {
+            let payload = &input["payload"];
+            let parsed = SignalPayload {
+                course_uuid: text(payload, "course_uuid"),
+                line_uuid: text(payload, "line_uuid"),
+                label: text(payload, "label"),
+                row: text(payload, "row"),
+                action: text(payload, "action"),
+            };
+            json!({"key": signal::signal_key(&parsed, date_of(input, "today"))})
+        }
+        other => panic!("operation de detection inconnue : {other}"),
+    }
+}
+
+fn number(input: &Value, key: &str) -> f64 {
+    input[key].as_f64().unwrap_or_default()
+}
+
+fn run_state(defaults: &Value, case: &Value) -> Value {
+    let input = &case["input"];
+    let serialized = serde_json::to_string(&defaults["state"]).expect("etat de fixture");
+    let mut state = State::from_json(&serialized).expect("etat de fixture");
+    let ttl = input["ttl"]
+        .as_i64()
+        .or_else(|| defaults["ttl"].as_i64())
+        .unwrap_or(3600);
+    let now = number(input, "now");
+    match text(case, "op").as_str() {
+        "seen" => json!({"seen": state.seen(&text(input, "key"), now, ttl)}),
+        "prune" => {
+            state.prune(now, ttl);
+            let keys = strings_at(input, "keys");
+            let remaining: Vec<&String> = keys
+                .iter()
+                .filter(|key| state.seen(key, now, ttl))
+                .collect();
+            json!({"remaining": remaining})
+        }
+        "window_reason" => json!({"reason": state.window_reason(&text(input, "key"))}),
+        "mark_window" => {
+            match state.mark_window(&text(input, "key"), now, &text(input, "reason")) {
+                Ok(()) => json!({"ok": true, "windows": state.windows().len()}),
+                Err(_) => json!({"error": "StateError"}),
+            }
+        }
+        "meta" => json!({"value": state.meta(&text(input, "key"))}),
+        "counter" => json!({"value": state.counter(&text(input, "key"))}),
+        "increment" => {
+            let amount = input["amount"].as_i64().unwrap_or_default();
+            state.increment(&text(input, "key"), amount);
+            json!({"value": state.counter(&text(input, "key"))})
+        }
+        "roundtrip" => {
+            state.set_meta("last_ok_at", "2026-11-16T10:00:00");
+            let text = state.to_json();
+            let reparsed = State::from_json(&text).expect("relecture");
+            let value: Value = serde_json::from_str(&text).expect("json");
+            json!({
+                "signals": reparsed.signals().len(),
+                "windows": reparsed.windows().len(),
+                "extra": value["future"]["version"] == 2,
+            })
+        }
+        "restart" => {
+            let reparsed = State::from_json(&state.to_json()).expect("relecture");
+            json!({"seen": reparsed.seen(&text(input, "key"), now, ttl)})
+        }
+        other => panic!("operation d'etat inconnue : {other}"),
+    }
+}
+
+fn run_selectors(case: &Value) -> Value {
+    let input = &case["input"];
+    match remote_selectors::validate_payload(&input["payload"], &text(input, "current_version")) {
+        Ok(selectors) => json!({"selectors": selectors}),
+        Err(message) => json!({"error": message}),
+    }
+}
+
+fn run_broadcast(case: &Value) -> Value {
+    let input = &case["input"];
+    let messages = broadcast::parse_messages(&input["payload"]);
+    match text(case, "op").as_str() {
+        "parse" => json!({
+            "messages": messages
+                .iter()
+                .map(|message| json!({
+                    "id": message.id,
+                    "title": message.title,
+                    "text": message.text,
+                }))
+                .collect::<Vec<_>>(),
+        }),
+        "unseen" => {
+            let last_id = input["last_id"].as_i64().unwrap_or_default();
+            json!({
+                "ids": broadcast::unseen(&messages, last_id)
+                    .iter()
+                    .map(|message| message.id)
+                    .collect::<Vec<_>>(),
+            })
+        }
+        "newest_id" => json!({"id": broadcast::newest_id(&messages)}),
+        other => panic!("operation de diffusion inconnue : {other}"),
     }
 }
 
@@ -359,6 +560,11 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
     match domain {
         "config" => run_config(case),
         "schedule" => run_schedule(defaults, case),
+        "login" => run_login(case),
+        "detection" => run_detection(case),
+        "state" => run_state(defaults, case),
+        "selectors" => run_selectors(case),
+        "broadcast" => run_broadcast(case),
         "release_notes" => run_release_notes(case),
         "updates" => run_updates(case),
         other => panic!("domaine inconnu : {other}"),
@@ -366,7 +572,7 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
 }
 
 #[test]
-fn les_quatre_fixtures_existent() {
+fn les_fixtures_existent() {
     for domain in DOMAINS {
         assert!(fixture_path(domain).is_file(), "{domain}.json absent");
     }

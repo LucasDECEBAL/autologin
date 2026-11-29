@@ -11,7 +11,9 @@ use checkmate_core::config::{self, Config};
 use checkmate_core::policy::{self, UpdatePolicy};
 use checkmate_core::updates;
 use checkmate_platform::http::Http;
+use checkmate_platform::logging::Logger;
 use checkmate_platform::state_io::StateStore;
+use checkmate_platform::watcher_engine;
 use checkmate_platform::{
     analytics_io, broadcast_io, config_io, credentials, paths, release_notes_io, releases_io,
     selectors_io, support_io, update_io,
@@ -113,7 +115,7 @@ fn usage() {
     println!("  config show|channel|path");
     println!("  state show|mark|meta|window");
     println!("  update check|now");
-    println!("  run --once");
+    println!("  run [--once] [--dry-run] [--auto]");
     println!("  release-channel <tag>");
     println!("  notes [--celebrate|--dismiss <version>]");
     println!("  analytics <evenement>");
@@ -271,35 +273,14 @@ fn update_command(args: &[String]) -> i32 {
 }
 
 fn run_command(args: &[String]) -> i32 {
-    if !flag(args, "--once") {
-        eprintln!("la boucle continue reste en Python jusqu'a T4");
-        return 2;
-    }
-    let Ok(config) = load_config(args, false) else {
-        return 1;
+    let logger = Logger::setup(flag(args, "--verbose"));
+    let options = watcher_engine::Options {
+        config_path: config_path(args),
+        once: flag(args, "--once"),
+        dry_run: flag(args, "--dry-run"),
+        auto_override: flag(args, "--auto").then_some(true),
     };
-    if !config.updates.enabled {
-        return 0;
-    }
-    let client = Http::default_client();
-    match policy_for(&config, &client) {
-        Ok(policy) => {
-            if let Some(required) = &policy.required {
-                println!(
-                    "mise a jour obligatoire : {} ({})",
-                    required.tag,
-                    required.required_reason.as_deref().unwrap_or("securite")
-                );
-                return BLOCKED_EXIT_CODE;
-            }
-            0
-        }
-        Err(error) => {
-            // Echec ouvert : GitHub injoignable ne bloque pas le demarrage.
-            eprintln!("verification de mise a jour impossible : {error}");
-            0
-        }
-    }
+    watcher_engine::run(&options, &logger)
 }
 
 fn release_channel_command(args: &[String]) -> i32 {

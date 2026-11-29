@@ -14,22 +14,28 @@ use std::path::PathBuf;
 pub mod analytics_io;
 pub mod autostart;
 pub mod broadcast_io;
+pub mod cesar_http;
 pub mod config_io;
+pub mod cookies;
 pub mod credentials;
 pub mod http;
 pub mod icon;
 pub mod instance;
 pub mod log;
 pub mod logging;
+pub mod migration;
 pub mod notify;
 pub mod paths;
 pub mod release_notes_io;
 pub mod releases_io;
+pub mod runtime;
 pub mod selectors_io;
+pub mod signature_helper;
 pub mod state_io;
 pub mod support_io;
 pub mod tray;
 pub mod update_io;
+pub mod watcher_engine;
 
 /// Plateforme de compilation, pour les journaux et le diagnostic.
 #[must_use]

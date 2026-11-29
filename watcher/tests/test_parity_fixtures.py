@@ -8,12 +8,23 @@ comportement reel de `checkmate_watcher` et qu'ils ne derivent pas.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
+from checkmate_watcher.broadcast import newest_id, parse_messages, unseen
+from checkmate_watcher.cesar import signal_key
 from checkmate_watcher.config import ConfigError, load_config
+from checkmate_watcher.http_session import (
+    HttpTransportError,
+    classify_response,
+    csrf_token,
+    cvec_fields,
+    detect_signal,
+    is_login_path,
+    login_fields,
+)
 from checkmate_watcher.release_notes import (
     CELEBRATED_VERSION_KEY,
     LAST_VERSION_KEY,
@@ -21,6 +32,7 @@ from checkmate_watcher.release_notes import (
     prepare_release_celebration,
     release_note,
 )
+from checkmate_watcher.remote_selectors import _validate_payload
 from checkmate_watcher.schedule import (
     Schedule,
     ScheduleError,
@@ -42,7 +54,17 @@ from checkmate_watcher.updates import (
 )
 
 FIXTURES = Path(__file__).resolve().parents[2] / "rust" / "fixtures" / "parity"
-DOMAINS = ("config", "schedule", "release_notes", "updates")
+DOMAINS = (
+    "config",
+    "schedule",
+    "login",
+    "detection",
+    "state",
+    "selectors",
+    "broadcast",
+    "release_notes",
+    "updates",
+)
 
 
 def _load(domain: str) -> dict:
@@ -123,6 +145,152 @@ def _schedule(case, defaults, monkeypatch, tmp_path):
         return {"at": plan.next_start(now).isoformat(timespec="seconds")}
     if op == "seconds_until_next":
         return {"seconds": plan.seconds_until_next(now)}
+    if op == "situation":
+        done = set(data.get("done", []))
+        reasons = data.get("reasons", {})
+        situation = plan.situation(
+            now,
+            done.__contains__,
+            reasons.get,
+        )
+        return {
+            "reason": situation.reason,
+            "window": None
+            if situation.window is None
+            else str(situation.window),
+            "key": situation.key,
+        }
+    raise AssertionError(f"operation inconnue : {op}")
+
+
+def _login(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    op = case["op"]
+    if op == "csrf":
+        try:
+            return {"token": csrf_token(data["html"])}
+        except HttpTransportError:
+            return {"error": "TransportError"}
+    if op == "login_fields":
+        fields = login_fields(data["username"], data["password"], data["csrf"])
+        return {"fields": [[name, value] for name, value in fields.items()]}
+    if op == "cvec_fields":
+        fields = cvec_fields(data["token"])
+        return {"fields": [[name, value] for name, value in fields.items()]}
+    if op == "is_login_path":
+        return {"value": is_login_path(data["path"], data["login_path"])}
+    if op == "classify":
+        try:
+            classify_response(
+                data["status"], data["body"], data.get("retry_after")
+            )
+        except HttpTransportError as error:
+            return {"error": "TransportError", "message": str(error)}
+        return {"value": None}
+    raise AssertionError(f"operation inconnue : {op}")
+
+
+def _detection(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    op = case["op"]
+    if op == "calendar":
+        try:
+            signal = detect_signal(data["html"])
+        except HttpTransportError as error:
+            return {"error": "TransportError", "message": str(error)}
+        if signal is None:
+            return {"signal": None}
+        return {"label": signal.label, "key": signal.key}
+    if op == "signal_key":
+        today = date.fromisoformat(data["today"])
+        return {"key": signal_key(data["payload"], today)}
+    raise AssertionError(f"operation inconnue : {op}")
+
+
+def _state(case, defaults, monkeypatch, tmp_path):
+    data = {**defaults, **case.get("input", {})}
+    path = tmp_path / "state.json"
+    path.write_text(
+        json.dumps(data["state"], ensure_ascii=False), encoding="utf-8"
+    )
+    ttl = data.get("ttl", 3600)
+    store = StateStore(path, ttl=ttl)
+    op = case["op"]
+    if op == "seen":
+        return {"seen": store.seen(data["key"], now=data["now"])}
+    if op == "prune":
+        store.prune(now=data["now"])
+        return {
+            "remaining": [
+                key for key in data["keys"] if store.seen(key, now=data["now"])
+            ]
+        }
+    if op == "window_reason":
+        return {"reason": store.window_reason(data["key"])}
+    if op == "mark_window":
+        try:
+            store.mark_window(
+                data["key"], now=data["now"], reason=data["reason"]
+            )
+        except ValueError:
+            return {"error": "StateError"}
+        return {"ok": True, "windows": len(store._windows)}
+    if op == "meta":
+        return {"value": store.get_meta(data["key"])}
+    if op == "counter":
+        return {"value": store.counter(data["key"])}
+    if op == "increment":
+        store.increment(data["key"], data["amount"])
+        return {"value": store.counter(data["key"])}
+    if op == "roundtrip":
+        store.set_meta("last_ok_at", "2026-11-16T10:00:00")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return {
+            "signals": len(payload["signals"]),
+            "windows": len(payload["windows"]),
+            "extra": "future" in payload,
+        }
+    if op == "restart":
+        reloaded = StateStore(path, ttl=ttl)
+        return {"seen": reloaded.seen(data["key"], now=data["now"])}
+    raise AssertionError(f"operation inconnue : {op}")
+
+
+def _selectors(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    try:
+        return {
+            "selectors": _validate_payload(
+                data["payload"], data["current_version"]
+            )
+        }
+    except (TypeError, ValueError) as error:
+        return {"error": str(error)}
+
+
+def _broadcast(case, defaults, monkeypatch, tmp_path):
+    data = case["input"]
+    messages = parse_messages(data["payload"])
+    op = case["op"]
+    if op == "parse":
+        return {
+            "messages": [
+                {
+                    "id": message.id,
+                    "title": message.title,
+                    "text": message.text,
+                }
+                for message in messages
+            ]
+        }
+    if op == "unseen":
+        return {
+            "ids": [
+                message.id for message in unseen(messages, data["last_id"])
+            ]
+        }
+    if op == "newest_id":
+        return {"id": newest_id(messages)}
     raise AssertionError(f"operation inconnue : {op}")
 
 
@@ -250,6 +418,11 @@ HANDLERS = {
         case, monkeypatch, tmp_path
     ),
     "schedule": _schedule,
+    "login": _login,
+    "detection": _detection,
+    "state": _state,
+    "selectors": _selectors,
+    "broadcast": _broadcast,
     "release_notes": _release_notes,
     "updates": _updates,
 }
@@ -275,7 +448,7 @@ def test_fixture_de_parite(domain, defaults, case, monkeypatch, tmp_path):
         assert actual.get(key) == value, f"{key} : {actual.get(key)!r}"
 
 
-def test_les_quatre_fixtures_existent():
+def test_les_fixtures_existent():
     assert {path.stem for path in FIXTURES.glob("*.json")} == set(DOMAINS)
 
 

@@ -1,0 +1,106 @@
+{
+  "domain": "state",
+  "description": "Cas de l'etat partage : deduplication, TTL, creneaux termines, compteurs et cles inconnues. Rejoues par checkmate_watcher.state et checkmate-core::state.",
+  "defaults": {
+    "ttl": 1000,
+    "state": {
+      "signals": {"a": 1000.0, "b": 500.0, "old": 0.0},
+      "windows": {"2026-11-16#0": 1000.0},
+      "window_reasons": {"2026-11-16#0": "absent"},
+      "meta": {"stats.starts": "2", "broadcast.last_id": "7"},
+      "future": {"version": 2}
+    }
+  },
+  "cases": [
+    {
+      "name": "signal_recent",
+      "op": "seen",
+      "input": {"key": "a", "now": 1500.0},
+      "expect": {"seen": true}
+    },
+    {
+      "name": "signal_expire",
+      "op": "seen",
+      "input": {"key": "b", "now": 1500.0},
+      "expect": {"seen": false}
+    },
+    {
+      "name": "signal_absent",
+      "op": "seen",
+      "input": {"key": "inconnu", "now": 1500.0},
+      "expect": {"seen": false}
+    },
+    {
+      "name": "purge_les_signaux_expires",
+      "op": "prune",
+      "input": {"now": 1500.0, "keys": ["a", "b", "old"]},
+      "expect": {"remaining": ["a"]}
+    },
+    {
+      "name": "motif_du_creneau",
+      "op": "window_reason",
+      "input": {"key": "2026-11-16#0"},
+      "expect": {"reason": "absent"}
+    },
+    {
+      "name": "creneau_inconnu",
+      "op": "window_reason",
+      "input": {"key": "2026-11-17#0"},
+      "expect": {"reason": null}
+    },
+    {
+      "name": "marque_un_creneau",
+      "op": "mark_window",
+      "input": {"key": "2026-11-16#1", "now": 2000.0, "reason": "signed"},
+      "expect": {"ok": true, "windows": 2}
+    },
+    {
+      "name": "refuse_un_motif_inconnu",
+      "op": "mark_window",
+      "input": {"key": "2026-11-16#1", "now": 2000.0, "reason": "bizarre"},
+      "expect": {"error": "StateError"}
+    },
+    {
+      "name": "lit_une_meta",
+      "op": "meta",
+      "input": {"key": "stats.starts"},
+      "expect": {"value": "2"}
+    },
+    {
+      "name": "meta_absente",
+      "op": "meta",
+      "input": {"key": "absent"},
+      "expect": {"value": null}
+    },
+    {
+      "name": "compteur_texte",
+      "op": "counter",
+      "input": {"key": "stats.starts"},
+      "expect": {"value": 2}
+    },
+    {
+      "name": "compteur_absent",
+      "op": "counter",
+      "input": {"key": "absent"},
+      "expect": {"value": 0}
+    },
+    {
+      "name": "incremente_un_compteur",
+      "op": "increment",
+      "input": {"key": "stats.starts", "amount": 3},
+      "expect": {"value": 5}
+    },
+    {
+      "name": "aller_retour_conserve_tout",
+      "op": "roundtrip",
+      "input": {"now": 1500.0},
+      "expect": {"signals": 3, "windows": 1, "extra": true}
+    },
+    {
+      "name": "reprise_apres_redemarrage",
+      "op": "restart",
+      "input": {"key": "a", "now": 1500.0},
+      "expect": {"seen": true}
+    }
+  ]
+}

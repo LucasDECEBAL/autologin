@@ -59,8 +59,11 @@ tranche T0.
   signature restent Python. Le repli chiffre du trousseau est documente dans le
   guide utilisateur.
 - **T4** : la boucle, le planning, la detection HTTP et l'etat passent au Rust.
-  Python ne garde que la signature, appelee comme helper. L'API locale est
-  conservee jusqu'a la fin de la tranche puis retiree en T6.
+  Python ne garde que la signature, appelee comme helper par
+  `checkmate_watcher.sign_helper`. Rust sert l'API locale et ecrit
+  `runtime.json` ; l'API est retiree en T6. Le `run` Python delegue au binaire
+  `checkmate` quand il est present, et journalise dans `checkmate-python.log`
+  sinon, pour qu'un seul processus ecrive `checkmate-watcher.log`.
 - **T5** : la signature passe au CDP Rust. Python ne sert plus a rien dans le
   produit. La compatibilite des fichiers reste jusqu'en T6.
 - **T6** : Python disparait de l'installeur. Le marqueur
@@ -74,20 +77,95 @@ qui les change passe par `/api/action`, donc par Python. Un test de contrat sur
 l'API locale detecte les divergences.
 
 A partir de T3, Rust devient proprietaire de `config.toml`, `state.json`, des
-journaux, du trousseau et des mises a jour. La coquille Rust et la CLI
-`checkmate` ecrivent ces fichiers ; Python les lit au demarrage uniquement. Un
-redemarrage de Python est donc necessaire apres une modification faite par
-Rust (canal, etat, notes ou mise a jour). Ce comportement temporaire est
-documente dans le guide utilisateur et disparait en T4, quand la boucle passe
-elle aussi au Rust.
+journaux, du trousseau et des mises a jour. Depuis T4, la boucle Rust est le
+seul ecrivain de `state.json` et de `checkmate-watcher.log` :
+
+- la configuration est relue au demarrage de la boucle ; une modification
+  pendant l'execution est signalee par `restart_required` puis prise en compte
+  au redemarrage suivant ;
+- l'etat est relu au debut de chaque cycle, donc une commande
+  `checkmate state` est visible sans redemarrer ;
+- les selecteurs distants sont telecharges et fusionnes uniquement par Rust,
+  avant l'ouverture de la session ;
+- le mot de passe vient du trousseau, ou du repli chiffre Rust. La boucle le
+  transmet au helper de signature par l'environnement, jamais par la ligne de
+  commande, pour que Python n'ait pas a relire le repli.
 
 Le format reste compatible dans les deux sens : un `state.json` ecrit par
 Python est relu sans perte par Rust, qui conserve les cles inconnues, et un
-`state.json` ecrit par Rust reste lisible par `state.py`. Les memes fixtures de
-parite couvrent la configuration, le planning, les notes et les mises a jour.
+`state.json` ecrit par Rust reste lisible par `state.py`, qui conserve aussi
+les cles inconnues depuis T4. Les fixtures de parite couvrent la configuration,
+le planning, la connexion, la detection, l'etat, les selecteurs, la diffusion,
+les notes et les mises a jour.
+
+## Transport navigateur de secours (decision T4.8)
+
+La detection CESAR est HTTP. Sur erreur de transport, la boucle Rust notifie
+l'utilisateur et reessaie au cycle suivant ; la signature, elle, ouvre toujours
+Chrome par le helper Python. Aucun second moteur de detection navigateur n'est
+porte en T4 : un transport CDP Rust avec blocage des images, polices, medias et
+analytics appartient a T5, qui remplace deja la signature Python. Cette
+decision evite deux implementations concurrentes et deux caches de session.
 
 ## Retour arriere
 
 Tant que Python est embarque, la beta precedente reste le chemin de retour. A
 partir de T6, le retour arriere s'appuie sur les sauvegardes automatiques des
 fichiers migres et sur les artefacts `0.7.x` encore publies.
+
+## Risques pour T5 et T6
+
+Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
+
+### Signature et helper Python
+
+- Le helper exige un interpreteur qui importe `checkmate_watcher`. La boucle
+  essaie `CHECKMATE_PYTHON`, le Python voisin du binaire, puis `python3` et
+  `python`. L'installeur doit malgre tout poser `CHECKMATE_PYTHON` quand son
+  interpreteur n'est pas sur le `PATH` ; `checkmate self-test` le verifie.
+- Les identifiants passent par l'environnement de l'enfant
+  (`CHECKMATE_USERNAME`, `CHECKMATE_PASSWORD`). Ce canal disparait avec le
+  helper en T5 ; le CDP Rust devra lire le trousseau et son repli directement.
+- Le format de `signature.json` et les diagnostics de signature n'ont pas ete
+  revalides contre une capture CESAR recente.
+
+### API locale et coquille
+
+- `runtime.json` et `/api/status`/`/api/action` sont encore servis par Rust. Le
+  retrait en T6 exige que GPUI lise l'etat natif, avec un test de contrat avant
+  suppression.
+- La boucle Rust demarre desormais `checkmate-ui --tray` et l'arrete avec
+  elle. L'icone d'attention en mode bloque n'a pas ete verifiee de bout en bout
+  sur un bureau reel.
+- Aucun port ne doit rester ouvert apres le retrait, y compris en cas d'arret
+  brutal ; `runtime.json` perime doit etre ignore par PID.
+
+### Plateformes
+
+- Les chemins Windows ne sont pas exerces en T4 : dialogue `ask`
+  (PowerShell), `signal-hook`, remplacement atomique des fichiers et rotation
+  des journaux.
+- `time::OffsetDateTime::now_local()` retombe en UTC si le fuseau n'est pas
+  resolu ; le planning peut alors se decaler sur une machine mal configuree.
+
+### Fichiers et migration
+
+- Une reecriture de `config.toml` perd les commentaires, comme `tomli_w`.
+- Les sauvegardes `*.bak-*` de la migration ne sont pas purgees.
+- L'expansion `$VAR` des chemins appelle encore `std::env::var` dans
+  `checkmate-core` ; le deplacement vers la plateforme est planifie avec la
+  refonte des chemins en T5.
+
+### Parite et couverture
+
+- Le domaine `support` n'a pas de fixture de parite : l'archive ZIP n'a pas de
+  format texte partage avec Python.
+- Le vrai CESAR n'a pas ete sollicite : login CSRF, etape CVEC et attributs de
+  calendrier viennent de l'emulateur et des fixtures.
+- Les tests de bout en bout de l'emulateur restent conditionnes par
+  `CHECKMATE_E2E=1`.
+
+### Codes de sortie
+
+- SIGINT rend 0 apres un arret propre, alors que Python rendait 130. A trancher
+  avant T6 si un service systemd ou un installeur depend de ce code.

@@ -35,7 +35,7 @@ from .credentials import (
 )
 from .logging_setup import setup_logging
 from .notifications import Notifier
-from .paths import default_config_path, default_log_file
+from .paths import default_config_path, default_log_file, python_log_file
 from .self_update import update_now
 from .setup_server import run_setup
 from .signature import (
@@ -1055,10 +1055,56 @@ def _main_dispatch(args) -> int:
     return _command_final(loaded, args)
 
 
+def _rust_binary() -> str | None:
+    """Binaire Rust `checkmate`, s'il est installe."""
+    override = os.environ.get("CHECKMATE_BIN")
+    if override and Path(override).is_file():
+        return override
+    return shutil.which("checkmate")
+
+
+def _rust_command(binary: str, args) -> list[str]:
+    """Arguments transmis au binaire Rust pour `run`."""
+    command = [binary, "run", "--config", str(Path(args.config).expanduser())]
+    if args.once:
+        command.append("--once")
+    if args.dry_run:
+        command.append("--dry-run")
+    if args.auto:
+        command.append("--auto")
+    if args.verbose:
+        command.append("--verbose")
+    return command
+
+
+def _delegate_run(args) -> int | None:
+    """Confie la boucle au binaire Rust quand il est present.
+
+    Python ne garde que la signature. Le repli Python, pour une installation
+    sans binaire Rust, journalise dans `checkmate-python.log` afin de ne jamais
+    ecrire en concurrence dans `checkmate-watcher.log`.
+    """
+    if os.environ.get("CHECKMATE_NO_RUST") == "1":
+        return None
+    binary = _rust_binary()
+    if binary is None:
+        return None
+    command = _rust_command(binary, args)
+    if os.name == "posix":
+        os.execv(binary, command)
+    return subprocess.run(command, check=False).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     _ensure_console_streams()
     args = build_parser().parse_args(argv)
-    setup_logging(args.verbose)
+    if args.command == "run":
+        delegated = _delegate_run(args)
+        if delegated is not None:
+            return delegated
+        setup_logging(args.verbose, log_file=python_log_file())
+    else:
+        setup_logging(args.verbose)
     return _main_dispatch(args)
 
 

@@ -1,0 +1,648 @@
+//! Boucle de surveillance Rust.
+//!
+//! Orchestration de la detection HTTP, du planning et de l'etat. La signature
+//! reste un helper Python. Les decisions sont prises par `checkmate_core::engine`
+//! pour rester testables sans horloge ni reseau.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use checkmate_core::config::Config;
+use checkmate_core::engine::{self, Answer, AnswerDecision, SignalOptions, SignalPlan};
+use checkmate_core::policy;
+use checkmate_core::updates::Release;
+use time::PrimitiveDateTime;
+use time::macros::format_description;
+
+use crate::cesar_http::CesarHttp;
+use crate::config_io;
+use crate::instance::{self, Acquisition};
+use crate::logging::Logger;
+use crate::migration;
+use crate::notify::{self, Notice, NoticeUrgency};
+use crate::releases_io;
+use crate::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
+use crate::selectors_io;
+use crate::signature_helper;
+use crate::state_io::{StateStore, now};
+use crate::{http::Http, paths};
+
+/// Options de la commande `checkmate run`.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub config_path: PathBuf,
+    pub once: bool,
+    pub dry_run: bool,
+    pub auto_override: Option<bool>,
+}
+
+const SIGNATURE_TIMEOUT: Duration = Duration::from_mins(15);
+
+/// Point d'entree de la boucle. Rend le code de sortie du processus.
+#[allow(clippy::too_many_lines)]
+pub fn run(options: &Options, logger: &Logger) -> i32 {
+    let config = match config_io::load_with(&options.config_path, !options.dry_run) {
+        Ok(config) => config,
+        Err(error) => {
+            logger.error("watcher", &error.0);
+            return 2;
+        }
+    };
+    let config = selectors_io::with_remote_selectors(config);
+    match migration::migrate(&options.config_path, &config.watcher.state_file) {
+        Ok(report) if report.migrated => {
+            logger.info("watcher", "fichiers 0.7.x sauvegardes puis marques migres");
+        }
+        Err(error) => logger.warn("watcher", &error),
+        Ok(_) => {}
+    }
+    if !options.dry_run && signature_helper::resolve_interpreter().is_none() {
+        logger.error(
+            "watcher",
+            "helper de signature introuvable : installer le paquet Python ou definir CHECKMATE_PYTHON",
+        );
+        return 1;
+    }
+    let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
+    let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+    let _ = state.increment("stats.starts", 1);
+    logger.info(
+        "watcher",
+        &format!("CheckMate {} demarre", checkmate_core::VERSION),
+    );
+
+    let stop = install_stop_flag();
+    let snapshot = Arc::new(Mutex::new(serde_json::Value::Null));
+    #[allow(clippy::cast_possible_truncation)]
+    let started_at = now() as i64;
+    let _runtime = if options.once {
+        None
+    } else {
+        let context = runtime::ActionContext {
+            config_path: options.config_path.clone(),
+            state_path: config.watcher.state_file.clone(),
+            config: config.clone(),
+            stop: Arc::clone(&stop),
+        };
+        runtime::RuntimeService::start(Arc::clone(&snapshot), context).ok()
+    };
+    let _tray = if options.once { None } else { spawn_tray() };
+    let instance = if options.once {
+        None
+    } else {
+        Some(instance::acquire())
+    };
+    if matches!(instance, Some(Acquisition::Existing)) {
+        logger.info("watcher", "une instance surveille deja, tableau de bord");
+        let _ = instance::request_focus();
+        return 0;
+    }
+
+    if let Some(required) = required_release(&config) {
+        logger.error(
+            "watcher",
+            &format!("mise a jour obligatoire : {}", required.tag),
+        );
+        if options.once {
+            return 3;
+        }
+        let _ = state.set_meta("required_blocked_tag", required.tag.clone());
+        let blocked = Blocked {
+            tag: required.tag.clone(),
+            reason: required
+                .required_reason
+                .clone()
+                .unwrap_or_else(|| "securite".to_owned()),
+            url: required.url.clone(),
+            migration: None,
+        };
+        publish(
+            &snapshot,
+            &config,
+            &state,
+            &options.config_path,
+            started_at,
+            Some(&blocked),
+        );
+        notify(
+            &config,
+            "Mise a jour obligatoire",
+            &format!(
+                "CheckMate {} ou plus est requis : {}\n{}",
+                required.version_text(),
+                required.required_reason.as_deref().unwrap_or("securite"),
+                required.url
+            ),
+            NoticeUrgency::Critical,
+        );
+        while !stop.load(Ordering::Relaxed) {
+            publish(
+                &snapshot,
+                &config,
+                &state,
+                &options.config_path,
+                started_at,
+                Some(&blocked),
+            );
+            sleep_seconds(engine::BLOCKED_POLL_SECONDS, &stop);
+        }
+        return 0;
+    }
+
+    if let Some(pause) = pause(&config, &state) {
+        logger.info(
+            "watcher",
+            &format!(
+                "{}, reprise vers {}",
+                pause.reason.label(),
+                format_moment(pause.resume)
+            ),
+        );
+        if options.once {
+            return 0;
+        }
+        wait_for_new_window(&config, pause.window_key.as_deref(), &stop);
+        if stop.load(Ordering::Relaxed) {
+            return 0;
+        }
+    }
+
+    let mut session: Option<CesarHttp> = None;
+    let mut consecutive_errors: u32 = 0;
+    let mut cooldowns: BTreeMap<String, f64> = BTreeMap::new();
+    let mut heartbeat_at = Instant::now() + Duration::from_secs_f64(engine::HEARTBEAT_SECONDS);
+
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            logger.info("watcher", "arret demande");
+            return 0;
+        }
+        publish(
+            &snapshot,
+            &config,
+            &state,
+            &options.config_path,
+            started_at,
+            None,
+        );
+        if let Some(pause) = pause(&config, &state) {
+            logger.info(
+                "watcher",
+                &format!(
+                    "{}, pause jusqu'a {}",
+                    pause.reason.label(),
+                    format_moment(pause.resume)
+                ),
+            );
+            session = None;
+            wait_for_new_window(&config, pause.window_key.as_deref(), &stop);
+            continue;
+        }
+        if session.is_none() {
+            match CesarHttp::open(&config) {
+                Ok(opened) => session = Some(opened),
+                Err(error) => {
+                    consecutive_errors += 1;
+                    fail(&mut state, logger, &config, &error.0);
+                    if options.once {
+                        return 1;
+                    }
+                    if engine::should_restart(consecutive_errors) {
+                        consecutive_errors = 0;
+                    }
+                    sleep_seconds(poll_seconds(&config), &stop);
+                    continue;
+                }
+            }
+        }
+        let outcome = session.as_mut().map(|active| active.check(local_date()));
+        match outcome {
+            Some(Ok(signal)) => {
+                consecutive_errors = 0;
+                record_success(&mut state, logger);
+                let Some(signal) = signal else {
+                    if Instant::now() >= heartbeat_at {
+                        logger.info("watcher", "surveillance active, aucun emargement");
+                        heartbeat_at =
+                            Instant::now() + Duration::from_secs_f64(engine::HEARTBEAT_SECONDS);
+                    }
+                    continue;
+                };
+                let logic = SignalOptions {
+                    dry_run: options.dry_run,
+                    auto,
+                    notifications_enabled: config.notifications.enabled,
+                };
+                let plan = engine::plan_signal(
+                    state.seen(&signal.key),
+                    cooldowns.get(&signal.key).copied(),
+                    now(),
+                    logic,
+                );
+                match plan {
+                    SignalPlan::AlreadySeen => {
+                        logger.debug("watcher", &format!("deja traite : {}", signal.key));
+                    }
+                    SignalPlan::Cooldown => {
+                        logger.debug("watcher", "nouvelle demande en attente");
+                    }
+                    SignalPlan::DryRun => {
+                        logger.info(
+                            "watcher",
+                            &format!("[dry-run] emargement : {}", signal.label),
+                        );
+                    }
+                    SignalPlan::NoAnswer => {
+                        cooldowns.insert(
+                            signal.key.clone(),
+                            engine::cooldown_until(now(), config.watcher.prompt_retry),
+                        );
+                        notify(
+                            &config,
+                            "Emargement en attente",
+                            "Pas de reponse. Une nouvelle demande sera faite plus tard.",
+                            NoticeUrgency::Normal,
+                        );
+                    }
+                    SignalPlan::AutoSign | SignalPlan::Prompt => {
+                        let _ = state.increment("stats.detections", 1);
+                        let _ = state.set_meta("last_detection_at", now_iso());
+                        let decision = resolve_decision(&config, &signal.label, plan);
+                        let window_key = config.schedule.window_key(local_now());
+                        handle_decision(
+                            &config,
+                            &options.config_path,
+                            &mut state,
+                            &mut cooldowns,
+                            &signal.key,
+                            window_key.as_deref(),
+                            plan,
+                            decision,
+                            logger,
+                        );
+                    }
+                }
+            }
+            Some(Err(error)) => {
+                consecutive_errors += 1;
+                fail(&mut state, logger, &config, &error.0);
+                // Sans transport navigateur en T4, la signature Python ouvre
+                // Chrome. On garde donc la session HTTP et on reessaie.
+                session = None;
+                if engine::should_restart(consecutive_errors) {
+                    logger.warn("watcher", "redemarrage de la session apres 3 erreurs");
+                    consecutive_errors = 0;
+                }
+            }
+            None => {}
+        }
+        if options.once {
+            return 0;
+        }
+        sleep_seconds(poll_seconds(&config), &stop);
+    }
+}
+
+fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDecision {
+    if plan == SignalPlan::AutoSign {
+        let delay = config.watcher.auto_sign_delay.max(0);
+        if delay > 0 {
+            std::thread::sleep(Duration::from_secs(delay.unsigned_abs()));
+        }
+        return AnswerDecision::Sign;
+    }
+    notify(
+        config,
+        "Emargement ouvert",
+        &format!(
+            "{label}\n\nUne confirmation est demandee : choisis 'Je suis present' pour signer."
+        ),
+        NoticeUrgency::Critical,
+    );
+    let answer = notify::ask(
+        &config.notifications.app_name,
+        &format!("{label}\n\nEs-tu present en cours ?"),
+        config.watcher.confirm_timeout,
+    );
+    let answer = match answer {
+        Some(true) => Answer::Yes,
+        Some(false) => Answer::No,
+        None => Answer::None,
+    };
+    AnswerDecision::from_answer(answer)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_decision(
+    config: &Config,
+    config_path: &std::path::Path,
+    state: &mut StateStore,
+    cooldowns: &mut BTreeMap<String, f64>,
+    key: &str,
+    window_key: Option<&str>,
+    plan: SignalPlan,
+    decision: AnswerDecision,
+    logger: &Logger,
+) {
+    match decision {
+        AnswerDecision::Sign => {
+            if plan == SignalPlan::AutoSign {
+                logger.info("watcher", "signature automatique");
+            }
+            sign(
+                config,
+                config_path,
+                state,
+                cooldowns,
+                key,
+                window_key,
+                logger,
+            );
+        }
+        AnswerDecision::Absent => {
+            if let Some(window) = window_key {
+                let _ = state.mark_window(window, "absent");
+            }
+            let _ = state.mark(key);
+            let _ = state.set_meta("last_absent_at", now_iso());
+            logger.info("watcher", "creneau marque absent, reprise au suivant");
+            notify(
+                config,
+                "Emargement ignore",
+                "Tu as indique etre absent. Aucune signature envoyee.",
+                NoticeUrgency::Normal,
+            );
+        }
+        AnswerDecision::NoAnswer => {
+            cooldowns.insert(
+                key.to_owned(),
+                engine::cooldown_until(now(), config.watcher.prompt_retry),
+            );
+            notify(
+                config,
+                "Emargement en attente",
+                "Pas de reponse. Une nouvelle demande sera faite plus tard.",
+                NoticeUrgency::Normal,
+            );
+        }
+    }
+}
+
+fn sign(
+    config: &Config,
+    config_path: &std::path::Path,
+    state: &mut StateStore,
+    cooldowns: &mut BTreeMap<String, f64>,
+    key: &str,
+    window_key: Option<&str>,
+    logger: &Logger,
+) {
+    match signature_helper::run(
+        config_path,
+        false,
+        SIGNATURE_TIMEOUT,
+        Some((&config.cesar.username, &config.cesar.password)),
+    ) {
+        Ok(outcome) if outcome.signed() => {
+            let _ = state.mark(key);
+            let _ = state.increment("stats.signed", 1);
+            let _ = state.set_meta("last_signed_at", now_iso());
+            if let Some(window) = window_key {
+                let _ = state.mark_window(window, "signed");
+            }
+            logger.info("watcher", "presence signee");
+            let body = outcome.confirmation.as_deref().map_or_else(
+                || "Emargement enregistre sur CESAR.".to_owned(),
+                |text| format!("Emargement signe : {text}"),
+            );
+            notify(config, "Presence pointee", &body, NoticeUrgency::Normal);
+        }
+        Ok(outcome) if outcome.no_signal() => {
+            logger.warn("watcher", "emargement absent a l'ouverture du navigateur");
+            cooldowns.insert(
+                key.to_owned(),
+                engine::cooldown_until(now(), config.watcher.prompt_retry),
+            );
+        }
+        Ok(outcome) => {
+            let message = outcome
+                .message
+                .unwrap_or_else(|| "signature impossible".to_owned());
+            let _ = state.increment("stats.errors", 1);
+            record_error(state, &message);
+            logger.error("watcher", &format!("echec de la signature : {message}"));
+            cooldowns.insert(
+                key.to_owned(),
+                engine::cooldown_until(now(), config.watcher.prompt_retry),
+            );
+            notify(
+                config,
+                "Echec du pointage",
+                &message,
+                NoticeUrgency::Critical,
+            );
+        }
+        Err(error) => {
+            let _ = state.increment("stats.errors", 1);
+            record_error(state, &error);
+            logger.error("watcher", &format!("echec de la signature : {error}"));
+            cooldowns.insert(
+                key.to_owned(),
+                engine::cooldown_until(now(), config.watcher.prompt_retry),
+            );
+        }
+    }
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn poll_seconds(config: &Config) -> f64 {
+    config.watcher.poll_interval.max(1) as f64
+}
+
+fn publish(
+    snapshot: &Mutex<serde_json::Value>,
+    config: &Config,
+    state: &StateStore,
+    config_path: &std::path::Path,
+    started_at: i64,
+    blocked: Option<&Blocked>,
+) {
+    let value = runtime::snapshot(&SnapshotInput {
+        config,
+        state,
+        config_path,
+        started_at,
+        now: PrimitiveMoment::now(),
+        blocked,
+    });
+    if let Ok(mut slot) = snapshot.lock() {
+        *slot = value;
+    }
+}
+
+fn required_release(config: &Config) -> Option<Release> {
+    if !config.updates.enabled {
+        return None;
+    }
+    let client = Http::default_client();
+    let releases = releases_io::releases(&client, &paths::default_releases_cache_file()).ok()?;
+    policy::update_policy(checkmate_core::VERSION, &config.updates.channel, &releases).required
+}
+
+fn pause(config: &Config, state: &StateStore) -> Option<engine::Pause> {
+    engine::pause_reason(
+        &config.schedule,
+        local_now(),
+        |key| state.window_done(key),
+        |key| state.window_reason(key).map(str::to_owned),
+    )
+}
+
+fn wait_for_new_window(config: &Config, current_key: Option<&str>, stop: &AtomicBool) {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let now = local_now();
+        let schedule = &config.schedule;
+        let changed = match current_key {
+            None => schedule.active_window(now).is_some(),
+            Some(key) => schedule.window_key(now).as_deref() != Some(key),
+        };
+        if changed {
+            return;
+        }
+        let remaining = engine::seconds_until_next(schedule, now);
+        sleep_seconds(engine::wait_chunk(remaining), stop);
+    }
+}
+
+fn fail(state: &mut StateStore, logger: &Logger, config: &Config, message: &str) {
+    let _ = state.increment("stats.errors", 1);
+    record_error(state, message);
+    logger.error("watcher", message);
+    notify(config, "Surveillance CESAR", message, NoticeUrgency::Normal);
+}
+
+fn record_error(state: &mut StateStore, message: &str) {
+    let _ = state.set_meta("last_error_at", now_iso());
+    let _ = state.set_meta("last_error_kind", "watcher");
+    let _ = state.set_meta("last_error_message", message);
+}
+
+fn record_success(state: &mut StateStore, logger: &Logger) {
+    let Some(error_at) = state.meta("last_error_at").map(str::to_owned) else {
+        return;
+    };
+    let ok_at = state.meta("last_ok_at").map(str::to_owned);
+    if ok_at.is_some_and(|value| value >= error_at) {
+        return;
+    }
+    let _ = state.set_meta("last_ok_at", now_iso());
+    logger.info("watcher", "erreur precedente resolue");
+}
+
+fn notify(config: &Config, title: &str, body: &str, urgency: NoticeUrgency) {
+    if !config.notifications.enabled {
+        return;
+    }
+    let notice = Notice::new(title, body).with_urgency(urgency);
+    let _ = notify::send(&notice);
+}
+
+fn sleep_seconds(seconds: f64, stop: &AtomicBool) {
+    let deadline = Instant::now() + Duration::from_secs_f64(seconds.max(0.0));
+    while Instant::now() < deadline {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        std::thread::sleep(remaining.min(Duration::from_millis(200)));
+    }
+}
+
+struct TrayGuard {
+    child: std::process::Child,
+}
+
+impl Drop for TrayGuard {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn spawn_tray() -> Option<TrayGuard> {
+    let binary = tray_binary()?;
+    let mut command = std::process::Command::new(binary);
+    command
+        .arg("--tray")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0008);
+    }
+    command.spawn().ok().map(|child| TrayGuard { child })
+}
+
+fn tray_binary() -> Option<PathBuf> {
+    if let Ok(value) = std::env::var("CHECKMATE_UI_BINARY") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let name = if cfg!(windows) {
+        "checkmate-ui.exe"
+    } else {
+        "checkmate-ui"
+    };
+    let mut candidates = Vec::new();
+    if let Some(directory) = signature_helper::executable_directory() {
+        candidates.push(directory.join(name));
+        candidates.push(directory.join("_internal").join(name));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|entry| entry.join(name)));
+    }
+    candidates.into_iter().find(|candidate| candidate.is_file())
+}
+
+fn install_stop_flag() -> Arc<AtomicBool> {
+    let flag = Arc::new(AtomicBool::new(false));
+    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+        let _ = signal_hook::flag::register(signal, Arc::clone(&flag));
+    }
+    flag
+}
+
+fn local_now() -> PrimitiveDateTime {
+    let moment =
+        time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    PrimitiveDateTime::new(moment.date(), moment.time())
+}
+
+fn local_date() -> time::Date {
+    local_now().date()
+}
+
+fn now_iso() -> String {
+    let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+    local_now().format(&pattern).unwrap_or_default()
+}
+
+fn format_moment(moment: PrimitiveDateTime) -> String {
+    let pattern = format_description!("[day]/[month] [hour]:[minute]");
+    moment.format(&pattern).unwrap_or_default()
+}
