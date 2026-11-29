@@ -23,11 +23,12 @@ use serde_json::{Value, json};
 use time::macros::format_description;
 use time::{Date, PrimitiveDateTime};
 
-const DOMAINS: [&str; 6] = [
+const DOMAINS: [&str; 7] = [
     "config",
     "schedule",
     "login",
     "detection",
+    "state",
     "release_notes",
     "updates",
 ];
@@ -293,6 +294,63 @@ fn run_detection(case: &Value) -> Value {
     }
 }
 
+fn number(input: &Value, key: &str) -> f64 {
+    input[key].as_f64().unwrap_or_default()
+}
+
+fn run_state(defaults: &Value, case: &Value) -> Value {
+    let input = &case["input"];
+    let serialized = serde_json::to_string(&defaults["state"]).expect("etat de fixture");
+    let mut state = State::from_json(&serialized).expect("etat de fixture");
+    let ttl = input["ttl"]
+        .as_i64()
+        .or_else(|| defaults["ttl"].as_i64())
+        .unwrap_or(3600);
+    let now = number(input, "now");
+    match text(case, "op").as_str() {
+        "seen" => json!({"seen": state.seen(&text(input, "key"), now, ttl)}),
+        "prune" => {
+            state.prune(now, ttl);
+            let keys = strings_at(input, "keys");
+            let remaining: Vec<&String> = keys
+                .iter()
+                .filter(|key| state.seen(key, now, ttl))
+                .collect();
+            json!({"remaining": remaining})
+        }
+        "window_reason" => json!({"reason": state.window_reason(&text(input, "key"))}),
+        "mark_window" => {
+            match state.mark_window(&text(input, "key"), now, &text(input, "reason")) {
+                Ok(()) => json!({"ok": true, "windows": state.windows().len()}),
+                Err(_) => json!({"error": "StateError"}),
+            }
+        }
+        "meta" => json!({"value": state.meta(&text(input, "key"))}),
+        "counter" => json!({"value": state.counter(&text(input, "key"))}),
+        "increment" => {
+            let amount = input["amount"].as_i64().unwrap_or_default();
+            state.increment(&text(input, "key"), amount);
+            json!({"value": state.counter(&text(input, "key"))})
+        }
+        "roundtrip" => {
+            state.set_meta("last_ok_at", "2026-11-16T10:00:00");
+            let text = state.to_json();
+            let reparsed = State::from_json(&text).expect("relecture");
+            let value: Value = serde_json::from_str(&text).expect("json");
+            json!({
+                "signals": reparsed.signals().len(),
+                "windows": reparsed.windows().len(),
+                "extra": value["future"]["version"] == 2,
+            })
+        }
+        "restart" => {
+            let reparsed = State::from_json(&state.to_json()).expect("relecture");
+            json!({"seen": reparsed.seen(&text(input, "key"), now, ttl)})
+        }
+        other => panic!("operation d'etat inconnue : {other}"),
+    }
+}
+
 fn notes_payload() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
@@ -464,6 +522,7 @@ fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
         "schedule" => run_schedule(defaults, case),
         "login" => run_login(case),
         "detection" => run_detection(case),
+        "state" => run_state(defaults, case),
         "release_notes" => run_release_notes(case),
         "updates" => run_updates(case),
         other => panic!("domaine inconnu : {other}"),

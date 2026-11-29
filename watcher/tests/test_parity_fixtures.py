@@ -57,6 +57,7 @@ DOMAINS = (
     "schedule",
     "login",
     "detection",
+    "state",
     "release_notes",
     "updates",
 )
@@ -202,6 +203,55 @@ def _detection(case, defaults, monkeypatch, tmp_path):
     raise AssertionError(f"operation inconnue : {op}")
 
 
+def _state(case, defaults, monkeypatch, tmp_path):
+    data = {**defaults, **case.get("input", {})}
+    path = tmp_path / "state.json"
+    path.write_text(
+        json.dumps(data["state"], ensure_ascii=False), encoding="utf-8"
+    )
+    ttl = data.get("ttl", 3600)
+    store = StateStore(path, ttl=ttl)
+    op = case["op"]
+    if op == "seen":
+        return {"seen": store.seen(data["key"], now=data["now"])}
+    if op == "prune":
+        store.prune(now=data["now"])
+        return {
+            "remaining": [
+                key for key in data["keys"] if store.seen(key, now=data["now"])
+            ]
+        }
+    if op == "window_reason":
+        return {"reason": store.window_reason(data["key"])}
+    if op == "mark_window":
+        try:
+            store.mark_window(
+                data["key"], now=data["now"], reason=data["reason"]
+            )
+        except ValueError:
+            return {"error": "StateError"}
+        return {"ok": True, "windows": len(store._windows)}
+    if op == "meta":
+        return {"value": store.get_meta(data["key"])}
+    if op == "counter":
+        return {"value": store.counter(data["key"])}
+    if op == "increment":
+        store.increment(data["key"], data["amount"])
+        return {"value": store.counter(data["key"])}
+    if op == "roundtrip":
+        store.set_meta("last_ok_at", "2026-11-16T10:00:00")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return {
+            "signals": len(payload["signals"]),
+            "windows": len(payload["windows"]),
+            "extra": "future" in payload,
+        }
+    if op == "restart":
+        reloaded = StateStore(path, ttl=ttl)
+        return {"seen": reloaded.seen(data["key"], now=data["now"])}
+    raise AssertionError(f"operation inconnue : {op}")
+
+
 def _release_notes(case, defaults, monkeypatch, tmp_path):
     op = case["op"]
     data = case["input"]
@@ -328,6 +378,7 @@ HANDLERS = {
     "schedule": _schedule,
     "login": _login,
     "detection": _detection,
+    "state": _state,
     "release_notes": _release_notes,
     "updates": _updates,
 }
