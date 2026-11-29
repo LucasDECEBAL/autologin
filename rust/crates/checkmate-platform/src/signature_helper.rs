@@ -75,9 +75,9 @@ pub fn run(
         .spawn()
         .map_err(|error| format!("helper de signature introuvable : {error}"))?;
     let deadline = Instant::now() + timeout + Duration::from_secs(30);
-    loop {
+    let exit_code = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status.code().unwrap_or(1),
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(100));
             }
@@ -88,14 +88,20 @@ pub fn run(
             }
             Err(error) => return Err(format!("helper de signature illisible : {error}")),
         }
-    }
+    };
     let mut output = String::new();
     if let Some(mut stdout) = child.stdout.take() {
         stdout
             .read_to_string(&mut output)
             .map_err(|error| format!("sortie du helper illisible : {error}"))?;
     }
-    parse(&output)
+    parse(&output).map_err(|error| {
+        if output.trim().is_empty() {
+            format!("{error} (code {exit_code})")
+        } else {
+            error
+        }
+    })
 }
 
 fn parse(output: &str) -> Result<Outcome, String> {

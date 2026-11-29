@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use checkmate_core::config::Config;
 use checkmate_platform::state_io::StateStore;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
 use crate::commands;
 
@@ -20,11 +20,22 @@ use crate::commands;
     version = env!("CARGO_PKG_VERSION"),
     about = "Surveillance et signature des emargements CESAR",
     after_help = "Commandes de service : config, state, update, release-channel, notes, analytics, broadcast, selectors, support-bundle, credentials.",
-    allow_external_subcommands = true
+    allow_external_subcommands = true,
+    disable_help_subcommand = true,
+    disable_help_flag = true,
+    disable_version_flag = true,
+    propagate_version = true,
+    help_template = "{about-with-newline}\nUtilisation : {usage}\n\nCommandes :\n{subcommands}\n\nOptions :\n{options}"
 )]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Command>,
+    /// Affiche l'aide
+    #[arg(short = 'h', long = "help", action = clap::ArgAction::Help, global = true)]
+    pub help: Option<bool>,
+    /// Affiche la version
+    #[arg(short = 'V', long = "version", action = clap::ArgAction::Version, global = true)]
+    pub version: Option<bool>,
 }
 
 /// Sous-commandes explicites.
@@ -116,8 +127,36 @@ pub struct SelfTestArgs {
 }
 
 /// Analyse les arguments et rend le code de sortie.
+const HELP_TEMPLATE: &str = "{about-with-newline}\nUtilisation : {usage}\n\nCommandes :\n{subcommands}\n\nOptions :\n{options}";
+
+fn localize(mut command: clap::Command) -> clap::Command {
+    command = command.help_template(HELP_TEMPLATE);
+    let subcommands: Vec<String> = command
+        .get_subcommands()
+        .map(|sub| sub.get_name().to_owned())
+        .collect();
+    for name in subcommands {
+        command = command.mut_subcommand(name, localize);
+    }
+    let arguments: Vec<String> = command
+        .get_arguments()
+        .map(|argument| argument.get_id().to_string())
+        .collect();
+    for id in arguments {
+        match id.as_str() {
+            "help" => command = command.mut_arg("help", |arg| arg.help("Affiche l'aide")),
+            "version" => {
+                command = command.mut_arg("version", |arg| arg.help("Affiche la version"));
+            }
+            _ => {}
+        }
+    }
+    command
+}
+
 pub fn run(arguments: Vec<String>) -> i32 {
-    let cli = Cli::parse_from(arguments);
+    let matches = localize(Cli::command()).get_matches_from(arguments);
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     match cli.command {
         None => {
             println!(
@@ -203,6 +242,13 @@ fn self_test(args: &SelfTestArgs) -> i32 {
         }
     };
     println!("configuration : ok ({})", path.display());
+    match helper_probe() {
+        Ok(()) => println!("helper de signature : ok"),
+        Err(error) => {
+            eprintln!("helper de signature : {error}");
+            return 1;
+        }
+    }
     let signature = &config.signature.file;
     if signature.is_file() {
         println!("signature : {}", signature.display());
@@ -267,6 +313,25 @@ fn migrate(args: &MigrateArgs) -> i32 {
     }
 }
 
+fn helper_probe() -> Result<(), String> {
+    let python = std::env::var("CHECKMATE_PYTHON").unwrap_or_else(|_| {
+        if cfg!(windows) {
+            "python".to_owned()
+        } else {
+            "python3".to_owned()
+        }
+    });
+    let status = std::process::Command::new(&python)
+        .args(["-c", "import checkmate_watcher.sign_helper"])
+        .status()
+        .map_err(|error| format!("{python} introuvable : {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("module checkmate_watcher absent de {python}"))
+    }
+}
+
 fn delegate(command: &str, arguments: &[String]) -> i32 {
     let python = std::env::var("CHECKMATE_PYTHON").unwrap_or_else(|_| {
         if cfg!(windows) {
@@ -294,4 +359,53 @@ fn local_date() -> time::Date {
     time::OffsetDateTime::now_local()
         .unwrap_or_else(|_| time::OffsetDateTime::now_utc())
         .date()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn analyse_run_et_ses_drapeaux() {
+        let cli = Cli::parse_from([
+            "checkmate",
+            "run",
+            "--config",
+            "/tmp/config.toml",
+            "--once",
+            "--dry-run",
+            "--auto",
+        ]);
+        match cli.command {
+            Some(Command::Run(args)) => {
+                assert!(args.once);
+                assert!(args.dry_run);
+                assert!(args.auto);
+            }
+            other => panic!("commande inattendue : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn analyse_les_commandes_de_service() {
+        let cli = Cli::parse_from(["checkmate", "config", "show"]);
+        match cli.command {
+            Some(Command::External(args)) => assert_eq!(args, ["config", "show"]),
+            other => panic!("commande inattendue : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn refuse_une_option_inconnue() {
+        assert!(Cli::try_parse_from(["checkmate", "run", "--inconnue"]).is_err());
+    }
+
+    #[test]
+    fn l_aide_est_en_francais() {
+        let help = localize(Cli::command()).render_help().to_string();
+        assert!(help.contains("Utilisation"));
+        assert!(help.contains("Commandes"));
+        assert!(help.contains("Affiche l'aide"));
+    }
 }
