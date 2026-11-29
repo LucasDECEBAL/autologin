@@ -13,6 +13,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// Message qu'un second lancement envoie pour demander le premier plan.
@@ -43,6 +44,8 @@ pub enum Acquisition {
 pub struct InstanceGuard {
     events: Receiver<()>,
     stop: Arc<AtomicBool>,
+    port: u16,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl InstanceGuard {
@@ -59,6 +62,12 @@ impl InstanceGuard {
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        // Debloque l'accept bloquant du thread d'ecoute.
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let _ = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -103,10 +112,15 @@ fn acquire_on(ports: &[u16]) -> Acquisition {
         if let Ok(listener) = bind(*port) {
             let (events, receiver) = channel();
             let stop = Arc::new(AtomicBool::new(false));
-            spawn_listener(listener, events, stop.clone());
+            let port = listener
+                .local_addr()
+                .map_or(*port, |address| address.port());
+            let thread = spawn_listener(listener, events, stop.clone());
             return Acquisition::Primary(InstanceGuard {
                 events: receiver,
                 stop,
+                port,
+                thread: Some(thread),
             });
         }
     }
@@ -115,28 +129,27 @@ fn acquire_on(ports: &[u16]) -> Acquisition {
 
 fn bind(port: u16) -> std::io::Result<TcpListener> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let listener = TcpListener::bind(address)?;
-    listener.set_nonblocking(true)?;
-    Ok(listener)
+    TcpListener::bind(address)
 }
 
-fn spawn_listener(listener: TcpListener, events: Sender<()>, stop: Arc<AtomicBool>) {
+fn spawn_listener(
+    listener: TcpListener,
+    events: Sender<()>,
+    stop: Arc<AtomicBool>,
+) -> JoinHandle<()> {
     std::thread::spawn(move || {
+        // Accept bloquant : le repos ne coute rien. Le Drop du garde ouvre une
+        // connexion locale pour debloquer l'accept et arreter le thread.
         while !stop.load(Ordering::Acquire) {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    if serve(stream, &events) {
-                        continue;
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(_) => {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+            let Ok((stream, _)) = listener.accept() else {
+                break;
+            };
+            if stop.load(Ordering::Acquire) {
+                break;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            let _ = serve(stream, &events);
         }
-    });
+    })
 }
 
 fn serve(mut stream: TcpStream, events: &Sender<()>) -> bool {
