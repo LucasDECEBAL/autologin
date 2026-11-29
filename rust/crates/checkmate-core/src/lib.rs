@@ -18,6 +18,7 @@ pub mod broadcast;
 pub mod config;
 pub mod policy;
 pub mod release_notes;
+pub mod remote_selectors;
 pub mod schedule;
 pub mod setup;
 pub mod state;
