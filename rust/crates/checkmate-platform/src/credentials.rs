@@ -128,9 +128,19 @@ fn write_store(path: &Path, store: &BTreeMap<String, String>) -> std::io::Result
     let temporary = path.with_extension("bin.tmp");
     fs::write(&temporary, &payload)?;
     restrict_permissions(&temporary);
-    fs::rename(&temporary, path)?;
+    replace(&temporary, path)?;
     restrict_permissions(path);
     Ok(())
+}
+
+fn replace(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        if target.exists() {
+            fs::remove_file(target)?;
+        }
+    }
+    fs::rename(temporary, target)
 }
 
 fn store_key(service: &str, username: &str) -> String {

@@ -70,8 +70,18 @@ fn write_cache(path: &Path, releases: &serde_json::Value) -> std::io::Result<()>
     let text = serde_json::to_string(&payload).unwrap_or_default();
     let temporary = path.with_extension("tmp");
     fs::write(&temporary, text)?;
-    fs::rename(&temporary, path)?;
+    replace(&temporary, path)?;
     Ok(())
+}
+
+fn replace(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        if target.exists() {
+            fs::remove_file(target)?;
+        }
+    }
+    fs::rename(temporary, target)
 }
 
 /// Liste les releases, avec cache court et repli hors ligne.

@@ -142,8 +142,18 @@ fn write(path: &Path, payload: &str) -> io::Result<()> {
     }
     let temporary = path.with_extension("tmp");
     fs::write(&temporary, payload)?;
-    fs::rename(&temporary, path)?;
+    replace(&temporary, path)?;
     Ok(())
+}
+
+fn replace(temporary: &Path, target: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if target.exists() {
+            fs::remove_file(target)?;
+        }
+    }
+    fs::rename(temporary, target)
 }
 
 #[cfg(test)]
