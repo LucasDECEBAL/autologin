@@ -58,8 +58,8 @@ une entree et une attente, y compris les cas d'erreur.
 - `watcher/tests/test_parity_fixtures.py` rejoue chaque cas avec les
   implementations Python et garantit que les fixtures decrivent le comportement
   reel.
-- `crates/checkmate-core/tests/parity_fixtures.rs` verifie que le cote Rust lit
-  les memes fichiers et que leur structure reste stable.
+- `crates/checkmate-core/tests/parity_fixtures.rs` rejoue chaque cas avec les
+  implementations Rust et compare les memes valeurs attendues.
 
 Quand un comportement change, la fixture et son test Python evoluent ensemble,
 puis l'implementation Rust doit satisfaire la meme attente.
