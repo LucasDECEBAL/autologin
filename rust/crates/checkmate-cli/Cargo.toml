@@ -21,6 +21,8 @@ checkmate-core.workspace = true
 checkmate-platform.workspace = true
 checkmate-ui.workspace = true
 serde_json.workspace = true
+clap.workspace = true
+time.workspace = true
 
 [lints]
 workspace = true

@@ -18,20 +18,11 @@ fn bench_hold() -> Option<u64> {
 
 fn main() {
     let arguments: Vec<String> = std::env::args()
-        .skip(1)
         .filter(|argument| !argument.starts_with(HOLD_FLAG))
         .collect();
-    if arguments.is_empty() {
-        println!(
-            "{} [{}]",
-            checkmate_ui::title(),
-            checkmate_platform::target()
-        );
-    } else {
-        let code = checkmate_cli::commands::run(&arguments);
-        std::process::exit(code);
-    }
+    let code = checkmate_cli::args::run(arguments);
     if let Some(milliseconds) = bench_hold() {
         std::thread::sleep(Duration::from_millis(milliseconds));
     }
+    std::process::exit(code);
 }
