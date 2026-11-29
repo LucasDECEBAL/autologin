@@ -38,6 +38,7 @@ class StateStore:
         self._windows: dict[str, float] = {}
         self._window_reasons: dict[str, str] = {}
         self._meta: dict[str, str] = {}
+        self._extra: dict[str, object] = {}
         self._load()
 
     def _read_payload(self) -> dict | None:
@@ -54,6 +55,10 @@ class StateStore:
         payload = self._read_payload()
         if payload is None:
             return
+        known = {"signals", "windows", "window_reasons", "meta"}
+        self._extra = {
+            key: value for key, value in payload.items() if key not in known
+        }
         self._signals = _parse_number_map(payload.get("signals"))
         self._windows = _parse_number_map(payload.get("windows"))
         self._window_reasons = _parse_meta_map(payload.get("window_reasons"))
@@ -65,6 +70,7 @@ class StateStore:
             "windows": self._windows,
             "window_reasons": self._window_reasons,
             "meta": self._meta,
+            **self._extra,
         }
 
     def _write_payload(self, payload: dict) -> None:
