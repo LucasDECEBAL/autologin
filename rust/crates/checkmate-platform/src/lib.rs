@@ -19,6 +19,7 @@ pub mod instance;
 pub mod log;
 pub mod notify;
 pub mod paths;
+pub mod state_io;
 pub mod tray;
 
 /// Plateforme de compilation, pour les journaux et le diagnostic.

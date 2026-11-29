@@ -10,11 +10,9 @@ description = "Coeur metier de CheckMate, sans entree/sortie ni dependance plate
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 chrono.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
 
 [lints]
 workspace = true

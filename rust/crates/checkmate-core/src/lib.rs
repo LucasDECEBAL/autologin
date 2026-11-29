@@ -16,6 +16,7 @@ pub mod actions;
 pub mod config;
 pub mod schedule;
 pub mod setup;
+pub mod state;
 pub mod status;
 pub mod timefmt;
 
