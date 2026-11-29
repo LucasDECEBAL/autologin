@@ -13,9 +13,19 @@ pub const NAME: &str = "CheckMate";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod actions;
+pub mod analytics;
+pub mod broadcast;
+pub mod config;
+pub mod policy;
+pub mod release_notes;
+pub mod remote_selectors;
+pub mod schedule;
 pub mod setup;
+pub mod state;
 pub mod status;
+pub mod support;
 pub mod timefmt;
+pub mod updates;
 
 #[cfg(test)]
 mod tests {

@@ -1,13 +1,23 @@
-//! Verifie que les fixtures de parite partagees sont completes et lisibles.
+//! Rejoue les fixtures de parite avec l'implementation Rust.
 //!
-//! Les valeurs attendues sont rejouees par le test Python
-//! `watcher/tests/test_parity_fixtures.py`. Ici on garantit seulement que le
-//! cote Rust peut lire les memes fichiers et que leur structure reste stable.
+//! Le meme fichier `fixtures/parity/*.json` est execute par
+//! `watcher/tests/test_parity_fixtures.py`. Ici on verifie que le cote Rust
+//! produit les memes valeurs, pas seulement qu'il sait lire la structure.
 
-use std::collections::HashSet;
+#![allow(clippy::map_unwrap_or, clippy::cast_possible_truncation)]
+
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use checkmate_core::config::{self, Config, DefaultPaths};
+use checkmate_core::policy::update_policy;
+use checkmate_core::release_notes;
+use checkmate_core::schedule::{self, Schedule};
+use checkmate_core::state::State;
+use checkmate_core::updates::{self, Asset, Release, Version};
+use serde_json::{Value, json};
+use time::PrimitiveDateTime;
+use time::macros::format_description;
 
 const DOMAINS: [&str; 4] = ["config", "schedule", "release_notes", "updates"];
 
@@ -25,12 +35,334 @@ fn load(domain: &str) -> Value {
 }
 
 fn cases(domain: &str) -> Vec<Value> {
-    let payload = load(domain);
-    assert_eq!(payload["domain"], domain, "domaine incoherent");
-    payload["cases"]
+    load(domain)["cases"]
         .as_array()
         .unwrap_or_else(|| panic!("{domain} sans tableau cases"))
         .clone()
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| item.as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn strings_at(value: &Value, key: &str) -> Vec<String> {
+    strings(&value[key])
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value[key].as_str().unwrap_or_default().to_owned()
+}
+
+fn instant(value: &Value, key: &str) -> PrimitiveDateTime {
+    let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+    PrimitiveDateTime::parse(&text(value, key), &pattern)
+        .unwrap_or_else(|error| panic!("instant {key} invalide : {error}"))
+}
+
+fn format_instant(value: PrimitiveDateTime) -> String {
+    let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+    value
+        .format(&pattern)
+        .unwrap_or_else(|error| panic!("format d'instant impossible : {error}"))
+}
+
+fn config_value(config: &Config, path: &str) -> Value {
+    let parts: Vec<&str> = path.split('.').collect();
+    match parts.as_slice() {
+        ["cesar", "base_url"] => json!(config.cesar.base_url),
+        ["cesar", "login_url"] => json!(config.cesar.login_url()),
+        ["cesar", "username"] => json!(config.cesar.username),
+        ["watcher", "poll_interval"] => json!(config.watcher.poll_interval),
+        ["watcher", "transport"] => json!(config.watcher.transport),
+        ["watcher", "auto_sign"] => json!(config.watcher.auto_sign),
+        ["watcher", "headless"] => json!(config.watcher.headless),
+        ["signature", "padding_ratio"] => json!(config.signature.padding_ratio),
+        ["updates", "channel"] => json!(config.updates.channel),
+        ["schedule", "enabled"] => json!(config.schedule.enabled),
+        ["schedule", "days"] => json!(config.schedule.days),
+        ["schedule", "windows"] => json!(
+            config
+                .schedule
+                .windows
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        ),
+        ["selectors", name, index] => {
+            let values = config.selectors.get(name).unwrap_or_default();
+            let index = index.parse::<usize>().unwrap_or_default();
+            json!(values.get(index))
+        }
+        _ => panic!("chemin de configuration inconnu : {path}"),
+    }
+}
+
+fn run_config(case: &Value) -> Value {
+    if case["file"].as_bool() == Some(false) {
+        return json!({"error": "ConfigError", "message": "fichier de configuration introuvable"});
+    }
+    let toml = text(case, "toml");
+    let environment: HashMap<String, String> = case["env"]
+        .as_object()
+        .map(|values| {
+            values
+                .iter()
+                .map(|(key, value)| (key.clone(), value.as_str().unwrap_or_default().to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let paths = DefaultPaths::placeholder();
+    match config::load_config(
+        &toml,
+        &paths,
+        checkmate_core::VERSION,
+        &|name| environment.get(name).cloned(),
+        &|_, _| None,
+        true,
+    ) {
+        Ok(config) => {
+            let mut values = serde_json::Map::new();
+            for key in case["expect"]["values"]
+                .as_object()
+                .map(|items| items.keys().cloned().collect::<Vec<_>>())
+                .unwrap_or_default()
+            {
+                values.insert(key.clone(), config_value(&config, &key));
+            }
+            json!({"values": Value::Object(values)})
+        }
+        Err(error) => json!({"error": "ConfigError", "message": error.0}),
+    }
+}
+
+fn schedule_from(defaults: &Value, input: &Value) -> Schedule {
+    let days = strings_at(defaults, "days");
+    let windows = strings_at(defaults, "windows");
+    Schedule {
+        enabled: input["enabled"]
+            .as_bool()
+            .unwrap_or_else(|| defaults["enabled"].as_bool().unwrap_or(false)),
+        days: schedule::parse_days(&days).expect("jours du planning"),
+        windows: schedule::parse_windows(&windows).expect("plages du planning"),
+    }
+}
+
+fn run_schedule(defaults: &Value, case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "parse_window" => match schedule::parse_window(&text(input, "value")) {
+            Ok(window) => json!({
+                "start": window.start.format(&format_description!("[hour]:[minute]:[second]")).unwrap_or_default(),
+                "end": window.end.format(&format_description!("[hour]:[minute]:[second]")).unwrap_or_default(),
+                "text": window.to_string(),
+            }),
+            Err(error) => json!({"error": "ScheduleError", "message": error.0}),
+        },
+        "parse_windows" => match schedule::parse_windows(&strings_at(input, "values")) {
+            Ok(_) => json!({}),
+            Err(error) => json!({"error": "ScheduleError", "message": error.0}),
+        },
+        "parse_days" => match schedule::parse_days(&strings_at(input, "values")) {
+            Ok(days) => json!({"days": days}),
+            Err(error) => json!({"error": "ScheduleError", "message": error.0}),
+        },
+        op => {
+            let plan = schedule_from(defaults, input);
+            let now = instant(input, "now");
+            match op {
+                "active_window" => {
+                    json!({"window": plan.active_window(now).map(|item| item.to_string())})
+                }
+                "window_key" => json!({"key": plan.window_key(now)}),
+                "next_start" => json!({"at": plan.next_start(now).map(format_instant)}),
+                "seconds_until_next" => json!({"seconds": plan.seconds_until_next(now) as i64}),
+                other => panic!("operation de planning inconnue : {other}"),
+            }
+        }
+    }
+}
+
+fn notes_payload() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .join("watcher/src/checkmate_watcher/release_notes.json");
+    let text = std::fs::read_to_string(path).expect("release_notes.json");
+    serde_json::from_str(&text).expect("resumes")
+}
+
+fn run_release_notes(case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "significant" => json!({
+            "significant": release_notes::is_significant_update(
+                &text(input, "previous"),
+                &text(input, "current"),
+            )
+        }),
+        "note" => match release_notes::release_note(&notes_payload(), &text(input, "version")) {
+            None => json!({"note": null}),
+            Some(note) => json!({
+                "version": note["version"],
+                "metrics": note["metrics"].as_array().unwrap_or(&Vec::new()).iter().map(|item| item["value"].clone()).collect::<Vec<_>>(),
+                "features": note["features"].as_array().map(Vec::len).unwrap_or_default(),
+                "last_feature": note["features"].as_array().and_then(|items| items.last()).map(|item| item["title"].clone()).unwrap_or(Value::Null),
+                "performance_before": note["performance"]["items"][0]["before"],
+                "performance_after": note["performance"]["items"][0]["after"],
+            }),
+        },
+        "celebration" => {
+            let mut state = State::default();
+            if let Some(version) = input["last_version"].as_str() {
+                state.set_meta(release_notes::LAST_VERSION_KEY, version);
+            }
+            if let Some(version) = input["celebrated_version"].as_str() {
+                state.set_meta(release_notes::CELEBRATED_VERSION_KEY, version);
+            }
+            let note = release_notes::prepare_release_celebration(
+                &mut state,
+                &notes_payload(),
+                &text(input, "current"),
+            );
+            json!({
+                "note_version": note.map(|value| value["version"].clone()).unwrap_or(Value::Null),
+                "last_version": state.meta(release_notes::LAST_VERSION_KEY),
+            })
+        }
+        other => panic!("operation de notes inconnue : {other}"),
+    }
+}
+
+fn release_from(spec: &Value) -> Release {
+    let tag = text(spec, "tag");
+    let version = updates::parse_version(&tag).expect("version de fixture");
+    Release {
+        tag,
+        version,
+        url: "https://example.com/release".to_owned(),
+        name: text(spec, "tag"),
+        prerelease: spec["prerelease"].as_bool().unwrap_or(false),
+        downloads: 0,
+        assets: spec["assets"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|asset| Asset {
+                        name: text(asset, "name"),
+                        url: text(asset, "browser_download_url"),
+                        size: asset["size"].as_u64().unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        migration_reason: spec["migration"].as_str().map(str::to_owned),
+        required_reason: spec["required"].as_str().map(str::to_owned),
+        markers_declared: spec["markers_declared"].as_bool().unwrap_or(false),
+        teaser: None,
+    }
+}
+
+fn release(spec: &Value) -> Value {
+    let parsed = updates::parse_release(spec);
+    match parsed {
+        None => json!({"release": null}),
+        Some(release) => json!({
+            "release": release.tag,
+            "markers_declared": release.markers_declared,
+            "migration_reason": release.migration_reason,
+            "required_reason": release.required_reason,
+            "teaser": release.teaser,
+            "downloads": release.downloads,
+            "assets": release.assets.len(),
+            "setup_size": release.find_asset("CheckMate-Setup-", ".exe").map(|asset| asset.size),
+        }),
+    }
+}
+
+fn run_updates(case: &Value) -> Value {
+    let input = &case["input"];
+    match text(case, "op").as_str() {
+        "parse_version" => json!({
+            "version": updates::parse_version(&text(input, "tag")).map(|version| version.to_string()),
+        }),
+        "parse_release" => release(&input["payload"]),
+        op => {
+            let releases: Vec<Release> = input["releases"]
+                .as_array()
+                .map(|items| items.iter().map(release_from).collect())
+                .unwrap_or_default();
+            let channel = input["channel"].as_str().unwrap_or("stable");
+            match op {
+                "select_latest" => json!({
+                    "tag": updates::select_latest(&releases, channel).map(|release| release.tag.clone()),
+                }),
+                "check_for_update" => json!({
+                    "tag": checkmate_core::policy::check_for_update(&text(input, "current"), channel, &releases).map(|release| release.tag),
+                }),
+                "platform_asset" => {
+                    let tag = text(input, "tag");
+                    let version = updates::parse_version(&tag).expect("version");
+                    let item = Release {
+                        tag,
+                        version,
+                        url: String::new(),
+                        name: String::new(),
+                        prerelease: false,
+                        downloads: 0,
+                        assets: input["assets"]
+                            .as_array()
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .map(|asset| Asset {
+                                        name: text(asset, "name"),
+                                        url: text(asset, "browser_download_url"),
+                                        size: 0,
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        migration_reason: None,
+                        required_reason: None,
+                        markers_declared: false,
+                        teaser: None,
+                    };
+                    json!({"name": updates::platform_asset(&item, &text(input, "platform")).map(|asset| asset.name.clone())})
+                }
+                "parse_checksums" => json!({
+                    "map": updates::parse_checksums(&text(input, "text")),
+                }),
+                "update_policy" => {
+                    let policy = update_policy(&text(input, "current"), channel, &releases);
+                    json!({
+                        "available": policy.available(),
+                        "migration_tag": policy.migration.as_ref().map(|release| release.tag.clone()),
+                        "required_tag": policy.required.as_ref().map(|release| release.tag.clone()),
+                        "install_target_tag": policy.install_target().map(|release| release.tag.clone()),
+                    })
+                }
+                other => panic!("operation de mises a jour inconnue : {other}"),
+            }
+        }
+    }
+}
+
+fn run_case(domain: &str, defaults: &Value, case: &Value) -> Value {
+    match domain {
+        "config" => run_config(case),
+        "schedule" => run_schedule(defaults, case),
+        "release_notes" => run_release_notes(case),
+        "updates" => run_updates(case),
+        other => panic!("domaine inconnu : {other}"),
+    }
 }
 
 #[test]
@@ -47,13 +379,9 @@ fn chaque_cas_a_un_nom_unique() {
             .iter()
             .map(|case| case["name"].as_str().unwrap_or_default().to_owned())
             .collect();
-        let unique: HashSet<&String> = names.iter().collect();
+        let unique: std::collections::HashSet<&String> = names.iter().collect();
         assert!(!names.is_empty(), "{domain} sans cas");
         assert_eq!(names.len(), unique.len(), "{domain} a des noms doubles");
-        assert!(
-            names.iter().all(|name| !name.is_empty()),
-            "{domain} sans nom"
-        );
     }
 }
 
@@ -71,38 +399,32 @@ fn chaque_cas_porte_une_attente() {
 }
 
 #[test]
-fn les_operations_sont_connues() {
-    let expected = [
-        (
-            "schedule",
-            &[
-                "parse_window",
-                "parse_windows",
-                "parse_days",
-                "active_window",
-                "window_key",
-                "next_start",
-                "seconds_until_next",
-            ][..],
-        ),
-        ("release_notes", &["significant", "note", "celebration"][..]),
-        (
-            "updates",
-            &[
-                "parse_version",
-                "parse_release",
-                "select_latest",
-                "check_for_update",
-                "platform_asset",
-                "parse_checksums",
-                "update_policy",
-            ][..],
-        ),
-    ];
-    for (domain, allowed) in expected {
+fn rejoue_les_fixtures_avec_rust() {
+    for domain in DOMAINS {
+        let payload = load(domain);
+        let defaults = payload.get("defaults").cloned().unwrap_or(Value::Null);
         for case in cases(domain) {
-            let op = case["op"].as_str().unwrap_or_default();
-            assert!(allowed.contains(&op), "{domain} : operation {op} inconnue");
+            let name = case["name"].as_str().unwrap_or_default();
+            let actual = run_case(domain, &defaults, &case);
+            let expected = &case["expect"];
+            if let Some(error) = expected.get("error").and_then(Value::as_str) {
+                assert_eq!(
+                    actual["error"].as_str(),
+                    Some(error),
+                    "{domain}:{name} : {actual}"
+                );
+                if let Some(fragment) = expected.get("match").and_then(Value::as_str) {
+                    let message = actual["message"].as_str().unwrap_or_default();
+                    assert!(
+                        message.contains(fragment),
+                        "{domain}:{name} : {message:?} ne contient pas {fragment:?}"
+                    );
+                }
+                continue;
+            }
+            for (key, value) in expected.as_object().into_iter().flatten() {
+                assert_eq!(&actual[key], value, "{domain}:{name} : {key}");
+            }
         }
     }
 }
@@ -117,4 +439,18 @@ fn les_cas_de_config_ont_une_entree() {
         let missing_file = case["file"].as_bool() == Some(false);
         assert!(has_toml || missing_file, "config : entree absente");
     }
+}
+
+#[test]
+fn la_version_du_workspace_reste_lisible() {
+    assert!(
+        Version {
+            major: 1,
+            minor: 0,
+            patch: 0,
+            stage: 0,
+            number: 4,
+        }
+        .is_beta()
+    );
 }

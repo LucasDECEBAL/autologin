@@ -6,3 +6,5 @@ secret:
       match: secret
     - name: dummy password used in support redaction tests
       match: secret-du-compte
+    - name: dummy environment variable name used in Rust config tests
+      match: ABSENTE

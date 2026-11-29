@@ -34,6 +34,21 @@ notification et `checkmate-ui autostart` gere le demarrage automatique. Python
 les appelle ; les details de plateforme sont dans
 [`watcher/docs/architecture.md`](../watcher/docs/architecture.md#integrations-systeme-t2).
 
+## Services applicatifs (T3)
+
+Le binaire `checkmate` porte les services annexes : `config`, `state`, `update`,
+`run --once`, `release-channel`, `notes`, `analytics`, `broadcast`, `selectors`,
+`support-bundle` et `credentials`. `checkmate help` liste les sous-commandes.
+
+- `checkmate-core` contient les regles pures : configuration, planning, etat,
+  versions, politique, notes, analytics, diffusion, selecteurs et support.
+- `checkmate-platform` contient les entrees/sorties : verrou et ecriture
+  atomique, journal tournant, trousseau et repli chiffre, client GitHub avec
+  cache court, telechargement verifie, installation detachee, archive ZIP.
+
+Pendant T3, Python relit `config.toml`, `state.json` et les journaux au
+demarrage. Un redemarrage est necessaire apres une modification faite par Rust.
+
 ## Fixtures de parite
 
 `fixtures/parity/` contient les cas partages entre Python et Rust : `config`,
@@ -43,8 +58,8 @@ une entree et une attente, y compris les cas d'erreur.
 - `watcher/tests/test_parity_fixtures.py` rejoue chaque cas avec les
   implementations Python et garantit que les fixtures decrivent le comportement
   reel.
-- `crates/checkmate-core/tests/parity_fixtures.rs` verifie que le cote Rust lit
-  les memes fichiers et que leur structure reste stable.
+- `crates/checkmate-core/tests/parity_fixtures.rs` rejoue chaque cas avec les
+  implementations Rust et compare les memes valeurs attendues.
 
 Quand un comportement change, la fixture et son test Python evoluent ensemble,
 puis l'implementation Rust doit satisfaire la meme attente.

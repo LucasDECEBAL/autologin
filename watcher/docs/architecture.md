@@ -237,8 +237,9 @@ tranche, est fixee dans [migration-rust.md](migration-rust.md).
 
 ## Interface native GPUI
 
-La coquille Rust de la tranche T1 lit l'API locale Python et n'ecrit aucun
-fichier de donnees.
+La coquille Rust de la tranche T1 lit l'API locale Python. Depuis T3, elle
+possede aussi la configuration, l'etat, les journaux, le trousseau et les mises
+a jour ; Python les relit au demarrage.
 
 ### Version epinglee
 
@@ -362,3 +363,35 @@ laisse donc ni navigateur ni icone orphelins.
 Si le binaire `checkmate-ui` manque, Python reprend l'icone `pystray`, les
 notifications et l'autostart historiques. Ce repli protege d'un paquet
 incomplet ; aucun drapeau ne permet de revenir en arriere une fois T2 livree.
+
+### Services applicatifs (T3)
+
+La CLI `checkmate` porte les services annexes. Les regles pures vivent dans
+`checkmate-core` (`config`, `schedule`, `state`, `updates`, `policy`,
+`release_notes`, `analytics`, `broadcast`, `remote_selectors`, `support`) et les
+entrees/sorties dans `checkmate-platform`. La boucle et la signature restent
+Python jusqu'en T4.
+
+| Service | Module Rust | Fichier partage |
+|---|---|---|
+| Configuration | `config`, `config_io` | `config.toml` |
+| Etat | `state`, `state_io` | `state.json` |
+| Journal | `logging` | `checkmate-watcher.log` |
+| Trousseau | `credentials` | Secret Service, Credential Manager, repli 0600 |
+| Mises a jour | `updates`, `policy`, `releases_io`, `update_io` | cache de releases, `updates/` |
+| Notes | `release_notes`, `release_notes_io` | `state.json` |
+| Analytics | `analytics`, `analytics_io` | `install-id` |
+| Diffusion | `broadcast`, `broadcast_io` | `state.json` |
+| Selecteurs | `remote_selectors`, `selectors_io` | `selectors-cache.json` |
+| Support | `support`, `support_io` | `support/checkmate-support-*.zip` |
+
+Le verrou de configuration est un fichier `config.lock` voisin. Les ecritures
+passent par un temporaire en 0600 puis un remplacement avec quatre tentatives,
+comme Python. La journalisation tourne a 2 Mo avec cinq archives. Le client
+GitHub garde un cache de cinq minutes et traite un rate limit comme une panne :
+il ne bloque jamais le demarrage. `run --once` rend le code 3 quand
+`CHECKMATE-REQUIRED` exige une version plus recente.
+
+Pendant T3, une modification faite par Rust n'est vue par Python qu'au
+redemarrage suivant. Cette limite temporaire est documentee dans le guide
+utilisateur et disparait avec la boucle Rust en T4.

@@ -20,8 +20,6 @@ path = "src/bin/checkmate_ui.rs"
 checkmate-core.workspace = true
 checkmate-platform.workspace = true
 checkmate-ui.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
 
 [lints]
