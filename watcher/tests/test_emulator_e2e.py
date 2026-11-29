@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import http.client
 import json
 import os
@@ -28,6 +29,7 @@ from checkmate_watcher.config import (
     UpdatesConfig,
     WatcherConfig,
 )
+from checkmate_watcher.http_session import HttpCesarSession
 from checkmate_watcher.signature import Point, save_signature
 from checkmate_watcher.watcher import run_loop
 
@@ -489,3 +491,29 @@ def test_la_connexion_accepte_les_champs_du_formulaire_cesar():
         )
         assert status == 303
         assert "cesar_session=" in entetes.get("Set-Cookie", "")
+
+
+def test_session_http_detecte_le_calendrier(tmp_path):
+    with emulator_server("--variant", "cesar-http") as base_url:
+        config = make_config(tmp_path, "chromium", base_url)
+        config = dataclasses.replace(
+            config,
+            watcher=dataclasses.replace(
+                config.watcher,
+                http_cookies_file=tmp_path / "http-cookies.json",
+            ),
+        )
+
+        async def scenario():
+            session = HttpCesarSession(config)
+            await session.open()
+            try:
+                return await session.check()
+            finally:
+                await session.close()
+
+        signal = asyncio.run(asyncio.wait_for(scenario(), timeout=60))
+
+    assert signal is not None
+    assert signal.label == "Mathematiques"
+    assert (tmp_path / "http-cookies.json").is_file()
