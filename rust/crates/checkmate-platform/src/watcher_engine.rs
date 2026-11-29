@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use checkmate_core::config::Config;
@@ -21,8 +21,10 @@ use crate::cesar_http::CesarHttp;
 use crate::config_io;
 use crate::instance::{self, Acquisition};
 use crate::logging::Logger;
+use crate::migration;
 use crate::notify::{self, Notice, NoticeUrgency};
 use crate::releases_io;
+use crate::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
 use crate::selectors_io;
 use crate::signature_helper;
 use crate::state_io::{StateStore, now};
@@ -50,6 +52,13 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         }
     };
     let config = selectors_io::with_remote_selectors(config);
+    match migration::migrate(&options.config_path, &config.watcher.state_file) {
+        Ok(report) if report.migrated => {
+            logger.info("watcher", "fichiers 0.7.x sauvegardes puis marques migres");
+        }
+        Err(error) => logger.warn("watcher", &error),
+        Ok(_) => {}
+    }
     let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
     let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
     let _ = state.increment("stats.starts", 1);
@@ -59,6 +68,14 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     );
 
     let stop = install_stop_flag();
+    let snapshot = Arc::new(Mutex::new(serde_json::Value::Null));
+    #[allow(clippy::cast_possible_truncation)]
+    let started_at = now() as i64;
+    let _runtime = if options.once {
+        None
+    } else {
+        runtime::RuntimeService::start(Arc::clone(&snapshot), Arc::clone(&stop)).ok()
+    };
     let instance = if options.once {
         None
     } else {
@@ -79,6 +96,23 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             return 3;
         }
         let _ = state.set_meta("required_blocked_tag", required.tag.clone());
+        let blocked = Blocked {
+            tag: required.tag.clone(),
+            reason: required
+                .required_reason
+                .clone()
+                .unwrap_or_else(|| "securite".to_owned()),
+            url: required.url.clone(),
+            migration: None,
+        };
+        publish(
+            &snapshot,
+            &config,
+            &state,
+            &options.config_path,
+            started_at,
+            Some(&blocked),
+        );
         notify(
             &config,
             "Mise a jour obligatoire",
@@ -91,6 +125,14 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             NoticeUrgency::Critical,
         );
         while !stop.load(Ordering::Relaxed) {
+            publish(
+                &snapshot,
+                &config,
+                &state,
+                &options.config_path,
+                started_at,
+                Some(&blocked),
+            );
             sleep_seconds(engine::BLOCKED_POLL_SECONDS, &stop);
         }
         return 0;
@@ -136,6 +178,14 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             logger.info("watcher", "arret demande");
             return 0;
         }
+        publish(
+            &snapshot,
+            &config,
+            &state,
+            &options.config_path,
+            started_at,
+            None,
+        );
         if let Some(pause) = pause(&config, &state) {
             logger.info(
                 "watcher",
@@ -342,7 +392,12 @@ fn sign(
     window_key: Option<&str>,
     logger: &Logger,
 ) {
-    match signature_helper::run(config_path, false, SIGNATURE_TIMEOUT) {
+    match signature_helper::run(
+        config_path,
+        false,
+        SIGNATURE_TIMEOUT,
+        Some((&config.cesar.username, &config.cesar.password)),
+    ) {
         Ok(outcome) if outcome.signed() => {
             let _ = state.mark(key);
             let _ = state.increment("stats.signed", 1);
@@ -397,6 +452,27 @@ fn sign(
 #[allow(clippy::cast_precision_loss)]
 fn poll_seconds(config: &Config) -> f64 {
     config.watcher.poll_interval.max(1) as f64
+}
+
+fn publish(
+    snapshot: &Mutex<serde_json::Value>,
+    config: &Config,
+    state: &StateStore,
+    config_path: &std::path::Path,
+    started_at: i64,
+    blocked: Option<&Blocked>,
+) {
+    let value = runtime::snapshot(&SnapshotInput {
+        config,
+        state,
+        config_path,
+        started_at,
+        now: PrimitiveMoment::now(),
+        blocked,
+    });
+    if let Ok(mut slot) = snapshot.lock() {
+        *slot = value;
+    }
 }
 
 fn required_release(config: &Config) -> Option<Release> {

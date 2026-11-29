@@ -45,7 +45,12 @@ fn interpreter() -> String {
 }
 
 /// Lance le helper et attend sa reponse.
-pub fn run(config_path: &Path, dry_run: bool, timeout: Duration) -> Result<Outcome, String> {
+pub fn run(
+    config_path: &Path,
+    dry_run: bool,
+    timeout: Duration,
+    credentials: Option<(&str, &str)>,
+) -> Result<Outcome, String> {
     let mut command = Command::new(interpreter());
     command
         .arg("-m")
@@ -59,6 +64,12 @@ pub fn run(config_path: &Path, dry_run: bool, timeout: Duration) -> Result<Outco
         .stderr(Stdio::piped());
     if dry_run {
         command.arg("--dry-run");
+    }
+    if let Some((username, password)) = credentials {
+        // Le helper lit la configuration puis remplace le mot de passe. Le
+        // secret passe par l'environnement, jamais par la ligne de commande.
+        command.env("CHECKMATE_USERNAME", username);
+        command.env("CHECKMATE_PASSWORD", password);
     }
     let mut child = command
         .spawn()

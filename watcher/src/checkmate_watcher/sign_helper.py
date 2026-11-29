@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -23,6 +25,23 @@ DEFAULT_TIMEOUT = 600.0
 
 def _result(status: str, **values) -> dict:
     return {"status": status, **values}
+
+
+def apply_env(config):
+    """Remplace le mot de passe par celui fourni par la boucle Rust.
+
+    Rust lit le trousseau et son repli chiffre, puis transmet les identifiants
+    par l'environnement. Cela evite que Python cherche un secret que seul Rust
+    sait lire.
+    """
+    password = os.environ.get("CHECKMATE_PASSWORD")
+    if not password:
+        return config
+    username = os.environ.get("CHECKMATE_USERNAME") or config.cesar.username
+    cesar = dataclasses.replace(
+        config.cesar, username=username, password=password
+    )
+    return dataclasses.replace(config, cesar=cesar)
 
 
 async def _sign(config, dry_run: bool) -> dict:
@@ -55,7 +74,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
-        config = load_config(Path(args.config).expanduser())
+        config = apply_env(load_config(Path(args.config).expanduser()))
     except ConfigError as error:
         print(
             json.dumps(
