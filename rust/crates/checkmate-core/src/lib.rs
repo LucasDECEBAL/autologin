@@ -16,6 +16,8 @@ pub mod actions;
 pub mod analytics;
 pub mod broadcast;
 pub mod config;
+pub mod html;
+pub mod login;
 pub mod policy;
 pub mod release_notes;
 pub mod remote_selectors;
