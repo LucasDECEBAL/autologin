@@ -112,3 +112,59 @@ decision evite deux implementations concurrentes et deux caches de session.
 Tant que Python est embarque, la beta precedente reste le chemin de retour. A
 partir de T6, le retour arriere s'appuie sur les sauvegardes automatiques des
 fichiers migres et sur les artefacts `0.7.x` encore publies.
+
+## Risques pour T5 et T6
+
+Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
+
+### Signature et helper Python
+
+- Le helper exige un interpreteur qui importe `checkmate_watcher` ;
+  `CHECKMATE_PYTHON` doit etre pose par l'installeur. Sans lui, `checkmate
+  self-test` echoue et toute signature echoue.
+- Les identifiants passent par l'environnement de l'enfant
+  (`CHECKMATE_USERNAME`, `CHECKMATE_PASSWORD`). Ce canal disparait avec le
+  helper en T5 ; le CDP Rust devra lire le trousseau et son repli directement.
+- Le format de `signature.json` et les diagnostics de signature n'ont pas ete
+  revalides contre une capture CESAR recente.
+
+### API locale et coquille
+
+- `runtime.json` et `/api/status`/`/api/action` sont encore servis par Rust. Le
+  retrait en T6 exige que GPUI lise l'etat natif, avec un test de contrat avant
+  suppression.
+- La boucle Rust ne demarre pas la tray elle-meme : `checkmate-ui --tray` lit
+  `runtime.json`. L'icone d'attention en mode bloque n'a donc pas ete verifiee
+  de bout en bout.
+- Aucun port ne doit rester ouvert apres le retrait, y compris en cas d'arret
+  brutal ; `runtime.json` perime doit etre ignore par PID.
+
+### Plateformes
+
+- Les chemins Windows ne sont pas exerces en T4 : dialogue `ask`
+  (PowerShell), `signal-hook`, remplacement atomique des fichiers et rotation
+  des journaux.
+- `time::OffsetDateTime::now_local()` retombe en UTC si le fuseau n'est pas
+  resolu ; le planning peut alors se decaler sur une machine mal configuree.
+
+### Fichiers et migration
+
+- Une reecriture de `config.toml` perd les commentaires, comme `tomli_w`.
+- Les sauvegardes `*.bak-*` de la migration ne sont pas purgees.
+- L'expansion `$VAR` des chemins appelle encore `std::env::var` dans
+  `checkmate-core` ; le deplacement vers la plateforme est planifie avec la
+  refonte des chemins en T5.
+
+### Parite et couverture
+
+- Le domaine `support` n'a pas de fixture de parite : l'archive ZIP n'a pas de
+  format texte partage avec Python.
+- Le vrai CESAR n'a pas ete sollicite : login CSRF, etape CVEC et attributs de
+  calendrier viennent de l'emulateur et des fixtures.
+- Les tests de bout en bout de l'emulateur restent conditionnes par
+  `CHECKMATE_E2E=1`.
+
+### Codes de sortie
+
+- SIGINT rend 0 apres un arret propre, alors que Python rendait 130. A trancher
+  avant T6 si un service systemd ou un installeur depend de ce code.
