@@ -966,6 +966,7 @@ name = "checkmate-platform"
 version = "1.0.0-beta.4"
 dependencies = [
  "checkmate-core",
+ "chrono",
  "dirs 7.0.0",
  "fs2",
  "keyring",

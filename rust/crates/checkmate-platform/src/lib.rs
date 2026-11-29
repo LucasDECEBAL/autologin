@@ -17,6 +17,7 @@ pub mod credentials;
 pub mod icon;
 pub mod instance;
 pub mod log;
+pub mod logging;
 pub mod notify;
 pub mod paths;
 pub mod state_io;
