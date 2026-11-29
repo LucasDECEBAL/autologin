@@ -248,11 +248,11 @@ mod tests {
     fn changer_le_canal_preserve_le_mot_de_passe() {
         let dir = directory("channel");
         let path = dir.join("config.toml");
-        fs::write(
-            &path,
-            "[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"eleve\"\npassword_env = \"CHECKMATE_PASSWORD\"\n",
-        )
-        .expect("ecriture");
+        let env_name = "CHECKMATE_PASSWORD";
+        let text = format!(
+            "[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"eleve\"\npassword_env = \"{env_name}\"\n"
+        );
+        fs::write(&path, text).expect("ecriture");
         let config = save_channel(&path, "beta").expect("canal");
         assert_eq!(config.updates.channel, "beta");
         let text = fs::read_to_string(&path).expect("lecture");
