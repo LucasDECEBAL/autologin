@@ -1,0 +1,117 @@
+//! Resumes versionnes affiches apres les mises a jour stables importantes.
+//!
+//! Port de `watcher/src/checkmate_watcher/release_notes.py`. Le contenu reste
+//! dans `release_notes.json`, partage avec Python ; la lecture du fichier est
+//! faite par la couche plateforme.
+
+use serde_json::Value;
+
+use crate::state::State;
+use crate::updates::parse_version;
+
+/// Derniere version vue par l'application.
+pub const LAST_VERSION_KEY: &str = "app.last_version";
+/// Version dont la fenetre des nouveautes a ete fermee.
+pub const CELEBRATED_VERSION_KEY: &str = "release.celebrated_version";
+
+/// Vrai si le passage merite d'ouvrir la fenetre des nouveautes.
+#[must_use]
+pub fn is_significant_update(previous: &str, current: &str) -> bool {
+    let (Some(before), Some(after)) = (parse_version(previous), parse_version(current)) else {
+        return false;
+    };
+    if after <= before || after.is_beta() {
+        return false;
+    }
+    let same_target =
+        (before.major, before.minor, before.patch) == (after.major, after.minor, after.patch);
+    if before.is_beta() && same_target {
+        return true;
+    }
+    (after.major, after.minor) != (before.major, before.minor)
+}
+
+/// Resume d'une version, si elle en a un.
+#[must_use]
+pub fn release_note<'a>(notes: &'a Value, version: &str) -> Option<&'a Value> {
+    let parsed = parse_version(version)?;
+    notes
+        .get(parsed.to_string())
+        .filter(|note| note.is_object())
+}
+
+/// Met a jour `app.last_version` et rend le resume a afficher, si besoin.
+pub fn prepare_release_celebration(
+    state: &mut State,
+    notes: &Value,
+    current_version: &str,
+) -> Option<Value> {
+    let previous = state.meta(LAST_VERSION_KEY).map(str::to_owned);
+    state.set_meta(LAST_VERSION_KEY, current_version);
+    let previous = previous?;
+    if !is_significant_update(&previous, current_version) {
+        return None;
+    }
+    if state.meta(CELEBRATED_VERSION_KEY) == Some(current_version) {
+        return None;
+    }
+    release_note(notes, current_version).cloned()
+}
+
+/// Memorise la fermeture de la fenetre pour cette version.
+pub fn dismiss_release_celebration(state: &mut State, version: &str) {
+    state.set_meta(CELEBRATED_VERSION_KEY, version);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn notes() -> Value {
+        json!({ "0.7.0": { "version": "0.7.0" } })
+    }
+
+    #[test]
+    fn seules_les_versions_stables_importantes_ouvrent_le_popup() {
+        assert!(is_significant_update("0.6.9", "0.7.0"));
+        assert!(is_significant_update("0.7.0", "0.8.0"));
+        assert!(is_significant_update("0.9.0", "1.0.0"));
+        assert!(!is_significant_update("0.7.0", "0.7.1"));
+        assert!(!is_significant_update("0.6.9", "0.7.0-beta.1"));
+        assert!(!is_significant_update("0.7.0-beta.4", "0.7.0-beta.5"));
+        assert!(is_significant_update("0.7.0-beta.4", "0.7.0"));
+        assert!(!is_significant_update("0.7.0", "0.6.9"));
+        assert!(!is_significant_update("inconnue", "0.7.0"));
+    }
+
+    #[test]
+    fn premiere_execution_sans_popup() {
+        let mut state = State::default();
+        assert!(prepare_release_celebration(&mut state, &notes(), "0.7.0").is_none());
+        assert_eq!(state.meta(LAST_VERSION_KEY), Some("0.7.0"));
+    }
+
+    #[test]
+    fn mise_a_jour_importante_avec_resume() {
+        let mut state = State::default();
+        state.set_meta(LAST_VERSION_KEY, "0.6.9");
+        let note = prepare_release_celebration(&mut state, &notes(), "0.7.0");
+        assert_eq!(
+            note.and_then(|value| value["version"].as_str().map(str::to_owned))
+                .as_deref(),
+            Some("0.7.0")
+        );
+        assert_eq!(state.meta(LAST_VERSION_KEY), Some("0.7.0"));
+    }
+
+    #[test]
+    fn popup_deja_ferme() {
+        let mut state = State::default();
+        state.set_meta(LAST_VERSION_KEY, "0.6.9");
+        state.set_meta(CELEBRATED_VERSION_KEY, "0.7.0");
+        assert!(prepare_release_celebration(&mut state, &notes(), "0.7.0").is_none());
+        dismiss_release_celebration(&mut state, "0.7.1");
+        assert_eq!(state.meta(CELEBRATED_VERSION_KEY), Some("0.7.1"));
+    }
+}
