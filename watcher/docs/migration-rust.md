@@ -123,6 +123,11 @@ Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
   essaie `CHECKMATE_PYTHON`, le Python voisin du binaire, puis `python3` et
   `python`. L'installeur doit malgre tout poser `CHECKMATE_PYTHON` quand son
   interpreteur n'est pas sur le `PATH` ; `checkmate self-test` le verifie.
+- Les installeurs ne livrent que `checkmate-ui` ; `checkmate` n'est pas dans le
+  bundle PyInstaller. L'application installee continue donc d'executer la
+  boucle Python, meme si le binaire Rust sait la faire. Basculer `run` vers
+  Rust dans le paquet exige un mode `--sign-helper` dans l'executable fige,
+  l'inclusion de `checkmate` dans le spec et une validation Windows complete.
 - Les identifiants passent par l'environnement de l'enfant
   (`CHECKMATE_USERNAME`, `CHECKMATE_PASSWORD`). Ce canal disparait avec le
   helper en T5 ; le CDP Rust devra lire le trousseau et son repli directement.
