@@ -13,8 +13,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use checkmate_core::config::Config;
+use checkmate_core::detection::{self, AttendanceSignal};
 use checkmate_core::html;
 use checkmate_core::login;
+use time::Date;
 
 use crate::cookies::CookieJar;
 
@@ -172,6 +174,13 @@ impl CesarHttp {
             return Err(TransportError(login::EXPIRED_SESSION.to_owned()));
         }
         Ok(refreshed)
+    }
+
+    /// Ecrit le jar au mieux : un echec coute seulement une reconnexion.
+    /// Detecte un emargement ouvert, ou `None`.
+    pub fn check(&mut self, today: Date) -> Result<Option<AttendanceSignal>, TransportError> {
+        let response = self.dashboard()?;
+        detection::calendar_signal(&response.body, today).map_err(TransportError)
     }
 
     /// Ecrit le jar au mieux : un echec coute seulement une reconnexion.
