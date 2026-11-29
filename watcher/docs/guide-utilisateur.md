@@ -207,8 +207,20 @@ checkmate notes
 checkmate support-bundle
 ```
 
-`checkmate run --once` rend le code 3 quand une mise à jour obligatoire bloque
-le démarrage. Si GitHub est injoignable, CheckMate démarre normalement.
+`checkmate run` lance la surveillance et `--once` fait un seul cycle. Le code 3
+signale une mise à jour obligatoire ; si GitHub est injoignable, CheckMate
+démarre normalement. `--dry-run` détecte sans signer et `--auto` signe sans
+confirmation.
+
+Depuis T4, la commande Python `run` délègue au binaire Rust quand il est
+installé. Python ne sert plus qu'à la signature et journalise, en repli, dans
+`checkmate-python.log` : `checkmate-watcher.log` n'a qu'un seul écrivain.
+
+`checkmate status` affiche le canal, le planning et les compteurs sans ouvrir de
+fenêtre. `checkmate self-test` vérifie la configuration, la signature et la
+session CESAR sans signer. `checkmate migrate` sauvegarde les fichiers d'une
+installation `0.7.x` avant la première écriture Rust ; `--rollback` restaure la
+dernière sauvegarde.
 
 ## Messages de l'équipe
 

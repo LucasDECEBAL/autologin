@@ -218,6 +218,34 @@ approbation humaine. Les valeurs `0`/`0` passent par `release-auto`. La
 configuration exacte des environnements est documentee dans
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md#environnements-github-de-publication).
 
+## Moteur de surveillance (T4)
+
+Depuis T4, la boucle vit dans Rust :
+
+| Crate | Role |
+|---|---|
+| `checkmate-core` | planning, detection du calendrier, cle de signal, etat, decisions de boucle |
+| `checkmate-platform` | session HTTP CESAR, cookies, boucle, helper de signature, migration, API locale |
+| `checkmate-cli` | commandes clap et codes de sortie |
+
+La session HTTP suit les redirections a la main pour voir chaque `Set-Cookie`,
+comme `curl_cffi`. Les cookies restent dans `http-cookies.json`, en `600`.
+
+`checkmate run` :
+
+- charge la configuration et fusionne les selecteurs distants ;
+- sauvegarde puis marque une installation `0.7.x` migree ;
+- bloque sur `CHECKMATE-REQUIRED` avec le code 3 en `--once`, et en continu avec
+  l'etat `blocked` dans l'API locale ;
+- suspend la surveillance hors plage, sur creneau signe ou absent ;
+- detecte, deduplique, demande confirmation ou signe par le helper Python ;
+- redemarre la session apres trois erreurs consecutives et s'arrete proprement
+  sur SIGTERM et SIGINT.
+
+L'API locale sert `GET /api/status` et `POST /api/action` avec
+`X-CheckMate-Token`, sur `127.0.0.1` uniquement. `runtime.json` garde le format
+Python. Le service est retire en T6.
+
 ## Migration Rust
 
 La reecriture 1.0 est suivie par tranches dans l'epic

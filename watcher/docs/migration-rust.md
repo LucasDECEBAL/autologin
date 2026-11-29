@@ -59,8 +59,11 @@ tranche T0.
   signature restent Python. Le repli chiffre du trousseau est documente dans le
   guide utilisateur.
 - **T4** : la boucle, le planning, la detection HTTP et l'etat passent au Rust.
-  Python ne garde que la signature, appelee comme helper. L'API locale est
-  conservee jusqu'a la fin de la tranche puis retiree en T6.
+  Python ne garde que la signature, appelee comme helper par
+  `checkmate_watcher.sign_helper`. Rust sert l'API locale et ecrit
+  `runtime.json` ; l'API est retiree en T6. Le `run` Python delegue au binaire
+  `checkmate` quand il est present, et journalise dans `checkmate-python.log`
+  sinon, pour qu'un seul processus ecrive `checkmate-watcher.log`.
 - **T5** : la signature passe au CDP Rust. Python ne sert plus a rien dans le
   produit. La compatibilite des fichiers reste jusqu'en T6.
 - **T6** : Python disparait de l'installeur. Le marqueur
@@ -74,17 +77,35 @@ qui les change passe par `/api/action`, donc par Python. Un test de contrat sur
 l'API locale detecte les divergences.
 
 A partir de T3, Rust devient proprietaire de `config.toml`, `state.json`, des
-journaux, du trousseau et des mises a jour. La coquille Rust et la CLI
-`checkmate` ecrivent ces fichiers ; Python les lit au demarrage uniquement. Un
-redemarrage de Python est donc necessaire apres une modification faite par
-Rust (canal, etat, notes ou mise a jour). Ce comportement temporaire est
-documente dans le guide utilisateur et disparait en T4, quand la boucle passe
-elle aussi au Rust.
+journaux, du trousseau et des mises a jour. Depuis T4, la boucle Rust est le
+seul ecrivain de `state.json` et de `checkmate-watcher.log` :
+
+- la configuration est relue au demarrage de la boucle ; une modification
+  pendant l'execution est signalee par `restart_required` puis prise en compte
+  au redemarrage suivant ;
+- l'etat est relu au debut de chaque cycle, donc une commande
+  `checkmate state` est visible sans redemarrer ;
+- les selecteurs distants sont telecharges et fusionnes uniquement par Rust,
+  avant l'ouverture de la session ;
+- le mot de passe vient du trousseau, ou du repli chiffre Rust. La boucle le
+  transmet au helper de signature par l'environnement, jamais par la ligne de
+  commande, pour que Python n'ait pas a relire le repli.
 
 Le format reste compatible dans les deux sens : un `state.json` ecrit par
 Python est relu sans perte par Rust, qui conserve les cles inconnues, et un
-`state.json` ecrit par Rust reste lisible par `state.py`. Les memes fixtures de
-parite couvrent la configuration, le planning, les notes et les mises a jour.
+`state.json` ecrit par Rust reste lisible par `state.py`, qui conserve aussi
+les cles inconnues depuis T4. Les fixtures de parite couvrent la configuration,
+le planning, la connexion, la detection, l'etat, les selecteurs, la diffusion,
+les notes et les mises a jour.
+
+## Transport navigateur de secours (decision T4.8)
+
+La detection CESAR est HTTP. Sur erreur de transport, la boucle Rust notifie
+l'utilisateur et reessaie au cycle suivant ; la signature, elle, ouvre toujours
+Chrome par le helper Python. Aucun second moteur de detection navigateur n'est
+porte en T4 : un transport CDP Rust avec blocage des images, polices, medias et
+analytics appartient a T5, qui remplace deja la signature Python. Cette
+decision evite deux implementations concurrentes et deux caches de session.
 
 ## Retour arriere
 
