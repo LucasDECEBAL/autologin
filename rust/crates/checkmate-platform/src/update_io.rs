@@ -18,7 +18,7 @@ use checkmate_core::policy::update_policy;
 use checkmate_core::updates::{self, CHECKSUMS_NAME, Release, USER_AGENT};
 use sha2::{Digest, Sha256};
 
-use crate::http::Http;
+use crate::http::{DOWNLOAD_LIMIT, Http};
 use crate::releases_io::releases;
 
 pub use crate::releases_io::UpdateError;
@@ -44,7 +44,7 @@ fn hex(bytes: &[u8]) -> String {
 /// Telecharge un fichier binaire.
 pub fn download(client: &Http, url: &str, destination: &Path) -> Result<PathBuf, UpdateError> {
     let (status, body) = client
-        .get_bytes(url, "application/octet-stream", USER_AGENT)
+        .get_bytes(url, "application/octet-stream", USER_AGENT, DOWNLOAD_LIMIT)
         .map_err(|error| UpdateError(format!("telechargement impossible : {error}")))?;
     if !(200..300).contains(&status) {
         return Err(UpdateError(format!(
