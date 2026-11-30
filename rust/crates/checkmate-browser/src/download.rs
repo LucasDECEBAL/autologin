@@ -10,6 +10,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use fs2::FileExt;
 use sha2::{Digest, Sha256};
 
 use crate::error::BrowserError;
@@ -52,7 +53,7 @@ const fn platform() -> Option<Pinned> {
         Some(Pinned {
             platform: "linux64",
             sha256: "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
-            executable: "chrome-linux-arm64/chrome",
+            executable: "chrome-linux64/chrome",
         })
     } else if cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") {
         Some(Pinned {
@@ -118,7 +119,7 @@ pub fn installed(root: &Path) -> Result<Option<PathBuf>, BrowserError> {
     let executable = root
         .join(release.directory_name())
         .join(&release.executable);
-    Ok(executable.is_file().then_some(executable))
+    Ok(executable_ready(&executable).then_some(executable))
 }
 
 /// Installe une release donnee, avec progression optionnelle.
@@ -129,10 +130,14 @@ pub fn ensure_release(
 ) -> Result<PathBuf, BrowserError> {
     let install = root.join(release.directory_name());
     let executable = install.join(&release.executable);
-    if executable.is_file() {
+    if executable_ready(&executable) {
         return Ok(executable);
     }
     fs::create_dir_all(root).map_err(|error| clean_error(release, root, &error))?;
+    let _lock = install_lock(root, release)?;
+    if executable_ready(&executable) {
+        return Ok(executable);
+    }
     let archive = root.join(format!("{}.part", release.archive));
     download(
         &release.url,
@@ -142,16 +147,39 @@ pub fn ensure_release(
         root,
         progress,
     )?;
-    extract(&archive, &install, release, root)?;
-    remove_quietly(&archive);
-    if !executable.is_file() {
-        return Err(clean_error(
-            release,
-            root,
-            &io::Error::new(io::ErrorKind::NotFound, "executable absent de l'archive"),
-        ));
+    for _ in 0..2 {
+        extract(&archive, &install, release, root)?;
+        if executable_ready(&executable) {
+            remove_quietly(&archive);
+            return Ok(executable);
+        }
+        remove_dir_quietly(&install);
     }
-    Ok(executable)
+    Err(BrowserError::new(format!(
+        "archive Chromium {} extraite mais {} reste absent. L'archive verifiee est conservee \
+         dans {} pour un nouvel essai ; verifier l'espace disque puis relancer.",
+        release.version,
+        executable.display(),
+        archive.display()
+    )))
+}
+
+fn executable_ready(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+}
+
+fn install_lock(root: &Path, release: &Release) -> Result<File, BrowserError> {
+    let path = root.join(".install.lock");
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|error| clean_error(release, root, &error))?;
+    file.lock_exclusive()
+        .map_err(|error| clean_error(release, root, &error))?;
+    Ok(file)
 }
 
 fn clean_error(release: &Release, root: &Path, error: &io::Error) -> BrowserError {
@@ -477,6 +505,20 @@ mod tests {
     }
 
     #[test]
+    fn epingle_le_bon_sous_dossier_linux() {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!(
+            pinned().expect("version").executable,
+            "chrome-linux64/chrome"
+        );
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        assert_eq!(
+            pinned().expect("version").executable,
+            "chrome-linux-arm64/chrome"
+        );
+    }
+
+    #[test]
     fn installe_et_verifie_une_archive() {
         let payload = archive("chrome", b"#!/bin/sh\necho ok\n");
         let (port, server) = serve(payload.clone(), false);
@@ -512,6 +554,20 @@ mod tests {
         fs::write(dir.join("chrome-test.zip.part"), &payload[..10]).expect("partiel");
         let release = release(port, digest(&payload), "chrome");
         ensure_release(&dir, &release, &mut |_, _| {}).expect("reprise");
+        server.join().expect("serveur");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn conserve_l_archive_si_l_executable_manque() {
+        let payload = archive("autre", b"x");
+        let (port, server) = serve(payload.clone(), false);
+        let dir = std::env::temp_dir().join(format!("checkmate-dlm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let release = release(port, digest(&payload), "chrome");
+        let error = ensure_release(&dir, &release, &mut |_, _| {}).expect_err("executable");
+        assert!(error.0.contains("reste absent"));
+        assert!(dir.join("chrome-test.zip.part").is_file());
         server.join().expect("serveur");
         let _ = std::fs::remove_dir_all(&dir);
     }

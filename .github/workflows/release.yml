@@ -171,10 +171,10 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#watcher-v}"
           case "$version" in
-            *-*) suffix=" beta" ;;
-            *) suffix="" ;;
+            *-*) name="CheckMate ${version}" ;;
+            *) name="CheckMate desktop ${version}" ;;
           esac
-          echo "name=CheckMate desktop ${version%%-*}$suffix" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v8
         with:
