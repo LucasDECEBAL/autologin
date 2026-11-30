@@ -12,15 +12,20 @@ import argparse
 import asyncio
 import dataclasses
 import json
+import logging
 import os
 import sys
 from pathlib import Path
 
-from .cesar import CesarError, CesarSession
+from .cesar import CesarError, CesarSession, SignError
 from .config import ConfigError, load_config
 from .signature import load_signature
 
 DEFAULT_TIMEOUT = 600.0
+# Temps laisse a l'utilisateur pour voir la confirmation avant la fermeture.
+CONFIRMATION_VISIBLE_SECONDS = 2.0
+
+logger = logging.getLogger(__name__)
 
 
 def _result(status: str, **values) -> dict:
@@ -44,9 +49,30 @@ def apply_env(config):
     return dataclasses.replace(config, cesar=cesar)
 
 
+def _detection_headless(config) -> bool:
+    """Garde la detection invisible quand seule la signature doit s'afficher."""
+    if config.watcher.visible_on_sign:
+        return True
+    return config.watcher.headless
+
+
+async def _sign_visible(session, points) -> str:
+    """Rouvre la session en visible, signe, puis laisse voir la confirmation."""
+    logger.info("ouverture du navigateur visible pour la signature")
+    await session.switch_headless(False)
+    signal = await session.check()
+    if signal is None:
+        raise SignError(
+            "emargement introuvable a l'ouverture du navigateur visible"
+        )
+    confirmation = await session.sign(points)
+    await asyncio.sleep(CONFIRMATION_VISIBLE_SECONDS)
+    return confirmation
+
+
 async def _sign(config, dry_run: bool) -> dict:
     session = CesarSession(config)
-    await session.open(headless=config.watcher.headless)
+    await session.open(headless=_detection_headless(config))
     try:
         signal = await session.check()
         if signal is None:
@@ -54,7 +80,10 @@ async def _sign(config, dry_run: bool) -> dict:
         if dry_run:
             return _result("dry_run", label=signal.label)
         points = load_signature(config.signature.file)
-        confirmation = await session.sign(points)
+        if config.watcher.visible_on_sign:
+            confirmation = await _sign_visible(session, points)
+        else:
+            confirmation = await session.sign(points)
         return _result("signed", confirmation=confirmation)
     finally:
         await session.close()
