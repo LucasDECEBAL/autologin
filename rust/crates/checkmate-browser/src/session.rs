@@ -94,8 +94,9 @@ pub async fn wait_visible(
             return Ok(selector);
         }
         if Instant::now() >= deadline {
+            let url = current_url(page).await;
             return Err(BrowserError::new(format!(
-                "element introuvable apres {} ms : {}",
+                "element introuvable apres {} ms sur {url} : {}",
                 timeout.as_millis(),
                 selectors.join(" | ")
             )));
