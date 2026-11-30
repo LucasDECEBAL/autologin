@@ -432,3 +432,49 @@ il ne bloque jamais le demarrage. `run --once` rend le code 3 quand
 Pendant T3, une modification faite par Rust n'est vue par Python qu'au
 redemarrage suivant. Cette limite temporaire est documentee dans le guide
 utilisateur et disparait avec la boucle Rust en T4.
+
+### Navigateur de signature (T5)
+
+La signature CESAR passe par le crate `checkmate-browser`, client CDP
+`chromiumoxide`. Playwright et Python ne sont plus appeles par le moteur Rust.
+
+- **Source** : Chrome for Testing, version epinglee `158.0.8127.88` dans
+  `download.rs`. L'archive et l'empreinte SHA-256 de chaque plateforme sont
+  figees dans le binaire ; aucune URL n'est resolue a l'execution. Une montee de
+  version est un commit dedie qui remplace la version et les cinq empreintes
+  (`linux64`, `linux-arm64`, `win64`, `mac-arm64`, `mac-x64`).
+- **Emplacement** : `donnees/checkmate-watcher/chromium/<version>/`, sous le
+  dossier de donnees de l'application. Le profil du navigateur reste
+  `donnees/checkmate-watcher/profile/`, deja utilise par Python.
+- **Espace disque** : l'archive pese environ 200 Mo et l'extraction autant. Le
+  telechargement exige l'espace restant plus 128 Mo de marge, verifie avant
+  l'ecriture. L'archive est supprimee apres extraction ; un echec de
+  verification supprime l'archive corrompue.
+- **Reprise** : l'archive partielle est conservee dans
+  `chromium/<version>/<archive>.part` et reprise par une requete `Range`. Une
+  coupure reseau n'invalide pas le travail deja fait. Une empreinte incorrecte
+  efface le fichier et demande un nouveau telechargement.
+- **Mise a jour** : une nouvelle version epinglee cree un nouveau dossier ; le
+  moteur ne supprime pas l'ancien pendant la mise a jour. Le nettoyage des
+  anciennes versions appartient a T6.
+- **Message d'echec** : l'erreur indique la version, la cause, le dossier a
+  liberer et l'option `[watcher] executable_path` pour imposer un binaire local.
+- **Plateforme non epinglee** : le binaire refuse explicitement de telecharger
+  et renvoie vers `executable_path` au lieu de choisir un navigateur systeme.
+- **Lancement** : memes arguments que `browser.py` et `cesar.py`
+  (`--no-first-run`, `--no-default-browser-check`, `--disable-gpu`,
+  `--disable-dev-shm-usage`, `--mute-audio`, `--disable-background-networking`,
+  `--disable-features=Translate,BackForwardCache`), fenetre 1366x900 et profil
+  `config.watcher.profile_dir`. Le mode visible n'est utilise que si la
+  configuration le demande.
+- **Fermeture** : `BrowserSession::close` demande la fermeture CDP, attend le
+  processus puis annule la tache de lecture des evenements. Le processus enfant
+  est aussi tue par `chromiumoxide` si la session est abandonnee.
+- **Navigation** : `session::navigate` charge l'URL avec un delai de 45 s puis
+  attend `document.readyState != loading`, equivalent de `domcontentloaded`.
+  Les selecteurs restent ceux de la configuration, cache distant inclus, et
+  `wait_visible` les sonde toutes les 200 ms avec un message qui les liste.
+- **Session** : apres la detection HTTP, le moteur transmet la valeur de
+  `PHPSESSID` a `session::set_session_cookie`, qui la pose avant la navigation.
+  La valeur ne passe jamais par un journal ni par un message d'erreur. Sans
+  cookie, le navigateur suit le formulaire de connexion comme Playwright.

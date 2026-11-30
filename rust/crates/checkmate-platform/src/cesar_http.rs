@@ -122,6 +122,17 @@ impl CesarHttp {
         host_of(&self.base_url).is_ok_and(|host| self.jar.get(&host, SESSION_COOKIE).is_some())
     }
 
+    /// Valeur du cookie de session, pour l'injection CDP.
+    ///
+    /// Le moteur la transmet directement au navigateur sans la journaliser.
+    #[must_use]
+    pub fn session_cookie(&self) -> Option<String> {
+        let host = host_of(&self.base_url).ok()?;
+        self.jar
+            .get(&host, SESSION_COOKIE)
+            .map(|cookie| cookie.value.clone())
+    }
+
     /// Connexion CSRF puis etape CVEC.
     pub fn login(&mut self) -> Result<(), TransportError> {
         let page = self.follow(Method::Get, self.login_url.clone(), None, &[])?;
@@ -471,6 +482,7 @@ mod integration {
         let config = config_for(port, &dir);
         let mut session = CesarHttp::open(&config).expect("session");
         assert!(session.has_session());
+        assert_eq!(session.session_cookie().as_deref(), Some("abc"));
         let dashboard = session.dashboard().expect("tableau de bord");
         assert_eq!(dashboard.body, "<html>accueil</html>");
         let saved = CookieJar::load(&config.watcher.http_cookies_file, "127.0.0.1");

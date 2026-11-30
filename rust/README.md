@@ -8,9 +8,10 @@ reference fonctionnelle jusqu'a la release `1.0.0`.
 | Crate | Role | Dependances autorisees |
 |---|---|---|
 | `checkmate-core` | Regles metier pures, sans entree/sortie, sans horloge, sans reseau | aucune crate du workspace |
-| `checkmate-platform` | Fenetre native, icone, notifications, autostart, trousseau, chemins | `checkmate-core` et crates externes epinglees |
+| `checkmate-browser` | Telechargement, lancement et pilotage CDP de Chrome for Testing | `checkmate-core` et crates externes epinglees |
+| `checkmate-platform` | Fenetre native, icone, notifications, autostart, trousseau, chemins | `checkmate-core`, `checkmate-browser` et crates externes epinglees |
 | `checkmate-ui` | Vues GPUI, composants, navigation | `checkmate-core`, `checkmate-platform` |
-| `checkmate-cli` | Binaire `checkmate` et commandes | les trois autres |
+| `checkmate-cli` | Binaire `checkmate` et commandes | `checkmate-core`, `checkmate-platform`, `checkmate-ui` |
 
 Les frontieres sont verifiees mecaniquement :
 

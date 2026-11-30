@@ -5,9 +5,10 @@ Regles :
 
 - `checkmate-core` ne depend d'aucune autre crate du workspace et d'aucune
   crate liee a une plateforme ;
+- `checkmate-browser` ne depend que de `checkmate-core` dans le workspace ;
 - `checkmate-platform` ne depend pas de `checkmate-ui` ni de `checkmate-cli` ;
 - `checkmate-ui` ne depend pas de `checkmate-cli` ;
-- les quatre crates existent et `checkmate-cli` depend bien de `checkmate-core`.
+- les cinq crates existent et `checkmate-cli` depend bien de `checkmate-core`.
 
 Le script s'appuie sur `cargo metadata`, donc il suit exactement le graphe que
 Cargo construit, y compris les dependances de developpement.
@@ -23,12 +24,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CRATES = {
     "checkmate-core",
+    "checkmate-browser",
     "checkmate-platform",
     "checkmate-ui",
     "checkmate-cli",
 }
 FORBIDDEN = {
-    "checkmate-core": {"checkmate-platform", "checkmate-ui", "checkmate-cli"},
+    "checkmate-core": {
+        "checkmate-browser",
+        "checkmate-platform",
+        "checkmate-ui",
+        "checkmate-cli",
+    },
+    "checkmate-browser": {"checkmate-platform", "checkmate-ui", "checkmate-cli"},
     "checkmate-platform": {"checkmate-ui", "checkmate-cli"},
     "checkmate-ui": {"checkmate-cli"},
     "checkmate-cli": set(),
