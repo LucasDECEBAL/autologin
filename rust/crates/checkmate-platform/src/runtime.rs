@@ -20,7 +20,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use time::macros::format_description;
 
+use crate::http::Http;
 use crate::paths;
+use crate::releases_io;
 use crate::state_io::StateStore;
 use crate::{config_io, notify, release_notes_io, signature_helper};
 
@@ -393,7 +395,7 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             context.stop.store(true, Ordering::Release);
             Ok(json!({"status": "ok"}))
         }
-        "check-update" => Ok(json!({"status": "ok"})),
+        "check-update" => check_update(context),
         "test-notification" => {
             let notice = notify::Notice::new("CheckMate", "Notification de test.");
             let outcome = notify::send(&notice);
@@ -447,6 +449,41 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
         }
         _ => Err((400, "action inconnue".to_owned())),
     }
+}
+
+fn check_update(context: &ActionContext) -> Result<Value, (u16, String)> {
+    let channel = &context.config.updates.channel;
+    let client = Http::default_client();
+    let releases = releases_io::releases(&client, &paths::default_releases_cache_file())
+        .map_err(|error| (502, format!("verification impossible : {error}")))?;
+    let current =
+        checkmate_core::updates::parse_version(checkmate_core::VERSION).unwrap_or_default();
+    let Some(latest) = checkmate_core::updates::select_latest(&releases, channel) else {
+        return Ok(json!({
+            "status": "ok",
+            "available": false,
+            "channel": channel,
+            "message": format!("CheckMate {} est a jour.", checkmate_core::VERSION)
+        }));
+    };
+    if latest.version <= current {
+        return Ok(json!({
+            "status": "ok",
+            "available": false,
+            "channel": channel,
+            "message": format!("CheckMate {} est a jour.", checkmate_core::VERSION)
+        }));
+    }
+    Ok(json!({
+        "status": "ok",
+        "available": true,
+        "channel": channel,
+        "version": latest.version_text(),
+        "tag": latest.tag,
+        "url": latest.url,
+        "teaser": latest.teaser,
+        "message": format!("Mise a jour disponible : {}", latest.tag)
+    }))
 }
 
 fn spawn_python(arguments: &[&str]) {
