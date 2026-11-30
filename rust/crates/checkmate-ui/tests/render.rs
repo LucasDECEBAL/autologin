@@ -120,6 +120,7 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     for action in checkmate_core::actions::ActionKind::dashboard_actions() {
         let selector = match action {
             checkmate_core::actions::ActionKind::TestNotification => "action-test-notification",
+            checkmate_core::actions::ActionKind::MarkSigned => "action-mark-signed",
             checkmate_core::actions::ActionKind::CheckUpdate => "action-check-update",
             checkmate_core::actions::ActionKind::OpenLogs => "action-open-logs",
             checkmate_core::actions::ActionKind::Configure => "action-configure",
@@ -232,7 +233,7 @@ fn le_focus_se_deplace_au_clavier(cx: &mut TestAppContext) {
         assert_eq!(
             app.state.focus,
             checkmate_ui::state::FocusId::DashboardAction(
-                checkmate_core::actions::ActionKind::CheckUpdate
+                checkmate_core::actions::ActionKind::MarkSigned
             )
         );
     });
