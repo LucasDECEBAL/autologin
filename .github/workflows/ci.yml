@@ -148,6 +148,16 @@ jobs:
       - name: Tests
         run: cargo test
 
+      - name: Signature CDP contre l'emulateur
+        if: runner.os == 'Linux'
+        run: |
+          chrome="$(cargo run -q -p checkmate-browser --example install_chromium -- "$PWD/target/chromium")"
+          CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$chrome" \
+            cargo test -p checkmate-browser \
+            --test launch --test navigation --test trace --test sign_emulator
+          CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$chrome" \
+            cargo test -p checkmate-platform --test signature_cdp_emulator
+
       - name: Frontieres des crates
         if: runner.os == 'Linux'
         run: python3 scripts/check-boundaries.py
