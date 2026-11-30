@@ -37,8 +37,16 @@ fn executable() -> Option<PathBuf> {
 }
 
 fn start_emulator() -> Emulator {
-    let mut child = Command::new("python3")
-        .args(["../../../emulator/server.py", "--port", "0"])
+    start_emulator_with(None)
+}
+
+fn start_emulator_with(variant: Option<&str>) -> Emulator {
+    let mut command = Command::new("python3");
+    command.args(["../../../emulator/server.py", "--port", "0"]);
+    if let Some(variant) = variant {
+        command.args(["--variant", variant]);
+    }
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -107,6 +115,41 @@ fn state(base: &str) -> serde_json::Value {
         .call()
         .expect("etat");
     response.body_mut().read_json().expect("json etat")
+}
+
+async fn sign_variant(variant: Option<&str>) -> checkmate_browser::sign::Outcome {
+    let emulator = start_emulator_with(variant);
+    open_attendance(&emulator.base);
+    let directory = std::env::temp_dir().join(format!(
+        "checkmate-sign-{}-{}",
+        variant.unwrap_or("default"),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("dossier");
+    let executable = executable().expect("binaire");
+    let config = config(&emulator.base, &directory, &executable);
+    write_signature(&config.signature.file);
+    let options = SignOptions {
+        config,
+        chromium_root: directory.join("chromium"),
+        diagnostics_dir: directory.join("diagnostics"),
+        session_cookie: None,
+    };
+    let outcome = sign::sign(&options).await.expect("signature");
+    let _ = std::fs::remove_dir_all(&directory);
+    outcome
+}
+
+#[tokio::test]
+async fn signe_sur_canvas_anime_et_souris_seule() {
+    if executable().is_none() {
+        return;
+    }
+    for variant in ["slow-animation", "mouse-events-only"] {
+        let outcome = sign_variant(Some(variant)).await;
+        assert!(outcome.signed(), "{variant} : {outcome:?}");
+    }
 }
 
 #[tokio::test]
