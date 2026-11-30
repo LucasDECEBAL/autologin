@@ -465,3 +465,7 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
 - **Fermeture** : `BrowserSession::close` demande la fermeture CDP, attend le
   processus puis annule la tache de lecture des evenements. Le processus enfant
   est aussi tue par `chromiumoxide` si la session est abandonnee.
+- **Navigation** : `session::navigate` charge l'URL avec un delai de 45 s puis
+  attend `document.readyState != loading`, equivalent de `domcontentloaded`.
+  Les selecteurs restent ceux de la configuration, cache distant inclus, et
+  `wait_visible` les sonde toutes les 200 ms avec un message qui les liste.

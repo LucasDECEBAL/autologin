@@ -12,6 +12,7 @@ description = "Navigateur CDP de CheckMate : telechargement, lancement et signat
 chromiumoxide.workspace = true
 fs2.workspace = true
 futures.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 ureq.workspace = true
