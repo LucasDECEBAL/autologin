@@ -382,14 +382,15 @@ au passage.
 
 ### Instance unique et arret propre
 
-`checkmate-platform` reserve un port de la plage derivee du dossier de donnees.
+`checkmate-platform` reserve une plage de ports derivee du dossier de donnees.
 Le port lie est le verrou : un second `checkmate-ui` le detecte, demande le
 premier plan a la fenetre existante et sort sans creer de seconde fenetre. Le
 verrou disparait avec le processus, donc aucun fichier perime apres un plantage.
 
-Le moteur Python prend un verrou `watcher.lock` dans le dossier de donnees. Un
-second `run` constate le runtime vivant, ouvre le tableau de bord et rend la
-main. Un verrou orphelin est remplace des que `/api/status` ne repond plus.
+Le moteur de surveillance utilise une plage distincte. Un second `checkmate run`
+constate l'instance vivante, ouvre le tableau de bord et rend la main. Sans cette
+separation, le moteur occupait le verrou de l'interface et `checkmate-ui`
+sortait sans afficher de fenetre.
 
 SIGTERM et SIGINT demandent l'arret : la tache en cours est annulee, Playwright
 ferme Chromium, `runtime.json` est retire, l'icone native est arretee et l'etat

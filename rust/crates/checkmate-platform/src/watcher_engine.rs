@@ -97,7 +97,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     let instance = if options.once {
         None
     } else {
-        Some(instance::acquire())
+        Some(instance::acquire_watcher())
     };
     if matches!(instance, Some(Acquisition::Existing)) {
         logger.info("watcher", "une instance surveille deja, tableau de bord");
