@@ -192,6 +192,27 @@ pub async fn current_url(page: &Page) -> String {
         .unwrap_or_else(|| "inconnue".to_owned())
 }
 
+/// Attend que l'URL ne contienne plus le chemin de connexion.
+pub async fn wait_url_not(
+    page: &Page,
+    fragment: &str,
+    timeout: Duration,
+) -> Result<(), BrowserError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if !current_url(page).await.contains(fragment) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(BrowserError::new(format!(
+                "la connexion CESAR n'a pas quitte {fragment} apres {} s",
+                timeout.as_secs()
+            )));
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

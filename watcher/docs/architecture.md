@@ -478,3 +478,29 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   `PHPSESSID` a `session::set_session_cookie`, qui la pose avant la navigation.
   La valeur ne passe jamais par un journal ni par un message d'erreur. Sans
   cookie, le navigateur suit le formulaire de connexion comme Playwright.
+- **Trace** : `trace::draw_dom` rejoue chaque point en `mousedown`/`mousemove`/
+  `mouseup` et `pointerdown`/`pointermove`/`pointerup`, avec des `offsetX/Y` et
+  `pageX/Y` explicites, comme `EVENT_DRAW_JS`. L'encre est mesuree avant et
+  apres ; un trace reduit a un point ou a une ligne est refuse. Si la librairie
+  du site ignore les evenements DOM, `draw_mouse` rejoue le trace par
+  `Input.dispatchMouseEvent`, apres avoir attendu que le canvas soit decouvert.
+  La mise a l'echelle de `signature.json` vit dans `checkmate-core::signature`.
+- **Overlay** : `overlay::show` pose un decor `pointer-events: none` decoupe
+  autour du canvas, donc aucun clic n'est intercepte. `overlay::progress` suit
+  le trace et `overlay::remove` retire le noeud et son style avant le clic de
+  confirmation.
+- **Confirmation** : `confirm::is_success` reconnait les mots de succes accents
+  compris. Un texte different mais sans mot de succes est un echec. Le bouton
+  d'emargement doit disparaitre, sinon la page est rechargee une fois pour
+  verifier qu'il a bien ete retire.
+- **Reprise** : un navigateur ferme avant le clic de confirmation declenche une
+  seule nouvelle tentative. Apres le clic, l'etat est inconnu : aucune seconde
+  signature n'est envoyee, la detection HTTP du cycle suivant tranche et la cle
+  de deduplication empeche un doublon.
+- **Diagnostics** : `diagnostics::Diagnostics` ecrit
+  `diagnostics/signature-AAAAMMJJ-HHMMSS-micro/` avec `diagnostic.json`,
+  `canvas.png` et `page.png`, comme Python. Le JSON ne contient ni cookie, ni
+  mot de passe, ni valeur du champ cache (seulement sa longueur), ni les points
+  bruts. La capture de page masque les canvas avant la prise de vue. Chaque
+  fichier est plafonne a 2 Mo, une tentative a 5 Mo et seules les cinq dernieres
+  sont conservees.
