@@ -30,7 +30,7 @@ def write_config(directory: Path, *, password: str | None = "secret") -> Path:
         [
             "",
             "[signature]",
-            f'file = "{directory / "signature.json"}"',
+            f"file = '{directory / 'signature.json'}'",
             "",
             "[schedule]",
             "enabled = true",
