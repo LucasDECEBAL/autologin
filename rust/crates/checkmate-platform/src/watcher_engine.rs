@@ -89,7 +89,11 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         };
         runtime::RuntimeService::start(Arc::clone(&snapshot), context).ok()
     };
-    let _tray = if options.once { None } else { spawn_tray() };
+    let mut tray = if options.once {
+        None
+    } else {
+        spawn_tray(logger)
+    };
     let instance = if options.once {
         None
     } else {
@@ -164,7 +168,23 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         if options.once {
             return 0;
         }
-        wait_for_new_window(&config, pause.window_key.as_deref(), &stop);
+        // Sans cet instantane, `/api/status` repond `null` pendant toute
+        // l'attente : l'icone et le tableau de bord n'ont rien a afficher.
+        publish(
+            &snapshot,
+            &config,
+            &state,
+            &options.config_path,
+            started_at,
+            None,
+        );
+        wait_for_new_window(
+            &config,
+            pause.window_key.as_deref(),
+            &stop,
+            tray.as_mut(),
+            logger,
+        );
         if stop.load(Ordering::Relaxed) {
             return 0;
         }
@@ -179,6 +199,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         if stop.load(Ordering::Relaxed) {
             logger.info("watcher", "arret demande");
             return 0;
+        }
+        if let Some(guard) = tray.as_mut() {
+            guard.ensure_alive(logger);
         }
         publish(
             &snapshot,
@@ -198,7 +221,13 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 ),
             );
             session = None;
-            wait_for_new_window(&config, pause.window_key.as_deref(), &stop);
+            wait_for_new_window(
+                &config,
+                pause.window_key.as_deref(),
+                &stop,
+                tray.as_mut(),
+                logger,
+            );
             continue;
         }
         if session.is_none() {
@@ -501,7 +530,14 @@ fn pause(config: &Config, state: &StateStore) -> Option<engine::Pause> {
     )
 }
 
-fn wait_for_new_window(config: &Config, current_key: Option<&str>, stop: &AtomicBool) {
+fn wait_for_new_window(
+    config: &Config,
+    current_key: Option<&str>,
+    stop: &AtomicBool,
+    tray: Option<&mut TrayGuard>,
+    logger: &Logger,
+) {
+    let mut tray = tray;
     loop {
         if stop.load(Ordering::Relaxed) {
             return;
@@ -517,6 +553,9 @@ fn wait_for_new_window(config: &Config, current_key: Option<&str>, stop: &Atomic
         }
         let remaining = engine::seconds_until_next(schedule, now);
         sleep_seconds(engine::wait_chunk(remaining), stop);
+        if let Some(guard) = tray.as_deref_mut() {
+            guard.ensure_alive(logger);
+        }
     }
 }
 
@@ -567,24 +606,62 @@ fn sleep_seconds(seconds: f64, stop: &AtomicBool) {
 }
 
 struct TrayGuard {
-    child: std::process::Child,
+    child: Option<std::process::Child>,
+}
+
+impl TrayGuard {
+    /// Relance l'icone si elle s'est arretee.
+    ///
+    /// `try_wait` moissonne le processus termine, ce qui evite le zombie et
+    /// permet de detecter une icone morte sans bloquer la boucle.
+    fn ensure_alive(&mut self, logger: &Logger) {
+        if self.running() {
+            return;
+        }
+        self.child = spawn_child();
+        if self.child.is_some() {
+            logger.info("watcher", "icone de notification relancee");
+        } else {
+            logger.warn("watcher", "icone de notification indisponible");
+        }
+    }
+
+    fn running(&mut self) -> bool {
+        matches!(
+            self.child.as_mut().map(std::process::Child::try_wait),
+            Some(Ok(None))
+        )
+    }
 }
 
 impl Drop for TrayGuard {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let Some(child) = self.child.as_mut() else {
+            return;
+        };
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
-fn spawn_tray() -> Option<TrayGuard> {
+fn spawn_tray(logger: &Logger) -> Option<TrayGuard> {
+    let guard = spawn_child().map(|child| TrayGuard { child: Some(child) });
+    if guard.is_none() {
+        logger.warn("watcher", "icone de notification indisponible");
+    }
+    guard
+}
+
+fn spawn_child() -> Option<std::process::Child> {
     let binary = tray_binary()?;
     let mut command = std::process::Command::new(binary);
     command
         .arg("--tray")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        // Les avertissements de l'icone doivent finir dans le journal du
+        // service, sinon une icone morte reste invisible a l'utilisateur.
+        .stderr(std::process::Stdio::inherit());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -595,7 +672,7 @@ fn spawn_tray() -> Option<TrayGuard> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0000_0008);
     }
-    command.spawn().ok().map(|child| TrayGuard { child })
+    command.spawn().ok()
 }
 
 fn tray_binary() -> Option<PathBuf> {

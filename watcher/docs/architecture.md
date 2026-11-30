@@ -238,10 +238,13 @@ comme `curl_cffi`. Les cookies restent dans `http-cookies.json`, en `600`.
 - bloque sur `CHECKMATE-REQUIRED` avec le code 3 en `--once`, et en continu avec
   l'etat `blocked` dans l'API locale ;
 - suspend la surveillance hors plage, sur creneau signe ou absent ;
+- publie l'instantane avant de suspendre, pour que `/api/status` ne renvoie
+  jamais `null` pendant l'attente ;
 - detecte, deduplique, demande confirmation ou signe par le helper Python ;
 - redemarre la session apres trois erreurs consecutives et s'arrete proprement
   sur SIGTERM et SIGINT ;
-- demarre `checkmate-ui --tray` apres l'API locale et l'arrete avec la boucle.
+- demarre `checkmate-ui --tray` apres l'API locale, le relance s'il s'arrete et
+  l'arrete avec la boucle.
 
 L'API locale sert `GET /api/status` et `POST /api/action` avec
 `X-CheckMate-Token`, sur `127.0.0.1` uniquement. Toutes les actions du tableau
@@ -358,11 +361,12 @@ L'icone, les notifications et le demarrage automatique vivent dans
 | Notifications | `notify-rust` sur D-Bus | `notify-rust` sur WinRT |
 | Autostart | unite systemd utilisateur | valeur `Run` du registre |
 
-`checkmate-ui --tray` est un processus separe, lance par Python. Il interroge
+`checkmate-ui --tray` est un processus separe, lance par le moteur. Il interroge
 `/api/status` toutes les dix secondes et met a jour l'icone sans recreer l'item.
 Ses clics ouvrent le tableau de bord dans un nouveau processus ou appellent
-`/api/action`. Le processus s'arrete quand le moteur Python disparait, quand
-l'utilisateur choisit « Quitter » ou quand Python le termine.
+`/api/action`. Une reponse illisible ou un jeton refuse laisse l'icone en place :
+seul un service injoignable pendant six cycles l'arrete. Le moteur la relance
+ensuite si elle disparait.
 
 Les notifications passent par `checkmate-ui notify`, appele par le moteur Python
 et par l'assistant. Le titre, le corps et l'urgence sont identiques a

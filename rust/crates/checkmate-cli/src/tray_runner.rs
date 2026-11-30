@@ -13,7 +13,7 @@ use checkmate_platform::tray::{TrayEvent, TrayMode, TrayState};
 use checkmate_ui::client::{Backend, LiveBackend};
 
 const REFRESH_SECONDS: u64 = 10;
-/// Apres six lectures muettes, le moteur Python est considere arrete.
+/// Apres six lectures injoignables, le moteur est considere arrete.
 const MAX_FAILURES: u32 = 6;
 
 /// Lance l'icone et boucle jusqu'a « Quitter » ou disparition du moteur.
@@ -112,7 +112,12 @@ fn poll(backend: &dyn Backend, mut set_state: impl FnMut(TrayState), failures: u
             if !error.is_stale() {
                 checkmate_platform::log::warn(&format!("lecture du statut : {error}"));
             }
-            failures + 1
+            // Une reponse illisible prouve que le service tourne : on garde
+            // l'icone affichee au lieu de la faire disparaitre.
+            if error.is_stale() {
+                return failures + 1;
+            }
+            0
         }
     }
 }
@@ -123,11 +128,11 @@ mod tests {
     use checkmate_ui::client::{ApiError, Backend};
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    struct ToujoursEnPanne;
+    struct ToujoursEnPanne(ApiError);
 
     impl Backend for ToujoursEnPanne {
         fn status(&self) -> Result<checkmate_core::status::StatusSnapshot, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
+            Err(self.0.clone())
         }
         fn action(
             &self,
@@ -242,11 +247,28 @@ mod tests {
 
     #[test]
     fn six_echecs_arretent_l_icone() {
+        let backend = ToujoursEnPanne(ApiError::Unreachable("test".to_owned()));
         let mut failures = 0;
         for _ in 0..MAX_FAILURES {
-            failures = poll(&ToujoursEnPanne, |_state| {}, failures);
+            failures = poll(&backend, |_state| {}, failures);
         }
         assert_eq!(failures, MAX_FAILURES);
+    }
+
+    #[test]
+    fn une_reponse_illisible_ne_tue_pas_l_icone() {
+        let backend = ToujoursEnPanne(ApiError::Decode("null".to_owned()));
+        let mut updated = None;
+        let failures = poll(&backend, |state| updated = Some(state), 5);
+        assert_eq!(failures, 0);
+        assert!(updated.is_none());
+    }
+
+    #[test]
+    fn un_jeton_refuse_ne_tue_pas_l_icone() {
+        let backend = ToujoursEnPanne(ApiError::Unauthorized);
+        let failures = poll(&backend, |_state| {}, 5);
+        assert_eq!(failures, 0);
     }
 
     #[test]
