@@ -52,13 +52,13 @@ const fn platform() -> Option<Pinned> {
         Some(Pinned {
             platform: "linux64",
             sha256: "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
-            executable: "chrome-linux64/chrome",
+            executable: "chrome-linux-arm64/chrome",
         })
     } else if cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") {
         Some(Pinned {
             platform: "linux-arm64",
             sha256: "91669b5de79af808d498037dd974e4b09461776a1b5240b3bb656abd17e5d3ab",
-            executable: "chrome-linux64/chrome",
+            executable: "chrome-linux-arm64/chrome",
         })
     } else if cfg!(target_os = "windows") && cfg!(target_arch = "x86_64") {
         Some(Pinned {
