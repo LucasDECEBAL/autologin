@@ -97,6 +97,26 @@ async fn rejoue_les_points_et_mesure_l_encre() {
     let ink = trace::diff(&canvas).await.expect("mesure").expect("encre");
     assert!(!ink.incomplete(), "encre incomplete : {ink:?}");
 
+    checkmate_browser::overlay::show(&canvas)
+        .await
+        .expect("overlay");
+    assert!(checkmate_browser::overlay::present(&session.page).await);
+    let pointer_events = checkmate_browser::session::evaluate(
+        &session.page,
+        "function() {
+          const overlay = document.getElementById('checkmate-signature-overlay');
+          return overlay ? getComputedStyle(overlay).pointerEvents : '';
+        }",
+        Vec::new(),
+    )
+    .await
+    .expect("style");
+    assert_eq!(pointer_events.as_str(), Some("none"));
+    checkmate_browser::overlay::remove(&session.page)
+        .await
+        .expect("retrait");
+    assert!(!checkmate_browser::overlay::present(&session.page).await);
+
     trace::snapshot(&canvas).await.expect("capture");
     trace::draw_dom(&canvas, &[(5.0, 5.0), (5.0, 5.0)])
         .await

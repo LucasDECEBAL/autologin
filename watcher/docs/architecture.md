@@ -480,3 +480,7 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   du site ignore les evenements DOM, `draw_mouse` rejoue le trace par
   `Input.dispatchMouseEvent`, apres avoir attendu que le canvas soit decouvert.
   La mise a l'echelle de `signature.json` vit dans `checkmate-core::signature`.
+- **Overlay** : `overlay::show` pose un decor `pointer-events: none` decoupe
+  autour du canvas, donc aucun clic n'est intercepte. `overlay::progress` suit
+  le trace et `overlay::remove` retire le noeud et son style avant le clic de
+  confirmation.
