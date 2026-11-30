@@ -20,8 +20,14 @@ use std::time::Duration;
 const FOCUS_MESSAGE: &str = "checkmate-focus";
 /// Reponse du processus qui possede la fenetre.
 const FOCUS_REPLY: &str = "ok";
-/// Debut de la plage de ports reservee a l'instance unique.
+/// Debut de la plage de ports reservee a l'instance unique de l'interface.
 const PORT_BASE: u16 = 39_000;
+/// Plage distincte pour le moteur de surveillance.
+///
+/// Sans elle, `checkmate run` occupe le verrou de l'interface et
+/// `checkmate-ui` croit qu'une fenetre est deja ouverte : il demande le focus
+/// au moteur, qui l'ignore, puis sort sans rien afficher.
+const WATCHER_PORT_BASE: u16 = 39_100;
 /// Nombre de ports essayes avant de renoncer au verrou.
 const PORT_COUNT: u16 = 32;
 /// Delai maximal d'une demande de focalisation.
@@ -77,6 +83,15 @@ pub fn acquire() -> Acquisition {
     acquire_on(&candidate_ports())
 }
 
+/// Tente de devenir l'instance unique du moteur de surveillance.
+///
+/// Le moteur a sa propre plage : l'interface garde la sienne pour pouvoir
+/// s'ouvrir pendant que la surveillance tourne.
+#[must_use]
+pub fn acquire_watcher() -> Acquisition {
+    acquire_on(&watcher_ports())
+}
+
 /// Demande a l'instance existante de revenir au premier plan.
 ///
 /// Rend `true` quand un processus a repondu, `false` si aucun ne repond.
@@ -88,19 +103,30 @@ pub fn request_focus() -> bool {
 /// Ports derives du dossier de donnees, stables d'un lancement a l'autre.
 #[must_use]
 pub fn candidate_ports() -> Vec<u16> {
-    let seed = crate::data_dir().map_or_else(
+    ports_for(&data_seed())
+}
+
+fn watcher_ports() -> Vec<u16> {
+    ports_for_base(WATCHER_PORT_BASE, &data_seed())
+}
+
+fn data_seed() -> String {
+    crate::data_dir().map_or_else(
         || std::env::consts::OS.to_owned(),
         |dir| dir.display().to_string(),
-    );
-    ports_for(&seed)
+    )
 }
 
 fn ports_for(seed: &str) -> Vec<u16> {
+    ports_for_base(PORT_BASE, seed)
+}
+
+fn ports_for_base(base: u16, seed: &str) -> Vec<u16> {
     let mut hasher = DefaultHasher::new();
     seed.hash(&mut hasher);
     let offset = u16::try_from(hasher.finish() % u64::from(PORT_COUNT)).unwrap_or(0);
     (0..PORT_COUNT)
-        .map(|index| PORT_BASE + (offset + index) % PORT_COUNT)
+        .map(|index| base + (offset + index) % PORT_COUNT)
         .collect()
 }
 
@@ -222,6 +248,14 @@ mod tests {
     fn free_port() -> u16 {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("port libre");
         listener.local_addr().expect("adresse").port()
+    }
+
+    #[test]
+    fn le_moteur_et_l_interface_ne_partagent_aucun_port() {
+        let interface = super::candidate_ports();
+        let moteur = super::watcher_ports();
+        assert_eq!(moteur.len(), super::PORT_COUNT as usize);
+        assert!(moteur.iter().all(|port| !interface.contains(port)));
     }
 
     #[test]
