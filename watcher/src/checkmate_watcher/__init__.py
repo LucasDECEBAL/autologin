@@ -1,5 +1,5 @@
 """Surveillance automatique de l'emargement CESAR Emineo."""
 
-__version__ = "1.0.0-beta.8"
+__version__ = "1.0.0-beta.9"
 
-BUILD = "2026-11-30.2"
+BUILD = "2026-11-30.3"
