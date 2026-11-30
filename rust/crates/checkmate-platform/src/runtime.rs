@@ -400,6 +400,21 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             let delivered = !matches!(outcome, notify::NotifyOutcome::Unavailable(_));
             Ok(json!({"status": "ok", "delivered": delivered}))
         }
+        "mark-signed" => {
+            let now = PrimitiveMoment::now();
+            let moment = time::PrimitiveDateTime::new(now.date, now.time);
+            let window = context.config.schedule.window_key(moment);
+            let mut store =
+                StateStore::open(&context.state_path, context.config.watcher.dedupe_ttl);
+            store
+                .mark_manual_signed(window.as_deref(), &now.iso())
+                .map_err(|error| (500, format!("etat non enregistre : {error}")))?;
+            Ok(json!({
+                "status": "ok",
+                "window": window,
+                "signed_at": now.iso()
+            }))
+        }
         "configure" => {
             spawn_python(&["setup"]);
             Ok(json!({"status": "ok"}))

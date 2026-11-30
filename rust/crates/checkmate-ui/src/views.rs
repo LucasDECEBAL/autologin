@@ -1186,6 +1186,7 @@ fn confirm_card(
 ) -> gpui::Stateful<Div> {
     let accept = match action {
         ActionKind::Quit => "Quitter".to_owned(),
+        ActionKind::MarkSigned => "J'ai signe a la main".to_owned(),
         ActionKind::InstallUpdate => "Installer".to_owned(),
         _ => "Confirmer".to_owned(),
     };

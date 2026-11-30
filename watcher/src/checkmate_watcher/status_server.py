@@ -76,6 +76,12 @@ ACTIONS = (
         in_tray=True,
     ),
     Action(
+        "mark-signed",
+        "J'ai signe a la main",
+        "mark_signed",
+        in_tray=True,
+    ),
+    Action(
         "check-update",
         "Verifier les mises a jour",
         "check_update",
@@ -323,6 +329,22 @@ class StatusSession:
                 "Notification envoyée. Si tu ne la vois pas, "
                 "coupe le mode silencieux."
             ),
+        }
+
+    def mark_signed(self) -> dict:
+        moment = datetime.now()
+        window = self.config.schedule.window_key(moment)
+        if window is not None:
+            self.state.mark_window(window, reason="signed")
+        stamp = moment.isoformat(timespec="seconds")
+        self.state.set_meta("last_signed_at", stamp)
+        self.state.set_meta("last_manual_sign_at", stamp)
+        self.state.increment("stats.manual_signed")
+        return {
+            "ok": True,
+            "window": window,
+            "signed_at": stamp,
+            "message": "Creneau marque signe a la main.",
         }
 
     def test_notification(self) -> dict:
