@@ -492,3 +492,10 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   seule nouvelle tentative. Apres le clic, l'etat est inconnu : aucune seconde
   signature n'est envoyee, la detection HTTP du cycle suivant tranche et la cle
   de deduplication empeche un doublon.
+- **Diagnostics** : `diagnostics::Diagnostics` ecrit
+  `diagnostics/signature-AAAAMMJJ-HHMMSS-micro/` avec `diagnostic.json`,
+  `canvas.png` et `page.png`, comme Python. Le JSON ne contient ni cookie, ni
+  mot de passe, ni valeur du champ cache (seulement sa longueur), ni les points
+  bruts. La capture de page masque les canvas avant la prise de vue. Chaque
+  fichier est plafonne a 2 Mo, une tentative a 5 Mo et seules les cinq dernieres
+  sont conservees.

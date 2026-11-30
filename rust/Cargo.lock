@@ -1026,12 +1026,14 @@ dependencies = [
 name = "checkmate-browser"
 version = "1.0.0-beta.6"
 dependencies = [
+ "base64 0.22.1",
  "checkmate-core",
  "chromiumoxide",
  "fs2",
  "futures",
  "serde_json",
  "sha2 0.11.2",
+ "time",
  "tokio",
  "ureq",
  "zip",

@@ -15,6 +15,7 @@ use chromiumoxide::element::Element;
 use chromiumoxide::page::Page;
 
 use crate::confirm;
+use crate::diagnostics::Diagnostics;
 use crate::download;
 use crate::error::{BrowserError, SignError, is_closed};
 use crate::launch::{BrowserSession, LaunchOptions};
@@ -290,7 +291,10 @@ async fn sign_canvas(
     if frame.width <= 0.0 || frame.height <= 0.0 {
         return Err(BrowserError::new("canvas de signature sans dimensions"));
     }
-    draw_signature(session, &canvas, &frame, options, points).await?;
+    let mut diagnostics = Diagnostics::new(&options.diagnostics_dir);
+    diagnostics.begin(&canvas).await;
+    draw_signature(session, &canvas, &frame, options, points, &mut diagnostics).await?;
+    diagnostics.save(&canvas, page).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let previous = confirm::confirmation_text(page, &options.config.selectors.confirmation).await?;
     let save =
@@ -333,9 +337,10 @@ async fn draw_signature(
     frame: &chromiumoxide::layout::BoundingBox,
     options: &SignOptions,
     points: &[SignaturePoint],
+    diagnostics: &mut Diagnostics,
 ) -> Result<(), BrowserError> {
     overlay::show(canvas).await?;
-    let result = draw_checked(session, canvas, frame, options, points).await;
+    let result = draw_checked(session, canvas, frame, options, points, diagnostics).await;
     let _ = overlay::remove(&session.page).await;
     result
 }
@@ -346,6 +351,7 @@ async fn draw_checked(
     frame: &chromiumoxide::layout::BoundingBox,
     options: &SignOptions,
     points: &[SignaturePoint],
+    diagnostics: &mut Diagnostics,
 ) -> Result<(), BrowserError> {
     let page = &session.page;
     let coordinates = signature::fit(
@@ -358,6 +364,7 @@ async fn draw_checked(
     trace::draw_dom(canvas, &coordinates).await?;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let ink = trace::diff(canvas).await?;
+    diagnostics.add_step("trace direct", canvas, ink).await;
     if ink.is_some_and(|ink| !ink.incomplete()) {
         overlay::progress(page, 1.0).await?;
         return Ok(());
@@ -378,6 +385,7 @@ async fn draw_checked(
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
     let ink = trace::diff(canvas).await?;
+    diagnostics.add_step("rejeu souris", canvas, ink).await;
     overlay::progress(page, 1.0).await?;
     if ink.is_none_or(|ink| ink.incomplete()) {
         return Err(BrowserError::new(

@@ -53,9 +53,9 @@ fn start_emulator() -> Emulator {
 
 fn config(base: &str, directory: &std::path::Path, executable: &std::path::Path) -> Config {
     let mut config = config::default_config(&DefaultPaths::placeholder(), checkmate_core::VERSION);
-    config.cesar.base_url = base.to_owned();
-    config.cesar.username = "demo".to_owned();
-    config.cesar.password = "demo".to_owned();
+    base.clone_into(&mut config.cesar.base_url);
+    "demo".clone_into(&mut config.cesar.username);
+    "demo".clone_into(&mut config.cesar.password);
     config.watcher.profile_dir = directory.join("profile");
     config.watcher.headless = true;
     config.watcher.executable_path = Some(executable.display().to_string());
@@ -71,6 +71,25 @@ fn write_signature(path: &std::path::Path) {
         {"x": 240, "y": 60, "type": "end"}
     ]);
     std::fs::write(path, serde_json::to_vec(&points).expect("json")).expect("signature");
+}
+
+fn check_diagnostics(directory: &std::path::Path) {
+    let attempt = std::fs::read_dir(directory)
+        .expect("diagnostics")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .expect("tentative");
+    for name in ["diagnostic.json", "canvas.png", "page.png"] {
+        let path = attempt.join(name);
+        assert!(path.is_file(), "fichier absent : {name}");
+        let size = std::fs::metadata(&path).expect("taille").len();
+        assert!(size <= checkmate_browser::diagnostics::MAX_FILE_BYTES);
+    }
+    let text = std::fs::read_to_string(attempt.join("diagnostic.json")).expect("json");
+    assert!(!text.contains("demo"));
+    assert!(!text.contains("PHPSESSID"));
+    assert!(!text.contains("inputValue"));
 }
 
 fn open_attendance(base: &str) {
@@ -114,6 +133,7 @@ async fn signe_un_emargement_ouvert() {
     let snapshot = state(&emulator.base);
     assert_eq!(snapshot["signed"], true);
     assert_eq!(snapshot["attendance_open"], true);
+    check_diagnostics(&options.diagnostics_dir);
 
     // Une seconde tentative ne doit rien resigner : le bouton a disparu.
     let again = sign::sign(&options).await.expect("seconde tentative");
