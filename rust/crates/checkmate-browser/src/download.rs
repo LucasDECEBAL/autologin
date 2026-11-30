@@ -58,7 +58,7 @@ const fn platform() -> Option<Pinned> {
         Some(Pinned {
             platform: "linux-arm64",
             sha256: "91669b5de79af808d498037dd974e4b09461776a1b5240b3bb656abd17e5d3ab",
-            executable: "chrome-linux64/chrome",
+            executable: "chrome-linux-arm64/chrome",
         })
     } else if cfg!(target_os = "windows") && cfg!(target_arch = "x86_64") {
         Some(Pinned {

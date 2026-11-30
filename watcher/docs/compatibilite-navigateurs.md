@@ -12,7 +12,7 @@ lancement. L'archive et l'empreinte SHA-256 de chaque plateforme sont figees dan
 | Plateforme | Archive | Executable |
 |---|---|---|
 | Linux x86-64 | `chrome-linux64.zip` | `chrome-linux64/chrome` |
-| Linux ARM64 | `chrome-linux64.zip` | `chrome-linux64/chrome` |
+| Linux ARM64 | `chrome-linux-arm64.zip` | `chrome-linux-arm64/chrome` |
 | Windows x86-64 | `chrome-win64.zip` | `chrome-win64/chrome.exe` |
 | macOS ARM64 | `chrome-mac-arm64.zip` | `Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing` |
 | macOS x86-64 | `chrome-mac-x64.zip` | `Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing` |
