@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "checkmate-browser"
-version = "1.0.0-beta.6"
+version = "1.0.0-beta.11"
 dependencies = [
  "base64 0.22.1",
  "checkmate-core",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "checkmate-cli"
-version = "1.0.0-beta.10"
+version = "1.0.0-beta.11"
 dependencies = [
  "checkmate-core",
  "checkmate-platform",
@@ -1053,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "checkmate-core"
-version = "1.0.0-beta.10"
+version = "1.0.0-beta.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -1064,7 +1064,7 @@ dependencies = [
 
 [[package]]
 name = "checkmate-platform"
-version = "1.0.0-beta.10"
+version = "1.0.0-beta.11"
 dependencies = [
  "chacha20poly1305",
  "checkmate-browser",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "checkmate-ui"
-version = "1.0.0-beta.10"
+version = "1.0.0-beta.11"
 dependencies = [
  "checkmate-core",
  "checkmate-platform",
