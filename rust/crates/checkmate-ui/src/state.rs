@@ -5,7 +5,7 @@
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
 use checkmate_core::setup::{
-    SetupState, SetupStep, SignaturePoint, DAYS, DEFAULT_DAYS, DEFAULT_WINDOWS,
+    DAYS, DEFAULT_DAYS, DEFAULT_WINDOWS, SetupState, SetupStep, SignaturePoint,
 };
 use checkmate_core::status::ReleaseNote;
 
