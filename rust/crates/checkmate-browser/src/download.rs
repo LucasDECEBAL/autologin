@@ -53,7 +53,7 @@ const fn platform() -> Option<Pinned> {
         Some(Pinned {
             platform: "linux64",
             sha256: "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
-            executable: "chrome-linux-arm64/chrome",
+            executable: "chrome-linux64/chrome",
         })
     } else if cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") {
         Some(Pinned {
@@ -502,6 +502,20 @@ mod tests {
             assert_eq!(release.sha256.len(), 64);
             assert!(release.url.starts_with("https://"));
         }
+    }
+
+    #[test]
+    fn epingle_le_bon_sous_dossier_linux() {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!(
+            pinned().expect("version").executable,
+            "chrome-linux64/chrome"
+        );
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        assert_eq!(
+            pinned().expect("version").executable,
+            "chrome-linux-arm64/chrome"
+        );
     }
 
     #[test]
