@@ -458,6 +458,7 @@ rm -rf ~/.config/checkmate-watcher
 - [Dépannage](watcher/docs/depannage.md)
 - [Mentions légales](watcher/docs/mentions-legales.md)
 - [Validation Windows](watcher/docs/windows-validation.md)
+- [Test sur compte réel](watcher/docs/test-compte-reel.md)
 - [Signature Windows](watcher/docs/signature-windows.md)
 - [Branchement SignPath](watcher/docs/signpath-setup.md)
 - [Présentation HTML](watcher/presentation/index.html)

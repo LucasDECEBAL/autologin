@@ -42,6 +42,7 @@ le navigateur.
 - [Dépannage](docs/depannage.md)
 - [Mentions légales](docs/mentions-legales.md)
 - [Validation Windows](docs/windows-validation.md)
+- [Test sur compte réel](docs/test-compte-reel.md)
 - [Présentation HTML](presentation/index.html)
 
 ## Onboarding

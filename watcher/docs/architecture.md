@@ -461,6 +461,8 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   liberer et l'option `[watcher] executable_path` pour imposer un binaire local.
 - **Plateforme non epinglee** : le binaire refuse explicitement de telecharger
   et renvoie vers `executable_path` au lieu de choisir un navigateur systeme.
+  La matrice des versions supportees est dans
+  [`compatibilite-navigateurs.md`](compatibilite-navigateurs.md).
 - **Lancement** : memes arguments que `browser.py` et `cesar.py`
   (`--no-first-run`, `--no-default-browser-check`, `--disable-gpu`,
   `--disable-dev-shm-usage`, `--mute-audio`, `--disable-background-networking`,

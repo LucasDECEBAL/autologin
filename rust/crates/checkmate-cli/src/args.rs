@@ -242,10 +242,10 @@ fn self_test(args: &SelfTestArgs) -> i32 {
         }
     };
     println!("configuration : ok ({})", path.display());
-    match helper_probe() {
-        Ok(()) => {}
+    match checkmate_platform::watcher_engine::signature_engine_status(&config) {
+        Ok(status) => println!("moteur de signature : {status}"),
         Err(error) => {
-            eprintln!("helper de signature : {error}");
+            eprintln!("moteur de signature : {error}");
             return 1;
         }
     }
@@ -310,19 +310,6 @@ fn migrate(args: &MigrateArgs) -> i32 {
     match result {
         Ok(_) => 0,
         Err(_) => 1,
-    }
-}
-
-fn helper_probe() -> Result<(), String> {
-    match checkmate_platform::signature_helper::resolve_interpreter() {
-        Some(interpreter) => {
-            println!("helper de signature : ok ({interpreter})");
-            Ok(())
-        }
-        None => Err(
-            "aucun interpreteur n'importe checkmate_watcher.sign_helper (definir CHECKMATE_PYTHON)"
-                .to_owned(),
-        ),
     }
 }
 

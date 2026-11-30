@@ -65,7 +65,10 @@ tranche T0.
   `checkmate` quand il est present, et journalise dans `checkmate-python.log`
   sinon, pour qu'un seul processus ecrive `checkmate-watcher.log`.
 - **T5** : la signature passe au CDP Rust. Python ne sert plus a rien dans le
-  produit. La compatibilite des fichiers reste jusqu'en T6.
+  produit. La compatibilite des fichiers reste jusqu'en T6. Le navigateur est
+  Chrome for Testing, epingle et telecharge au premier lancement ; la matrice
+  et les versions supportees sont dans
+  [`compatibilite-navigateurs.md`](compatibilite-navigateurs.md).
 - **T6** : Python disparait de l'installeur. Le marqueur
   `CHECKMATE-MIGRATION` couvre la reprise des fichiers `0.7.x` et la procedure
   de retour arriere vers `0.7.x` est documentee.
@@ -119,20 +122,22 @@ Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
 
 ### Signature et helper Python
 
-- Le helper exige un interpreteur qui importe `checkmate_watcher`. La boucle
-  essaie `CHECKMATE_PYTHON`, le Python voisin du binaire, puis `python3` et
-  `python`. L'installeur doit malgre tout poser `CHECKMATE_PYTHON` quand son
-  interpreteur n'est pas sur le `PATH` ; `checkmate self-test` le verifie.
-- Les installeurs ne livrent que `checkmate-ui` ; `checkmate` n'est pas dans le
-  bundle PyInstaller. L'application installee continue donc d'executer la
-  boucle Python, meme si le binaire Rust sait la faire. Basculer `run` vers
-  Rust dans le paquet exige un mode `--sign-helper` dans l'executable fige,
-  l'inclusion de `checkmate` dans le spec et une validation Windows complete.
-- Les identifiants passent par l'environnement de l'enfant
-  (`CHECKMATE_USERNAME`, `CHECKMATE_PASSWORD`). Ce canal disparait avec le
-  helper en T5 ; le CDP Rust devra lire le trousseau et son repli directement.
-- Le format de `signature.json` et les diagnostics de signature n'ont pas ete
-  revalides contre une capture CESAR recente.
+Depuis T5, la boucle Rust signe directement par CDP : plus de Playwright, plus
+de helper de signature, plus de mot de passe transmis par l'environnement.
+
+- `signature_helper` ne sert plus qu'a localiser un interpreteur pour les
+  actions de configuration (`configure`, assistant) et a trouver le binaire
+  voisin. Il disparait avec Python en T6.
+- Les installeurs ne livrent que `checkmate-ui` ; `checkmate` n'est pas encore
+  dans le bundle PyInstaller. L'application installee continue donc d'executer
+  la boucle et la signature Python, meme si le binaire Rust sait signer. La
+  bascule de production depend de l'inclusion de `checkmate` dans le spec et
+  d'une validation Windows complete, suivie dans T6.
+- Le format de `signature.json` est relu par `checkmate-core::signature` et par
+  Python. Les diagnostics Rust ont ete valides contre l'emulateur seulement,
+  pas contre une capture CESAR recente.
+- Le vrai CESAR n'a pas ete sollicite : la validation sur compte reel reste
+  ouverte dans T7.
 
 ### API locale et coquille
 
@@ -158,17 +163,17 @@ Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
 - Une reecriture de `config.toml` perd les commentaires, comme `tomli_w`.
 - Les sauvegardes `*.bak-*` de la migration ne sont pas purgees.
 - L'expansion `$VAR` des chemins appelle encore `std::env::var` dans
-  `checkmate-core` ; le deplacement vers la plateforme est planifie avec la
-  refonte des chemins en T5.
+  `checkmate-core` ; le deplacement vers la plateforme reste a faire en T6.
 
 ### Parite et couverture
 
 - Le domaine `support` n'a pas de fixture de parite : l'archive ZIP n'a pas de
   format texte partage avec Python.
-- Le vrai CESAR n'a pas ete sollicite : login CSRF, etape CVEC et attributs de
-  calendrier viennent de l'emulateur et des fixtures.
+- Le vrai CESAR n'a pas ete sollicite : login CSRF, etape CVEC, attributs de
+  calendrier et parcours de signature viennent de l'emulateur et des fixtures.
 - Les tests de bout en bout de l'emulateur restent conditionnes par
-  `CHECKMATE_E2E=1`.
+  `CHECKMATE_E2E=1` cote Python et `CHECKMATE_CHROMIUM_TEST=1` cote Rust. La CI
+  Linux installe la version epinglee et rejoue le parcours complet.
 
 ### Codes de sortie
 

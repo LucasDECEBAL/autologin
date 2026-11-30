@@ -27,7 +27,13 @@ PYPROJECT = "watcher/pyproject.toml"
 UV_LOCK = "watcher/uv.lock"
 CARGO = "rust/Cargo.toml"
 CARGO_LOCK = "rust/Cargo.lock"
-CRATES = ("checkmate-cli", "checkmate-core", "checkmate-platform", "checkmate-ui")
+CRATES = (
+    "checkmate-cli",
+    "checkmate-core",
+    "checkmate-browser",
+    "checkmate-platform",
+    "checkmate-ui",
+)
 
 
 def pep440(version: str) -> str:

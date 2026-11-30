@@ -10,7 +10,9 @@ description = "Integrations systeme de CheckMate : fenetre, icone, notifications
 
 [dependencies]
 checkmate-core.workspace = true
+checkmate-browser.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 toml.workspace = true
 time.workspace = true
 ureq.workspace = true

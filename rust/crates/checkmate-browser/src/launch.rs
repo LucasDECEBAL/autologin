@@ -29,6 +29,11 @@ pub const BROWSER_ARGS: [&str; 8] = [
 /// Taille de fenetre de Playwright dans `cesar.py`.
 pub const WINDOW_SIZE: (u32, u32) = (1366, 900);
 
+/// Version majeure minimale acceptee. Chrome for Testing est epingle plus haut ;
+/// ce plancher protege un `executable_path` qui pointerait un navigateur trop
+/// ancien, dont le protocole CDP ne gere pas les evenements attendus.
+pub const MIN_CHROMIUM_MAJOR: u32 = 120;
+
 /// Reglages de lancement fournis par le moteur.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchOptions {
@@ -54,10 +59,21 @@ impl BrowserSession {
             ))
         })?;
         let config = browser_config(options)?;
-        let (browser, handler) = Browser::launch(config).await.map_err(|error| {
+        let (mut browser, handler) = Browser::launch(config).await.map_err(|error| {
             BrowserError::new(format!("lancement de Chromium impossible : {error}"))
         })?;
         let handler = tokio::spawn(drain(handler));
+        let product = browser
+            .version()
+            .await
+            .map_or_else(|_| String::new(), |version| version.product);
+        if let Err(error) = check_version(&product) {
+            let _ = tokio::time::timeout(Duration::from_secs(5), browser.close()).await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), browser.wait()).await;
+            handler.abort();
+            let _ = handler.await;
+            return Err(error);
+        }
         let page = browser
             .new_page("about:blank")
             .await
@@ -84,6 +100,25 @@ async fn drain(mut handler: chromiumoxide::Handler) {
             break;
         }
     }
+}
+
+fn parse_major(product: &str) -> Option<u32> {
+    let version = product.split('/').nth(1)?;
+    version.split('.').next()?.parse().ok()
+}
+
+/// Refuse explicitement une version trop ancienne, avec le produit en clair.
+pub fn check_version(product: &str) -> Result<(), BrowserError> {
+    let Some(major) = parse_major(product) else {
+        return Ok(());
+    };
+    if major < MIN_CHROMIUM_MAJOR {
+        return Err(BrowserError::new(format!(
+            "{product} est trop ancien : CheckMate exige Chromium {MIN_CHROMIUM_MAJOR} \
+             ou plus recent. Mettre a jour le navigateur ou retirer [watcher] executable_path."
+        )));
+    }
+    Ok(())
 }
 
 fn browser_config(options: &LaunchOptions) -> Result<BrowserConfig, BrowserError> {
@@ -127,5 +162,14 @@ mod tests {
     fn construit_une_configuration_headless_et_visible() {
         assert!(browser_config(&options(true)).is_ok());
         assert!(browser_config(&options(false)).is_ok());
+    }
+
+    #[test]
+    fn refuse_une_version_trop_ancienne() {
+        assert!(check_version("Chrome/158.0.8127.88").is_ok());
+        assert!(check_version("HeadlessChrome/120.0.0.0").is_ok());
+        let error = check_version("Chrome/96.0.4664.110").expect_err("ancien");
+        assert!(error.0.contains("trop ancien"));
+        assert!(error.0.contains("96"));
     }
 }

@@ -20,4 +20,4 @@ pub mod session;
 pub mod sign;
 pub mod trace;
 
-pub use error::BrowserError;
+pub use error::{BrowserError, SignError};
