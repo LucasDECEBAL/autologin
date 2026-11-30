@@ -10,11 +10,13 @@
 //! diagnostic et, si elle existe, la valeur du cookie `PHPSESSID`. Cette valeur
 //! n'apparait jamais dans un message d'erreur ou dans un journal.
 
+pub mod confirm;
 pub mod download;
 pub mod error;
 pub mod launch;
 pub mod overlay;
 pub mod session;
+pub mod sign;
 pub mod trace;
 
 pub use error::BrowserError;

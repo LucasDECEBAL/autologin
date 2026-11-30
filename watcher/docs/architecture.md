@@ -484,3 +484,11 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   autour du canvas, donc aucun clic n'est intercepte. `overlay::progress` suit
   le trace et `overlay::remove` retire le noeud et son style avant le clic de
   confirmation.
+- **Confirmation** : `confirm::is_success` reconnait les mots de succes accents
+  compris. Un texte different mais sans mot de succes est un echec. Le bouton
+  d'emargement doit disparaitre, sinon la page est rechargee une fois pour
+  verifier qu'il a bien ete retire.
+- **Reprise** : un navigateur ferme avant le clic de confirmation declenche une
+  seule nouvelle tentative. Apres le clic, l'etat est inconnu : aucune seconde
+  signature n'est envoyee, la detection HTTP du cycle suivant tranche et la cle
+  de deduplication empeche un doublon.
