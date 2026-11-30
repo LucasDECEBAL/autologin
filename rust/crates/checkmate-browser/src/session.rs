@@ -7,6 +7,7 @@
 
 use std::time::{Duration, Instant};
 
+use chromiumoxide::cdp::browser_protocol::network::CookieParam;
 use chromiumoxide::cdp::browser_protocol::page::NavigateParams;
 use chromiumoxide::cdp::js_protocol::runtime::CallArgument;
 use chromiumoxide::page::Page;
@@ -152,6 +153,33 @@ async fn wait_interactive(page: &Page, timeout: Duration) -> Result<(), BrowserE
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }
+}
+
+/// Nom du cookie de session CESAR.
+pub const SESSION_COOKIE: &str = "PHPSESSID";
+
+/// Pose le cookie de session avant toute navigation.
+///
+/// La valeur vient du cookie jar HTTP et n'apparait jamais dans une erreur :
+/// seule sa presence est journalisee par l'appelant.
+pub async fn set_session_cookie(
+    page: &Page,
+    base_url: &str,
+    value: &str,
+) -> Result<(), BrowserError> {
+    let cookie = CookieParam::builder()
+        .name(SESSION_COOKIE)
+        .value(value)
+        .url(base_url)
+        .path("/")
+        .http_only(true)
+        .secure(base_url.starts_with("https://"))
+        .build()
+        .map_err(|error| BrowserError::new(format!("cookie de session invalide : {error}")))?;
+    page.set_cookie(cookie).await.map_err(|error| {
+        BrowserError::new(format!("injection du cookie de session refusee : {error}"))
+    })?;
+    Ok(())
 }
 
 /// URL courante, sans erreur bloquante pour les messages.

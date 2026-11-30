@@ -469,3 +469,7 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   attend `document.readyState != loading`, equivalent de `domcontentloaded`.
   Les selecteurs restent ceux de la configuration, cache distant inclus, et
   `wait_visible` les sonde toutes les 200 ms avec un message qui les liste.
+- **Session** : apres la detection HTTP, le moteur transmet la valeur de
+  `PHPSESSID` a `session::set_session_cookie`, qui la pose avant la navigation.
+  La valeur ne passe jamais par un journal ni par un message d'erreur. Sans
+  cookie, le navigateur suit le formulaire de connexion comme Playwright.
