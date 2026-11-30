@@ -1006,6 +1006,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "checkmate-browser"
+version = "1.0.0-beta.6"
+dependencies = [
+ "fs2",
+ "sha2 0.11.2",
+ "tokio",
+ "ureq",
+ "zip",
+]
+
+[[package]]
 name = "checkmate-cli"
 version = "1.0.0-beta.6"
 dependencies = [

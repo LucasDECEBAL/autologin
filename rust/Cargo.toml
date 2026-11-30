@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/checkmate-core",
+  "crates/checkmate-browser",
   "crates/checkmate-platform",
   "crates/checkmate-ui",
   "crates/checkmate-cli",
@@ -23,6 +24,7 @@ panic = "abort"
 
 [workspace.dependencies]
 checkmate-core = { path = "crates/checkmate-core" }
+checkmate-browser = { path = "crates/checkmate-browser" }
 checkmate-platform = { path = "crates/checkmate-platform" }
 checkmate-ui = { path = "crates/checkmate-ui" }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -50,6 +52,12 @@ clap = { version = "=4.5.20", features = ["derive"] }
 # windows-manifest sous Windows, font-kit partout. Procedure de montee dans
 # watcher/docs/architecture.md.
 gpui = { version = "=0.2.2", default-features = false, features = ["font-kit"] }
+# T5 : client CDP et telechargement de Chrome for Testing. Versions exactes,
+# comme le reste du workspace ; `cargo deny` verifie les licences.
+chromiumoxide = { version = "=0.9.1", default-features = false }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "time", "sync"] }
+futures = "=0.3.34"
+base64 = "=0.22.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
