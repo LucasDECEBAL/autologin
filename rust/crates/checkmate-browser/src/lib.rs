@@ -12,5 +12,6 @@
 
 pub mod download;
 pub mod error;
+pub mod launch;
 
 pub use error::BrowserError;

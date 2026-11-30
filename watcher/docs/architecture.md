@@ -456,3 +456,12 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   liberer et l'option `[watcher] executable_path` pour imposer un binaire local.
 - **Plateforme non epinglee** : le binaire refuse explicitement de telecharger
   et renvoie vers `executable_path` au lieu de choisir un navigateur systeme.
+- **Lancement** : memes arguments que `browser.py` et `cesar.py`
+  (`--no-first-run`, `--no-default-browser-check`, `--disable-gpu`,
+  `--disable-dev-shm-usage`, `--mute-audio`, `--disable-background-networking`,
+  `--disable-features=Translate,BackForwardCache`), fenetre 1366x900 et profil
+  `config.watcher.profile_dir`. Le mode visible n'est utilise que si la
+  configuration le demande.
+- **Fermeture** : `BrowserSession::close` demande la fermeture CDP, attend le
+  processus puis annule la tache de lecture des evenements. Le processus enfant
+  est aussi tue par `chromiumoxide` si la session est abandonnee.
