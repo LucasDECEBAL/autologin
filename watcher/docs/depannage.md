@@ -154,6 +154,17 @@ ou force l'ancien backend XEmbed :
 CHECKMATE_TRAY=xorg checkmate-watcher status
 ```
 
+## L'icône a disparu de la barre
+
+Le moteur lance l'icône dans un processus `checkmate-ui --tray` et la relance
+automatiquement si elle s'arrête. Si l'icône manque quand même, redémarre le
+service puis consulte le journal :
+
+```bash
+systemctl --user restart checkmate-watcher
+journalctl --user -u checkmate-watcher -n 50
+```
+
 ## Le navigateur est introuvable
 
 Installe Microsoft Edge ou Google Chrome, ou :
