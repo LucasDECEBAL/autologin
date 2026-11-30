@@ -65,7 +65,10 @@ tranche T0.
   `checkmate` quand il est present, et journalise dans `checkmate-python.log`
   sinon, pour qu'un seul processus ecrive `checkmate-watcher.log`.
 - **T5** : la signature passe au CDP Rust. Python ne sert plus a rien dans le
-  produit. La compatibilite des fichiers reste jusqu'en T6.
+  produit. La compatibilite des fichiers reste jusqu'en T6. Le navigateur est
+  Chrome for Testing, epingle et telecharge au premier lancement ; la matrice
+  et les versions supportees sont dans
+  [`compatibilite-navigateurs.md`](compatibilite-navigateurs.md).
 - **T6** : Python disparait de l'installeur. Le marqueur
   `CHECKMATE-MIGRATION` couvre la reprise des fichiers `0.7.x` et la procedure
   de retour arriere vers `0.7.x` est documentee.
