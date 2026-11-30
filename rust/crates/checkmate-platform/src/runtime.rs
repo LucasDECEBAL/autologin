@@ -428,7 +428,11 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             store
                 .save()
                 .map_err(|error| (500, format!("etat non enregistre : {error}")))?;
-            Ok(json!({"status": "ok", "version": version}))
+            Ok(json!({
+                "status": "ok",
+                "version": version,
+                "message": "Nouveautes fermees."
+            }))
         }
         "set-channel" => {
             let channel = payload["channel"]
@@ -437,7 +441,11 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
                 .ok_or((400, "canal manquant".to_owned()))?;
             config_io::save_channel(&context.config_path, channel)
                 .map_err(|error| (500, error.0))?;
-            Ok(json!({"status": "ok", "channel": channel}))
+            Ok(json!({
+                "status": "ok",
+                "channel": channel,
+                "message": format!("Canal {channel} enregistre.")
+            }))
         }
         "install-update" => {
             let executable = std::env::current_exe()
@@ -507,7 +515,12 @@ fn spawn_python(arguments: &[&str]) -> Result<(), (u16, String)> {
         std::ffi::OsStr::new(&python),
         &[&["-m", "checkmate_watcher"], arguments].concat(),
     )
-    .map_err(|error| (500, format!("lancement de l'assistant impossible : {error}")))
+    .map_err(|error| {
+        (
+            500,
+            format!("lancement de l'assistant impossible : {error}"),
+        )
+    })
 }
 
 fn spawn_detached(program: &std::ffi::OsStr, arguments: &[&str]) -> std::io::Result<()> {
