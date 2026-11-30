@@ -112,6 +112,15 @@ pub fn ensure(root: &Path) -> Result<PathBuf, BrowserError> {
     ensure_release(root, &pinned()?, &mut |_, _| {})
 }
 
+/// Chemin de la version epinglee si elle est deja installee, sans telecharger.
+pub fn installed(root: &Path) -> Result<Option<PathBuf>, BrowserError> {
+    let release = pinned()?;
+    let executable = root
+        .join(release.directory_name())
+        .join(&release.executable);
+    Ok(executable.is_file().then_some(executable))
+}
+
 /// Installe une release donnee, avec progression optionnelle.
 pub fn ensure_release(
     root: &Path,
@@ -345,6 +354,7 @@ fn unzip(archive: &Path, destination: &Path) -> io::Result<()> {
         } else {
             write_entry(&mut entry, &target)?;
         }
+        apply_mode(&target, entry.unix_mode());
     }
     Ok(())
 }
@@ -360,6 +370,17 @@ fn write_entry<R: Read + ?Sized>(
     io::copy(entry, &mut file)?;
     Ok(())
 }
+
+#[cfg(unix)]
+fn apply_mode(path: &Path, mode: Option<u32>) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(mode) = mode {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    }
+}
+
+#[cfg(not(unix))]
+fn apply_mode(_path: &Path, _mode: Option<u32>) {}
 
 fn remove_quietly(path: &Path) {
     let _ = fs::remove_file(path);
@@ -378,7 +399,7 @@ mod tests {
         let mut buffer = std::io::Cursor::new(Vec::new());
         {
             let mut writer = zip::ZipWriter::new(&mut buffer);
-            let options = zip::write::SimpleFileOptions::default();
+            let options = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
             writer.start_file(executable, options).expect("entree");
             writer.write_all(content).expect("contenu");
             writer.finish().expect("archive");
@@ -467,6 +488,15 @@ mod tests {
             fs::read(&executable).expect("contenu"),
             b"#!/bin/sh\necho ok\n"
         );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&executable)
+                .expect("mode")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111);
+        }
         assert!(!dir.join("chrome-test.zip.part").exists());
         server.join().expect("serveur");
         let _ = std::fs::remove_dir_all(&dir);

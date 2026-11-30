@@ -95,6 +95,12 @@ pub fn default_diagnostics_dir() -> PathBuf {
     data_dir().join("diagnostics")
 }
 
+/// Racine des Chrome for Testing telecharges.
+#[must_use]
+pub fn default_chromium_dir() -> PathBuf {
+    data_dir().join("chromium")
+}
+
 /// Dossier des archives de support.
 #[must_use]
 pub fn default_support_dir() -> PathBuf {

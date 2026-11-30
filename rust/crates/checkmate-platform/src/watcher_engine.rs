@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use checkmate_browser::SignError;
+use checkmate_browser::sign::{self as browser_sign, SignOptions};
 use checkmate_core::config::Config;
 use checkmate_core::engine::{self, Answer, AnswerDecision, SignalOptions, SignalPlan};
 use checkmate_core::policy;
@@ -26,7 +28,6 @@ use crate::notify::{self, Notice, NoticeUrgency};
 use crate::releases_io;
 use crate::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
 use crate::selectors_io;
-use crate::signature_helper;
 use crate::state_io::{StateStore, now};
 use crate::{http::Http, paths};
 
@@ -58,13 +59,6 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         }
         Err(error) => logger.warn("watcher", &error),
         Ok(_) => {}
-    }
-    if !options.dry_run && signature_helper::resolve_interpreter().is_none() {
-        logger.error(
-            "watcher",
-            "helper de signature introuvable : installer le paquet Python ou definir CHECKMATE_PYTHON",
-        );
-        return 1;
     }
     let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
     let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
@@ -272,15 +266,16 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                         let _ = state.set_meta("last_detection_at", now_iso());
                         let decision = resolve_decision(&config, &signal.label, plan);
                         let window_key = config.schedule.window_key(local_now());
+                        let cookie = session.as_ref().and_then(CesarHttp::session_cookie);
                         handle_decision(
                             &config,
-                            &options.config_path,
                             &mut state,
                             &mut cooldowns,
                             &signal.key,
                             window_key.as_deref(),
                             plan,
                             decision,
+                            cookie,
                             logger,
                         );
                     }
@@ -338,13 +333,13 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
 #[allow(clippy::too_many_arguments)]
 fn handle_decision(
     config: &Config,
-    config_path: &std::path::Path,
     state: &mut StateStore,
     cooldowns: &mut BTreeMap<String, f64>,
     key: &str,
     window_key: Option<&str>,
     plan: SignalPlan,
     decision: AnswerDecision,
+    cookie: Option<String>,
     logger: &Logger,
 ) {
     match decision {
@@ -352,15 +347,7 @@ fn handle_decision(
             if plan == SignalPlan::AutoSign {
                 logger.info("watcher", "signature automatique");
             }
-            sign(
-                config,
-                config_path,
-                state,
-                cooldowns,
-                key,
-                window_key,
-                logger,
-            );
+            sign(config, state, cooldowns, key, window_key, cookie, logger);
         }
         AnswerDecision::Absent => {
             if let Some(window) = window_key {
@@ -393,19 +380,14 @@ fn handle_decision(
 
 fn sign(
     config: &Config,
-    config_path: &std::path::Path,
     state: &mut StateStore,
     cooldowns: &mut BTreeMap<String, f64>,
     key: &str,
     window_key: Option<&str>,
+    cookie: Option<String>,
     logger: &Logger,
 ) {
-    match signature_helper::run(
-        config_path,
-        false,
-        SIGNATURE_TIMEOUT,
-        Some((&config.cesar.username, &config.cesar.password)),
-    ) {
+    match sign_with_browser(config, cookie) {
         Ok(outcome) if outcome.signed() => {
             let _ = state.mark(key);
             let _ = state.increment("stats.signed", 1);
@@ -447,7 +429,7 @@ fn sign(
         }
         Err(error) => {
             let _ = state.increment("stats.errors", 1);
-            record_error(state, &error);
+            record_error(state, &error.message);
             logger.error("watcher", &format!("echec de la signature : {error}"));
             cooldowns.insert(
                 key.to_owned(),
@@ -455,6 +437,49 @@ fn sign(
             );
         }
     }
+}
+
+/// Etat du moteur de signature pour `checkmate self-test`.
+pub fn signature_engine_status(config: &Config) -> Result<String, String> {
+    if let Some(configured) = &config.watcher.executable_path {
+        let path = std::path::Path::new(configured);
+        if path.is_file() {
+            return Ok(format!("Chromium impose : {}", path.display()));
+        }
+        return Err(format!("executable_path introuvable : {}", path.display()));
+    }
+    match checkmate_browser::download::installed(&paths::default_chromium_dir()) {
+        Ok(Some(path)) => Ok(format!("Chromium pret : {}", path.display())),
+        Ok(None) => {
+            let release = checkmate_browser::download::pinned().map_err(|error| error.0)?;
+            Ok(format!(
+                "Chromium {} telecharge au premier lancement",
+                release.version
+            ))
+        }
+        Err(error) => Err(error.0),
+    }
+}
+
+fn sign_with_browser(
+    config: &Config,
+    cookie: Option<String>,
+) -> Result<browser_sign::Outcome, SignError> {
+    let options = SignOptions {
+        config: config.clone(),
+        chromium_root: paths::default_chromium_dir(),
+        diagnostics_dir: paths::default_diagnostics_dir(),
+        session_cookie: cookie,
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| SignError::new(format!("moteur asynchrone indisponible : {error}")))?;
+    runtime.block_on(async {
+        tokio::time::timeout(SIGNATURE_TIMEOUT, browser_sign::sign(&options))
+            .await
+            .map_err(|_| SignError::new("signature expiree apres 15 minutes"))?
+    })
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -611,7 +636,9 @@ fn tray_binary() -> Option<PathBuf> {
         "checkmate-ui"
     };
     let mut candidates = Vec::new();
-    if let Some(directory) = signature_helper::executable_directory() {
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
         candidates.push(directory.join(name));
         candidates.push(directory.join("_internal").join(name));
     }
