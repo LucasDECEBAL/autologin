@@ -420,7 +420,8 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             Ok(json!({
                 "status": "ok",
                 "window": window,
-                "signed_at": now.iso()
+                "signed_at": now.iso(),
+                "message": "Creneau marque signe a la main."
             }))
         }
         "configure" => {
