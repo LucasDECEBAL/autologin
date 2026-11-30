@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 
@@ -59,8 +60,9 @@ def test_prepare_isole_et_force_la_confirmation(tmp_path: Path) -> None:
     assert data["schedule"]["enabled"] is True
     assert data["schedule"]["windows"] == ["09:00-10:00"]
     assert data["cesar"]["password"] == "secret"
-    assert prepared.config.stat().st_mode & 0o777 == 0o600
-    assert prepared.directory.stat().st_mode & 0o777 == 0o700
+    if os.name == "posix":
+        assert prepared.config.stat().st_mode & 0o777 == 0o600
+        assert prepared.directory.stat().st_mode & 0o777 == 0o700
     assert prepared.inline_password is True
 
 
