@@ -26,6 +26,7 @@ pub mod remote_selectors;
 pub mod schedule;
 pub mod setup;
 pub mod signal;
+pub mod signature;
 pub mod state;
 pub mod status;
 pub mod support;

@@ -14,5 +14,6 @@ pub mod download;
 pub mod error;
 pub mod launch;
 pub mod session;
+pub mod trace;
 
 pub use error::BrowserError;

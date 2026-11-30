@@ -9,6 +9,7 @@ publish.workspace = true
 description = "Navigateur CDP de CheckMate : telechargement, lancement et signature CESAR"
 
 [dependencies]
+checkmate-core.workspace = true
 chromiumoxide.workspace = true
 fs2.workspace = true
 futures.workspace = true

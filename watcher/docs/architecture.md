@@ -473,3 +473,10 @@ La signature CESAR passe par le crate `checkmate-browser`, client CDP
   `PHPSESSID` a `session::set_session_cookie`, qui la pose avant la navigation.
   La valeur ne passe jamais par un journal ni par un message d'erreur. Sans
   cookie, le navigateur suit le formulaire de connexion comme Playwright.
+- **Trace** : `trace::draw_dom` rejoue chaque point en `mousedown`/`mousemove`/
+  `mouseup` et `pointerdown`/`pointermove`/`pointerup`, avec des `offsetX/Y` et
+  `pageX/Y` explicites, comme `EVENT_DRAW_JS`. L'encre est mesuree avant et
+  apres ; un trace reduit a un point ou a une ligne est refuse. Si la librairie
+  du site ignore les evenements DOM, `draw_mouse` rejoue le trace par
+  `Input.dispatchMouseEvent`, apres avoir attendu que le canvas soit decouvert.
+  La mise a l'echelle de `signature.json` vit dans `checkmate-core::signature`.
