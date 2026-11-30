@@ -126,6 +126,20 @@ impl StateStore {
         self.state.mark_window(key, now(), reason)?;
         self.save().map_err(|error| error.to_string())
     }
+
+    /// Enregistre une signature faite a la main sur CESAR.
+    ///
+    /// Le creneau courant est marque comme signe pour ne plus redemander, et
+    /// l'horodatage reste distinct des signatures automatiques.
+    pub fn mark_manual_signed(&mut self, window: Option<&str>, stamp: &str) -> Result<(), String> {
+        if let Some(window) = window {
+            self.state.mark_window(window, now(), "signed")?;
+        }
+        self.state.set_meta("last_signed_at", stamp.to_owned());
+        self.state.set_meta("last_manual_sign_at", stamp.to_owned());
+        self.state.increment("stats.manual_signed", 1);
+        self.save().map_err(|error| error.to_string())
+    }
 }
 
 fn read(path: &Path) -> io::Result<State> {
@@ -209,6 +223,22 @@ mod tests {
         let reloaded = StateStore::open(&path, DEFAULT_TTL);
         assert_eq!(reloaded.counter("signatures"), 1);
         assert_eq!(reloaded.window_reason("2026-11-16#0"), Some("absent"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn une_signature_manuelle_marque_le_creneau() {
+        let dir = directory("manual");
+        let path = dir.join("state.json");
+        let mut store = StateStore::open(&path, DEFAULT_TTL);
+        store
+            .mark_manual_signed(Some("2026-11-16#1"), "2026-11-16T13:30:00")
+            .expect("signature manuelle");
+        let reloaded = StateStore::open(&path, DEFAULT_TTL);
+        assert!(reloaded.window_done("2026-11-16#1"));
+        assert_eq!(reloaded.window_reason("2026-11-16#1"), Some("signed"));
+        assert_eq!(reloaded.meta("last_signed_at"), Some("2026-11-16T13:30:00"));
+        assert_eq!(reloaded.counter("stats.manual_signed"), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 }

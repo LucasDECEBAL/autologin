@@ -5,7 +5,7 @@
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
 use checkmate_core::setup::{
-    DAYS, DEFAULT_DAYS, DEFAULT_WINDOWS, SetupState, SetupStep, SignaturePoint,
+    SetupState, SetupStep, SignaturePoint, DAYS, DEFAULT_DAYS, DEFAULT_WINDOWS,
 };
 use checkmate_core::status::ReleaseNote;
 
@@ -439,11 +439,17 @@ impl AppState {
                 action,
                 title: match action {
                     ActionKind::Quit => "Quitter CheckMate ?".to_owned(),
+                    ActionKind::MarkSigned => "Marquer le creneau comme signe ?".to_owned(),
                     _ => "Installer la mise a jour ?".to_owned(),
                 },
                 body: match action {
                     ActionKind::Quit => {
                         "La surveillance s'arrete jusqu'au prochain demarrage.".to_owned()
+                    }
+                    ActionKind::MarkSigned => {
+                        "A utiliser seulement si tu as deja signe sur CESAR. \
+                         CheckMate ne redemandera plus pour ce creneau."
+                            .to_owned()
                     }
                     _ => "CheckMate redemarre apres l'installation.".to_owned(),
                 },
@@ -531,7 +537,7 @@ mod tests {
         state.handle_key(Key::Tab);
         assert_eq!(
             state.focus,
-            FocusId::DashboardAction(ActionKind::CheckUpdate)
+            FocusId::DashboardAction(ActionKind::MarkSigned)
         );
         state.handle_key(Key::BackTab);
         assert_eq!(

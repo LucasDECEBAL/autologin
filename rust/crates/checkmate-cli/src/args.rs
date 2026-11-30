@@ -47,6 +47,8 @@ pub enum Command {
     Status(StatusArgs),
     /// Verifie la configuration, la signature et la session CESAR
     SelfTest(SelfTestArgs),
+    /// Marque le creneau courant comme signe a la main sur CESAR
+    MarkSigned(MarkSignedArgs),
     /// Sauvegarde les fichiers 0.7.x ou restaure la derniere sauvegarde
     Migrate(MigrateArgs),
     /// Capture un parcours CESAR avec l'outil Python embarque
@@ -85,6 +87,14 @@ pub struct RunArgs {
     /// Journal detaille
     #[arg(long, short)]
     pub verbose: bool,
+}
+
+/// `checkmate mark-signed`.
+#[derive(Debug, clap::Args)]
+pub struct MarkSignedArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
 }
 
 /// `checkmate status`.
@@ -179,6 +189,7 @@ pub fn run(arguments: Vec<String>) -> i32 {
         }
         Some(Command::Status(args)) => status(&args),
         Some(Command::SelfTest(args)) => self_test(&args),
+        Some(Command::MarkSigned(args)) => mark_signed(&args),
         Some(Command::Migrate(args)) => migrate(&args),
         Some(Command::Capture { args }) => delegate("capture", &args),
         Some(Command::Setup { args }) => delegate("setup", &args),
@@ -280,6 +291,32 @@ fn self_test(args: &SelfTestArgs) -> i32 {
     0
 }
 
+fn mark_signed(args: &MarkSignedArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    let window = config.schedule.window_key(local_now());
+    let mut store = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+    match store.mark_manual_signed(window.as_deref(), &now_iso()) {
+        Ok(()) => {
+            println!(
+                "creneau marque signe a la main : {}",
+                window.as_deref().unwrap_or("aucun creneau")
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("etat non enregistre : {error}");
+            1
+        }
+    }
+}
+
 fn migrate(args: &MigrateArgs) -> i32 {
     let path = config_path(args.config.clone());
     let config = match load(&path) {
@@ -334,6 +371,20 @@ fn delegate(command: &str, arguments: &[String]) -> i32 {
             1
         }
     }
+}
+
+fn local_now() -> time::PrimitiveDateTime {
+    let moment =
+        time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    time::PrimitiveDateTime::new(moment.date(), moment.time())
+}
+
+fn now_iso() -> String {
+    local_now()
+        .format(&time::macros::format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second]"
+        ))
+        .unwrap_or_default()
 }
 
 fn local_date() -> time::Date {

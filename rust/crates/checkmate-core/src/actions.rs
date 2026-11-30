@@ -8,6 +8,7 @@ use serde::Serialize;
 pub enum ActionKind {
     Configure,
     TestNotification,
+    MarkSigned,
     CheckUpdate,
     InstallUpdate,
     DismissRelease,
@@ -22,6 +23,7 @@ impl ActionKind {
         match self {
             Self::Configure => "configure",
             Self::TestNotification => "test-notification",
+            Self::MarkSigned => "mark-signed",
             Self::CheckUpdate => "check-update",
             Self::InstallUpdate => "install-update",
             Self::DismissRelease => "dismiss-release",
@@ -36,6 +38,7 @@ impl ActionKind {
         match self {
             Self::Configure => "Reconfigurer",
             Self::TestNotification => "Tester la notification",
+            Self::MarkSigned => "J'ai signe a la main",
             Self::CheckUpdate => "Verifier les mises a jour",
             Self::InstallUpdate => "Installer la mise a jour",
             Self::DismissRelease => "Fermer les nouveautes",
@@ -47,13 +50,14 @@ impl ActionKind {
 
     /// Vrai si l'action demande une confirmation avant execution.
     pub fn needs_confirmation(self) -> bool {
-        matches!(self, Self::Quit | Self::InstallUpdate)
+        matches!(self, Self::Quit | Self::InstallUpdate | Self::MarkSigned)
     }
 
     /// Toutes les actions du tableau de bord, dans l'ordre d'affichage.
     pub fn dashboard_actions() -> &'static [Self] {
         &[
             Self::TestNotification,
+            Self::MarkSigned,
             Self::CheckUpdate,
             Self::OpenLogs,
             Self::Configure,
@@ -93,6 +97,7 @@ mod tests {
     #[test]
     fn les_noms_correspondent_a_python() {
         assert_eq!(ActionKind::TestNotification.name(), "test-notification");
+        assert_eq!(ActionKind::MarkSigned.name(), "mark-signed");
         assert_eq!(ActionKind::DismissRelease.name(), "dismiss-release");
         assert_eq!(ActionKind::Quit.name(), "quit");
     }
@@ -101,6 +106,7 @@ mod tests {
     fn seules_les_actions_risquees_demandent_confirmation() {
         assert!(ActionKind::Quit.needs_confirmation());
         assert!(ActionKind::InstallUpdate.needs_confirmation());
+        assert!(ActionKind::MarkSigned.needs_confirmation());
         assert!(!ActionKind::OpenLogs.needs_confirmation());
     }
 
