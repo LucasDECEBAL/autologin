@@ -149,6 +149,25 @@ mod tests {
     }
 
     #[test]
+    fn beta_choisit_le_rust_1_0_sans_melanger_le_stable_0x() {
+        let releases = [
+            release("watcher-v0.7.5", false),
+            release("watcher-v1.0.0-beta.14", true),
+        ];
+        let beta = update_policy("1.0.0-beta.13", "beta", &releases);
+        assert_eq!(
+            beta.install_target().map(|r| r.tag.as_str()),
+            Some("watcher-v1.0.0-beta.14")
+        );
+
+        let stable = update_policy("0.7.4", "stable", &releases);
+        assert_eq!(
+            stable.install_target().map(|r| r.tag.as_str()),
+            Some("watcher-v0.7.5")
+        );
+    }
+
+    #[test]
     fn version_illisible_donne_une_politique_vide() {
         let policy = update_policy("inconnue", "stable", &[]);
         assert!(policy.current.is_none());
