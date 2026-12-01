@@ -55,6 +55,11 @@ fi
     --executable "$BIN_DIR/checkmate" \
     --config "$CONFIG"
 
+# `enable --now` ne redemarre pas une unite deja active : sans ce redemarrage,
+# une installation par-dessus un service en cours laisse l'ancien binaire
+# tourner, avec ses anciens correctifs.
+"$BIN_DIR/checkmate-ui" autostart restart
+
 echo "CheckMate installe dans $BIN_DIR"
 echo "Configuration : $CONFIG"
 EOF
