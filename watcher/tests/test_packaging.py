@@ -31,9 +31,9 @@ def test_l_installateur_windows_livre_les_deux_binaires():
 
     assert "checkmate.exe" in script
     assert "checkmate-ui.exe" in script
-    assert "PyInstaller" not in script
     assert "autostart enable" in script
     assert "checkmate.ico" in script
+    assert 'Source: "..\\dist\\CheckMate\\checkmate.exe"' in script
 
 
 def test_l_installateur_windows_desinstalle_autostart_et_processus():
@@ -43,6 +43,14 @@ def test_l_installateur_windows_desinstalle_autostart_et_processus():
     assert "/IM checkmate-ui.exe" in script
     assert "DeleteRunKey" in script
     assert "DeleteOldTask" in script
+
+
+def test_l_installateur_windows_nettoie_l_ancien_bundle():
+    script = (PACKAGING / "checkmate.iss").read_text(encoding="utf-8")
+
+    assert "[InstallDelete]" in script
+    assert "{app}\\_internal" in script
+    assert "(CurStep = ssDone) and WizardSilent" in script
 
 
 def test_le_script_windows_compile_les_deux_binaires():
@@ -64,6 +72,7 @@ def test_le_script_windows_verifie_installation_et_desinstallation():
     assert "unins000.exe" in script
     assert "CurrentVersion\\Run" in script
     assert "Get-Process" in script
+    assert "_internal" in script
 
 
 def test_l_installateur_python_reste_disponible_pour_la_transition():

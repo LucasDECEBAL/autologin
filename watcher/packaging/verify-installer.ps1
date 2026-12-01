@@ -24,6 +24,11 @@ $Installer = (Resolve-Path $Installer).Path
 $AppDir = Join-Path $env:LOCALAPPDATA "Programs\CheckMate"
 $Shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\CheckMate.lnk"
 
+# Simule les restes d'une installation PyInstaller 0.7.x pour verifier que la
+# mise a jour les nettoie au lieu de laisser l'ancien bundle a cote du nouveau.
+New-Item -ItemType Directory -Force (Join-Path $AppDir "_internal") | Out-Null
+Set-Content (Join-Path $AppDir "_internal\old.dll") "legacy"
+
 Write-Host "Installation silencieuse : $Installer" -ForegroundColor Cyan
 $install = Start-Process -FilePath $Installer `
     -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" `
@@ -42,6 +47,7 @@ foreach ($name in @(
 }
 Assert-True (Test-Path (Join-Path $AppDir "unins000.exe")) "desinstalleur absent"
 Assert-True (Test-Path $Shortcut) "raccourci menu demarrer absent"
+Assert-True (-not (Test-Path (Join-Path $AppDir "_internal"))) "ancien bundle PyInstaller encore present"
 
 $command = Test-RunValue
 Assert-True ($command -ne $null) "valeur Run absente"

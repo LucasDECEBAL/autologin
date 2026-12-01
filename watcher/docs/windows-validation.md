@@ -12,6 +12,8 @@ script installe silencieusement l'installeur et verifie :
 
 - la presence de `checkmate.exe`, `checkmate-ui.exe`, `checkmate.ico`, `LICENSE`,
   `README.md`, `config.example.toml` et du desinstalleur ;
+- la disparition d'un ancien dossier `_internal` de PyInstaller depose avant
+  l'installation, ce qui simule une mise a jour depuis une `0.7.x` ;
 - le raccourci du menu Demarrer ;
 - la valeur `CheckMate` dans
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, qui doit lancer
@@ -42,6 +44,8 @@ deconnexion de session.
 Parcours a valider :
 
 - [ ] l'installation ne demande pas de droits administrateur
+- [ ] une mise a jour depuis une `0.7.x` installee conserve configuration,
+      signature et mot de passe, puis relance la version Rust
 - [ ] le raccourci du menu Demarrer ouvre le tableau de bord GPUI
 - [ ] la fenetre s'affiche sans onglet ni barre d'adresse
 - [ ] le test de connexion CESAR reussit avec de vrais identifiants
