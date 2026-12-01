@@ -129,9 +129,11 @@ where
         SituationReason::Disabled | SituationReason::Active => return None,
     };
     let seconds = schedule.seconds_until_next(now);
-    // Arrondi au milliseconde superieur : sans cela, la reprise s'affiche une
-    // seconde avant l'ouverture reelle.
-    let resume = now + Duration::milliseconds((seconds * 1000.0).ceil() as i64);
+    // La reprise est l'ouverture exacte, pas `now` plus un delai arrondi : sans
+    // cela, les fractions de seconde perdues affichent une minute de moins.
+    let resume = schedule
+        .next_start(now)
+        .unwrap_or_else(|| now + Duration::milliseconds((seconds * 1000.0).ceil() as i64));
     Some(Pause {
         reason,
         resume,
@@ -228,6 +230,13 @@ mod tests {
         assert_eq!(pause.reason, PauseReason::Outside);
         assert_eq!(pause.resume, moment("2026-11-17T09:00:00"));
         assert_eq!(pause.window_key, None);
+    }
+
+    #[test]
+    fn annonce_l_ouverture_exacte_sans_fraction() {
+        let now = moment("2026-11-16T08:59:58") + Duration::nanoseconds(123_456_789);
+        let pause = pause_reason(&plan(), now, |_| false, |_| None).expect("pause");
+        assert_eq!(pause.resume, moment("2026-11-16T09:00:00"));
     }
 
     #[test]
