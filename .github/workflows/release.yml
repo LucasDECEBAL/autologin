@@ -28,6 +28,14 @@ jobs:
           echo "$output"
           echo "$output" >> "$GITHUB_OUTPUT"
 
+      - name: Verifier la version du tag
+        run: |
+          expected="watcher-v$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME : VERSION contient $expected."
+            exit 1
+          fi
+
       - name: Verifier que le tag vient de la bonne branche
         shell: bash
         env:
@@ -51,23 +59,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Dependances
-        run: uv sync
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
-
-      - name: Compiler la coquille GPUI
-        working-directory: rust
-        run: cargo build --release -p checkmate-cli --bin checkmate-ui
-
-      - name: Bundle PyInstaller
-        run: uv run pyinstaller packaging/checkmate.spec --noconfirm --clean
 
       - name: Inno Setup
         run: choco install innosetup -y --no-progress
@@ -75,8 +69,14 @@ jobs:
       - name: Construire l'installeur
         shell: pwsh
         run: |
-          $version = "${{ needs.channel.outputs.version }}"
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" "packaging\checkmate.iss"
+          ./packaging/build-windows.ps1 -Version "${{ needs.channel.outputs.version }}"
+
+      - name: Verifier l'installeur
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "dist-installer/CheckMate-Setup-*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "installeur introuvable" }
+          ./packaging/verify-installer.ps1 -Installer $installer.FullName
 
       - name: Publier l'installeur non signe
         id: upload
@@ -117,13 +117,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Dependances
-        run: uv sync
-
       - name: Installer les dependances GPUI
         run: |
           sudo apt-get update
@@ -141,6 +134,22 @@ jobs:
 
       - name: Archive Linux
         run: bash packaging/build-linux.sh "${{ needs.channel.outputs.version }}"
+
+      - name: Verifier l'archive
+        run: |
+          archive="$(ls dist/CheckMate-linux-*.tar.gz)"
+          tar -tzf "$archive"
+          for name in checkmate checkmate-ui LICENSE README.md; do
+            tar -tzf "$archive" | grep -q "/$name$" || {
+              echo "::error::$name absent de l'archive"
+              exit 1
+            }
+          done
+          if tar -tzf "$archive" | grep -q '\.py$'; then
+            echo "::error::un fichier Python reste dans l'archive"
+            exit 1
+          fi
+          ls -lh "$archive"
 
       - uses: actions/upload-artifact@v7
         with:

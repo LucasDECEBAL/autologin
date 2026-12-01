@@ -1,0 +1,99 @@
+name: Packaging
+
+# Verifie les artefacts publies avant une release : archive Linux sans Python
+# et installeur Windows Inno avec installation puis desinstallation reelles.
+on:
+  pull_request:
+    paths:
+      - "watcher/packaging/**"
+      - "rust/**"
+      - ".github/workflows/packaging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-archive:
+    name: Archive Linux
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: watcher
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dependances GPUI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcb1-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Compiler les binaires Rust
+        working-directory: rust
+        run: cargo build --release -p checkmate-cli --bin checkmate --bin checkmate-ui
+
+      - name: Construire l'archive
+        run: bash packaging/build-linux.sh "$(tr -d '[:space:]' < ../VERSION)"
+
+      - name: Verifier l'archive
+        run: |
+          archive="$(ls dist/CheckMate-linux-*.tar.gz)"
+          tar -tzf "$archive"
+          for name in checkmate checkmate-ui LICENSE README.md; do
+            tar -tzf "$archive" | grep -q "/$name$" || {
+              echo "::error::$name absent de l'archive"
+              exit 1
+            }
+          done
+          if tar -tzf "$archive" | grep -q '\.py$'; then
+            echo "::error::un fichier Python reste dans l'archive"
+            exit 1
+          fi
+          ls -lh "$archive"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-archive
+          path: watcher/dist/*.tar.gz
+          if-no-files-found: error
+
+  windows-installer:
+    name: Installeur Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: watcher
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Construire l'installeur
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
+
+      - name: Verifier l'installeur
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "dist-installer/CheckMate-Setup-*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "installeur introuvable" }
+          ./packaging/verify-installer.ps1 -Installer $installer.FullName
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: watcher/dist-installer/*.exe
+          if-no-files-found: error
