@@ -36,6 +36,16 @@ jobs:
             exit 1
           fi
 
+      - name: Verifier la famille d'artefacts
+        env:
+          PYTHONPATH: watcher/src
+        run: |
+          family="$(python3 -m checkmate_watcher.release_channel "$GITHUB_REF_NAME" | sed -n 's/^family=//p')"
+          if [ "$family" != "rust" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME : les versions 0.x restent publiees depuis main avec les artefacts Python ; ce workflow ne publie que le Rust 1.x."
+            exit 1
+          fi
+
       - name: Verifier que le tag vient de la bonne branche
         shell: bash
         env:

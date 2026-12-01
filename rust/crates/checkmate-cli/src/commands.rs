@@ -297,6 +297,7 @@ fn release_channel_command(args: &[String]) -> i32 {
                 "prerelease={}",
                 if channel.prerelease { "true" } else { "false" }
             );
+            println!("family={}", channel.family);
             0
         }
         Err(error) => {

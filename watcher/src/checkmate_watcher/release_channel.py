@@ -36,6 +36,7 @@ class ReleaseChannel:
     expected_branch: str
     prerelease: bool
     version: str
+    family: str
 
 
 def _version_from_tag(tag: str) -> Version:
@@ -49,6 +50,11 @@ def _version_from_tag(tag: str) -> Version:
     return version
 
 
+def _family_from_version(version: Version) -> str:
+    """Famille d'artefacts : Python pour les 0.x, Rust a partir de 1.0."""
+    return "rust" if version.major >= 1 else "python"
+
+
 def _channel_from_version(version: Version) -> ReleaseChannel:
     name = BETA_CHANNEL if version.is_beta else STABLE_CHANNEL
     return ReleaseChannel(
@@ -56,6 +62,7 @@ def _channel_from_version(version: Version) -> ReleaseChannel:
         expected_branch=EXPECTED_BRANCHES[name],
         prerelease=name == BETA_CHANNEL,
         version=f"{version.major}.{version.minor}.{version.patch}",
+        family=_family_from_version(version),
     )
 
 
@@ -81,6 +88,7 @@ def _afficher_canal(channel: ReleaseChannel) -> None:
     print(f"branch={channel.expected_branch}")
     print(f"version={channel.version}")
     print(f"prerelease={'true' if channel.prerelease else 'false'}")
+    print(f"family={channel.family}")
 
 
 def _parse_args(argv: list[str] | None) -> list[str]:

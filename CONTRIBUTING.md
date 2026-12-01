@@ -308,6 +308,22 @@ une release deja publiee. Les releases historiques 0.1.x a 0.6.0 sont marquees
 prerelease cote GitHub sans suffixe de tag, et elles restent filtrees par ce
 booleen cote watcher.
 
+### Double publication temporaire 0.x et 1.0
+
+Pendant la sortie de la version 1.0, deux familles d'artefacts coexistent :
+
+- les versions `0.x` stables continuent d'etre publiees depuis `main` avec les
+  artefacts Python, sans changement pour le canal stable ;
+- les versions `1.x` sont publiees en Rust. Les betas partent de `beta`, les
+  stables de `main`.
+
+Le workflow de release publie une famille par version, deduite du numero
+majeur : `python` pour `0.x`, `rust` a partir de `1.0`. Un tag `0.x` pousse sur
+`beta` est refuse, pour ne jamais remplacer une release Python existante. La
+variable `family` est affichee par
+`python3 -m checkmate_watcher.release_channel watcher-vX.Y.Z`, et les deux
+familles ne partagent jamais le meme tag.
+
 ## Marqueurs obligatoires de release
 
 Chaque release doit declarer exactement une ligne par marqueur dans

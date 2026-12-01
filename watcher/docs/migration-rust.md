@@ -73,6 +73,23 @@ tranche T0.
   `CHECKMATE-MIGRATION` couvre la reprise des fichiers `0.7.x` et la procedure
   de retour arriere vers `0.7.x` est documentee.
 
+## Double publication 0.x et 1.0
+
+Pendant la sortie de la 1.0, les deux familles d'artefacts coexistent sans se
+melanger :
+
+- les versions stables `0.x` restent publiees depuis `main` avec les artefacts
+  Python, donc le canal stable ne change pas ;
+- les versions `1.x` sont publiees en Rust, les betas depuis `beta`, les stables
+  depuis `main`.
+
+La famille est deduite du numero majeur du tag : `python` pour `0.x`, `rust` a
+partir de `1.0`. Le workflow de release refuse un tag `0.x` sur `beta`, sinon
+une release Python existante serait remplacee par des binaires Rust. Les sommes
+SHA256, les noms d'artefacts et le marqueur `prerelease` restent communs aux deux
+familles, ce qui permet a l'auto-mise a jour de suivre son canal sans collision
+de version.
+
 ## Etat partage
 
 Pendant T1 et T2, Rust ne modifie ni `config.toml` ni `state.json`. Toute action
