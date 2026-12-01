@@ -7,7 +7,7 @@ use checkmate_core::actions::{ActionKind, ActionRequest};
 use checkmate_core::setup::{
     DAYS, DEFAULT_DAYS, DEFAULT_WINDOWS, SetupState, SetupStep, SignaturePoint,
 };
-use checkmate_core::status::ReleaseNote;
+use checkmate_core::status::{ActionResult, ReleaseNote};
 
 use crate::client::ApiError;
 
@@ -177,6 +177,8 @@ pub struct AppState {
     pub message: Option<String>,
     pub error: Option<String>,
     pub channel_saved: Option<String>,
+    /// Version proposee par la derniere verification, si une mise a jour existe.
+    pub pending_update: Option<String>,
 }
 
 impl Default for AppState {
@@ -193,11 +195,47 @@ impl Default for AppState {
             message: None,
             error: None,
             channel_saved: None,
+            pending_update: None,
         }
     }
 }
 
 impl AppState {
+    /// Actions visibles, avec l'installation quand une mise a jour est prete.
+    pub fn dashboard_actions(&self) -> Vec<ActionKind> {
+        let mut actions = ActionKind::dashboard_actions().to_vec();
+        if self.pending_update.is_some() {
+            let after_check = actions
+                .iter()
+                .position(|action| *action == ActionKind::CheckUpdate)
+                .map_or(0, |index| index + 1);
+            actions.insert(after_check, ActionKind::InstallUpdate);
+        }
+        actions
+    }
+
+    /// Libelle d'une action, avec la version quand elle est connue.
+    pub fn action_label(&self, action: ActionKind) -> String {
+        if action != ActionKind::InstallUpdate {
+            return action.label().to_owned();
+        }
+        match self.pending_update.as_deref() {
+            Some(version) if !version.is_empty() => format!("Installer {version}"),
+            _ => action.label().to_owned(),
+        }
+    }
+
+    /// Retient ou efface la mise a jour proposee par une verification.
+    pub fn apply_action_result(&mut self, action: ActionKind, result: &ActionResult) {
+        if action != ActionKind::CheckUpdate {
+            return;
+        }
+        self.pending_update = match result.available {
+            Some(true) => Some(result.version.clone().unwrap_or_default()),
+            _ => None,
+        };
+    }
+
     /// Cibles de focus de l'ecran courant, dans l'ordre.
     pub fn focus_order(&self) -> Vec<FocusId> {
         if let Some(overlay) = &self.overlay {
@@ -215,9 +253,10 @@ impl AppState {
     }
 
     fn dashboard_focus(&self) -> Vec<FocusId> {
-        let mut order: Vec<FocusId> = ActionKind::dashboard_actions()
-            .iter()
-            .map(|action| FocusId::DashboardAction(*action))
+        let mut order: Vec<FocusId> = self
+            .dashboard_actions()
+            .into_iter()
+            .map(FocusId::DashboardAction)
             .collect();
         if self.status_is_failed() {
             order.insert(0, FocusId::Retry);
@@ -699,5 +738,48 @@ mod tests {
         assert_eq!(form.username, "etudiant.exemple");
         assert_eq!(form.days, ["mon", "tue", "wed", "thu", "fri"]);
         assert_eq!(form.windows.len(), 2);
+    }
+
+    #[test]
+    fn une_mise_a_jour_disponible_ajoute_le_bouton_installer() {
+        let mut state = AppState::default();
+        assert!(
+            !state
+                .dashboard_actions()
+                .contains(&ActionKind::InstallUpdate)
+        );
+
+        state.apply_action_result(
+            ActionKind::CheckUpdate,
+            &checkmate_core::status::ActionResult {
+                available: Some(true),
+                version: Some("1.0.0-beta.14".to_owned()),
+                ..checkmate_core::status::ActionResult::default()
+            },
+        );
+        let actions = state.dashboard_actions();
+        assert!(actions.contains(&ActionKind::InstallUpdate));
+        assert_eq!(
+            state.action_label(ActionKind::InstallUpdate),
+            "Installer 1.0.0-beta.14"
+        );
+        assert!(
+            state
+                .focus_order()
+                .contains(&FocusId::DashboardAction(ActionKind::InstallUpdate))
+        );
+
+        state.apply_action_result(
+            ActionKind::CheckUpdate,
+            &checkmate_core::status::ActionResult {
+                available: Some(false),
+                ..checkmate_core::status::ActionResult::default()
+            },
+        );
+        assert!(
+            !state
+                .dashboard_actions()
+                .contains(&ActionKind::InstallUpdate)
+        );
     }
 }

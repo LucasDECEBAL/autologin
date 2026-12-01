@@ -412,9 +412,12 @@ fn event_row(theme: &Theme, label: &str, value: String) -> Div {
 }
 
 fn actions_row(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
-    div().flex().flex_wrap().gap(theme.spacing.sm).children(
-        ActionKind::dashboard_actions().iter().map(|action| {
-            let kind = *action;
+    let actions = state.dashboard_actions();
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(theme.spacing.sm)
+        .children(actions.into_iter().map(|kind| {
             let focused = state.focus == FocusId::DashboardAction(kind);
             let busy = state.busy == Some(kind);
             let style = if kind == ActionKind::Quit {
@@ -424,7 +427,11 @@ fn actions_row(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             } else {
                 ButtonKind::Secondary
             };
-            let label = if busy { "En cours..." } else { kind.label() };
+            let label = if busy {
+                "En cours...".to_owned()
+            } else {
+                state.action_label(kind)
+            };
             components::button(
                 theme,
                 format!("action-{}", kind.name()),
@@ -439,8 +446,7 @@ fn actions_row(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.activate_dashboard(kind, window, cx);
             }))
-        }),
-    )
+        }))
 }
 
 fn channel_card(
