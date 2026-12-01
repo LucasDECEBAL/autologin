@@ -315,18 +315,30 @@ qui ne depend plus de cette combinaison.
 `window.open_url` et `checkmate status` essaient d'abord la coquille native
 (`native_ui.open_dashboard`). L'assistant lance `checkmate-ui --setup` apres
 avoir publie `setup-runtime.json`. La recherche du binaire suit cet ordre :
-`CHECKMATE_UI_BINARY`, dossier de l'executable Python, ressources PyInstaller,
-`rust/target/release` puis `debug`, et enfin `PATH`.
+`CHECKMATE_UI_BINARY`, dossier de l'executable Python, dossier de l'application
+installee, `rust/target/release` puis `debug`, et enfin `PATH`.
 
 ### Empaquetage
 
-Le binaire s'appelle `checkmate-ui`. Il lit `runtime.json` sans argument et
-Python le lance quand il est present (`native_ui.py`). Il est livre dans le
-meme paquet que l'application Python. Si le binaire manque, Python journalise
-l'erreur et retombe sur pywebview puis le navigateur : ce repli protege d'un
-paquet incomplet, ce n'est pas un drapeau opt-in. L'empaquetage des installeurs
-est suivi dans
-[#235](https://github.com/MattiaPARRINELLO/autologin/issues/235).
+Les releases 1.0 publient deux binaires Rust : `checkmate`, qui porte le moteur,
+et `checkmate-ui`, qui porte la fenetre, l'icone et les integrations systeme.
+
+- Linux : `packaging/build-linux.sh` produit
+  `CheckMate-linux-<version>.tar.gz` avec les deux binaires, `LICENSE`,
+  `README.md`, `config.example.toml`, la documentation et un `install.sh` qui
+  copie les binaires dans `~/.local/bin` et active l'unite systemd utilisateur.
+  Aucun fichier Python n'est embarque et l'archive est refusee si un `.py` y
+  apparait.
+- Windows : `packaging/build-windows.ps1` compile les deux binaires, les
+  rassemble avec l'icone, la licence et le README, puis appelle Inno Setup.
+  `packaging/checkmate.iss` installe les raccourcis et l'autostart, et
+  `packaging/verify-installer.ps1` verifie l'installation puis la desinstallation
+  silencieuse en CI.
+
+L'application Python reste maintenue dans `watcher/` pendant la transition, mais
+elle n'est plus livree par les installeurs. L'assistant de configuration GPUI
+s'appuie encore sur le service Python `setup_server.py` ; son portage natif est
+suivi dans [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
 
 ### Accessibilite
 

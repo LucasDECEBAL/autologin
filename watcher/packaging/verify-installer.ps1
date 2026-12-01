@@ -1,0 +1,74 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Installer
+)
+
+# Verifie l'installation silencieuse, les raccourcis, l'autostart puis la
+# desinstallation complete de l'installeur Inno.
+$ErrorActionPreference = "Stop"
+
+function Assert-True {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) {
+        throw $Message
+    }
+}
+
+function Test-RunValue {
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    $value = (Get-ItemProperty -Path $key -Name "CheckMate" -ErrorAction SilentlyContinue).CheckMate
+    return $value
+}
+
+$Installer = (Resolve-Path $Installer).Path
+$AppDir = Join-Path $env:LOCALAPPDATA "Programs\CheckMate"
+$Shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\CheckMate.lnk"
+
+Write-Host "Installation silencieuse : $Installer" -ForegroundColor Cyan
+$install = Start-Process -FilePath $Installer `
+    -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" `
+    -Wait -PassThru
+Assert-True ($install.ExitCode -eq 0) "installation echouee ($($install.ExitCode))"
+
+foreach ($name in @(
+    "checkmate.exe",
+    "checkmate-ui.exe",
+    "checkmate.ico",
+    "LICENSE",
+    "README.md",
+    "config.example.toml"
+)) {
+    Assert-True (Test-Path (Join-Path $AppDir $name)) "fichier absent apres installation : $name"
+}
+Assert-True (Test-Path (Join-Path $AppDir "unins000.exe")) "desinstalleur absent"
+Assert-True (Test-Path $Shortcut) "raccourci menu demarrer absent"
+
+$command = Test-RunValue
+Assert-True ($command -ne $null) "valeur Run absente"
+Assert-True ($command -like "*checkmate.exe*") "l'autostart ne pointe pas vers checkmate.exe"
+Assert-True ($command -like "* run*") "l'autostart n'execute pas la boucle run"
+
+$version = & (Join-Path $AppDir "checkmate.exe") --version
+Assert-True ($LASTEXITCODE -eq 0) "checkmate.exe installe ne s'execute pas"
+Write-Host "  $version"
+
+Write-Host "Desinstallation silencieuse" -ForegroundColor Cyan
+$uninstall = Start-Process -FilePath (Join-Path $AppDir "unins000.exe") `
+    -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" `
+    -Wait -PassThru
+Assert-True ($uninstall.ExitCode -eq 0) "desinstallation echouee ($($uninstall.ExitCode))"
+
+for ($i = 0; $i -lt 30; $i++) {
+    if (-not (Test-Path (Join-Path $AppDir "checkmate.exe"))) {
+        break
+    }
+    Start-Sleep -Seconds 1
+}
+Assert-True (-not (Test-Path (Join-Path $AppDir "checkmate.exe"))) "checkmate.exe encore present"
+Assert-True (-not (Test-Path (Join-Path $AppDir "checkmate-ui.exe"))) "checkmate-ui.exe encore present"
+Assert-True (-not (Test-Path $Shortcut)) "raccourci encore present"
+Assert-True ((Test-RunValue) -eq $null) "valeur Run encore presente"
+Assert-True (-not (Get-Process -Name "checkmate", "checkmate-ui" -ErrorAction SilentlyContinue)) `
+    "un processus CheckMate tourne encore"
+
+Write-Host "Installeur valide : installation, raccourcis, autostart et desinstallation" -ForegroundColor Green

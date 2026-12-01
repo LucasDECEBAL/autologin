@@ -152,11 +152,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           chrome="$(cargo run -q -p checkmate-browser --example install_chromium -- "$PWD/target/chromium")"
+          # Les deux scenarios de signature lancent chacun Chromium et un
+          # emulateur : les executer en parallele sature le runner et rend le
+          # test instable.
           CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$chrome" \
             cargo test -p checkmate-browser \
-            --test launch --test navigation --test trace --test sign_emulator
+            --test launch --test navigation --test trace --test sign_emulator \
+            -- --test-threads=1
           CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$chrome" \
-            cargo test -p checkmate-platform --test signature_cdp_emulator
+            cargo test -p checkmate-platform --test signature_cdp_emulator \
+            -- --test-threads=1
 
       - name: Frontieres des crates
         if: runner.os == 'Linux'

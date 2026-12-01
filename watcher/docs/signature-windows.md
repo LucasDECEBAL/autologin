@@ -32,8 +32,8 @@ GitHub Actions correcte. Bon choix si le projet devient un produit distribué.
 1. Souscription Azure, compte Trusted Signing, profil de certificat.
 2. Validation d'identité.
 3. Identifiants Azure dans GitHub (OIDC de préférence).
-4. Action `azure/trusted-signing-action` pour signer `CheckMate.exe` puis
-   l'installeur.
+4. Action `azure/trusted-signing-action` pour signer `checkmate.exe` et
+   `checkmate-ui.exe` puis l'installeur.
 
 ## Option C : certificat OV ou EV classique
 
@@ -42,7 +42,8 @@ règles du CA/B Forum. Surdimensionné pour ce projet.
 
 ## Ce qu'il faut signer
 
-1. `dist\CheckMate\CheckMate.exe`, avant de construire l'installeur.
+1. `dist\CheckMate\checkmate.exe` et `dist\CheckMate\checkmate-ui.exe`, avant
+   de construire l'installeur.
 2. `CheckMate-Setup-<version>.exe`, après Inno Setup.
 3. Facultatif : le désinstalleur, via la directive `SignTool` d'Inno.
 

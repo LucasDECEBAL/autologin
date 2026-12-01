@@ -128,11 +128,13 @@ de helper de signature, plus de mot de passe transmis par l'environnement.
 - `signature_helper` ne sert plus qu'a localiser un interpreteur pour les
   actions de configuration (`configure`, assistant) et a trouver le binaire
   voisin. Il disparait avec Python en T6.
-- Les installeurs ne livrent que `checkmate-ui` ; `checkmate` n'est pas encore
-  dans le bundle PyInstaller. L'application installee continue donc d'executer
-  la boucle et la signature Python, meme si le binaire Rust sait signer. La
-  bascule de production depend de l'inclusion de `checkmate` dans le spec et
-  d'une validation Windows complete, suivie dans T6.
+- Les installeurs 1.0 livrent `checkmate` et `checkmate-ui` sans Python : les
+  deux binaires Rust portent le moteur et la coquille. L'archive Linux est
+  produite par `packaging/build-linux.sh`, l'installeur Windows par
+  `packaging/build-windows.ps1` et `checkmate.iss`. L'assistant de configuration
+  GPUI reste branche sur le service Python `setup_server.py` : son portage natif
+  est la derniere dependance Python de l'installation et il est suivi dans
+  [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
 - Le format de `signature.json` est relu par `checkmate-core::signature` et par
   Python. Les diagnostics Rust ont ete valides contre l'emulateur seulement,
   pas contre une capture CESAR recente.

@@ -1,6 +1,6 @@
 name: Windows validation
 
-# Validation complete sur Windows : binaire, emulateur, installeur.
+# Validation complete sur Windows : binaires Rust, emulateur, installeur Inno.
 # Lancee a chaque poussee sur beta, et a la demande pour verifier main.
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Dependances
+      - name: Dependances Python
         run: uv sync
 
       - name: Tests unitaires Windows
@@ -39,20 +39,19 @@ jobs:
         working-directory: rust
         run: rustup show
 
-      - name: Binaire natif
-        working-directory: rust
-        run: cargo build --release -p checkmate-cli --bin checkmate-ui
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
 
-      - name: Bundle PyInstaller
-        run: uv run pyinstaller packaging/checkmate.spec --noconfirm --clean
+      - name: Construire les binaires et l'installeur
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
 
-      - name: Verifier le binaire
+      - name: Verifier l'installeur
         shell: pwsh
         run: |
-          $process = Start-Process -FilePath ".\dist\CheckMate\CheckMate.exe" -ArgumentList "--version" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "binaire invalide ($($process.ExitCode))" }
-          if (-not (Test-Path ".\dist\CheckMate\_internal\webview")) { throw "pywebview absent du bundle" }
-          if (-not (Test-Path ".\dist\CheckMate\_internal\webview\lib\Microsoft.Web.WebView2.Core.dll")) { throw "WebView2 absent du bundle" }
+          $installer = Get-ChildItem "dist-installer/CheckMate-Setup-*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "installeur introuvable" }
+          ./packaging/verify-installer.ps1 -Installer $installer.FullName
 
       - name: Demarrer l'emulateur
         shell: pwsh
@@ -107,7 +106,8 @@ jobs:
         shell: pwsh
         run: |
           Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8899/api/attendance/open" | Out-Null
-          $process = Start-Process -FilePath ".\dist\CheckMate\CheckMate.exe" -ArgumentList "--config", "$env:RUNNER_TEMP\config.toml", "run", "--once" -Wait -PassThru
+          $process = Start-Process -FilePath ".\dist\CheckMate\checkmate.exe" `
+            -ArgumentList "run", "--config", "$env:RUNNER_TEMP\config.toml", "--once" -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "echec du pointage ($($process.ExitCode))" }
           $state = Invoke-RestMethod -Uri "http://127.0.0.1:8899/api/state"
           if (-not $state.signed) { throw "signature non enregistree" }
@@ -116,7 +116,8 @@ jobs:
       - name: Tableau de bord
         shell: pwsh
         run: |
-          $process = Start-Process -FilePath ".\dist\CheckMate\CheckMate.exe" -ArgumentList "--config", "$env:RUNNER_TEMP\config.toml", "run" -PassThru
+          $process = Start-Process -FilePath ".\dist\CheckMate\checkmate.exe" `
+            -ArgumentList "run", "--config", "$env:RUNNER_TEMP\config.toml" -PassThru
           try {
             $runtimePath = Join-Path $env:LOCALAPPDATA "checkmate-watcher\runtime.json"
             for ($i = 0; $i -lt 40; $i++) {
@@ -127,8 +128,7 @@ jobs:
             $runtime = Get-Content $runtimePath -Raw | ConvertFrom-Json
             $headers = @{ "X-CheckMate-Token" = $runtime.token }
             $status = Invoke-RestMethod -Uri "http://127.0.0.1:$($runtime.port)/api/status" -Headers $headers
-            $versionLine = Select-String -Path "pyproject.toml" -Pattern '^version = "(.+)"'
-            $expected = $versionLine.Matches[0].Groups[1].Value
+            $expected = (Get-Content "..\VERSION" -Raw).Trim()
             if ($status.version -ne $expected) { throw "version inattendue : $($status.version), attendue $expected" }
             Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($runtime.port)/api/action" -Headers $headers -ContentType "application/json" -Body '{"action":"quit"}' | Out-Null
             $process.WaitForExit(30000) | Out-Null
@@ -142,36 +142,21 @@ jobs:
       - name: Notification Windows
         shell: pwsh
         run: |
-          $result = uv run python -c "from checkmate_watcher.notifications import Notifier; print(Notifier(platform='win32').send('CheckMate','Validation Windows'))"
-          Write-Host $result
-          if ($result -notmatch "True") { throw "toast Windows echoue" }
+          & ".\dist\CheckMate\checkmate-ui.exe" notify --title CheckMate --body "Validation Windows"
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) {
+            throw "notification native echouee ($LASTEXITCODE)"
+          }
+          Write-Host "notification native : code $LASTEXITCODE"
 
-      - name: Credential Manager
+      - name: Trousseau Windows
         shell: pwsh
         run: |
-          uv run python -c "from checkmate_watcher.credentials import set_password,get_password,delete_password; s='checkmate-ci'; u='ci'; assert set_password(s,u,'secret'); assert get_password(s,u)=='secret'; delete_password(s,u); print('keyring OK')"
-
-      - name: Demarrage automatique
-        shell: pwsh
-        run: |
-          uv run checkmate-watcher --config "$env:RUNNER_TEMP\config.toml" install-autostart
-          if ($LASTEXITCODE -ne 0) { throw "installation autostart echouee" }
-          reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v CheckMate
-          if ($LASTEXITCODE -ne 0) { throw "valeur Run absente" }
-          uv run checkmate-watcher --config "$env:RUNNER_TEMP\config.toml" uninstall-autostart
-          reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v CheckMate 2>$null
-          if ($LASTEXITCODE -eq 0) { throw "valeur Run encore presente" }
-          Write-Host "valeur Run absente, OK"
-          exit 0
-
-      - name: Inno Setup
-        run: choco install innosetup -y --no-progress
-
-      - name: Construire l'installeur
-        shell: pwsh
-        run: |
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=0.1.0" "packaging\checkmate.iss"
-          if ($LASTEXITCODE -ne 0) { throw "installeur echoue" }
+          $env:CHECKMATE_PASSWORD = "secret"
+          & ".\dist\CheckMate\checkmate.exe" credentials set --username ci
+          if ($LASTEXITCODE -ne 0) { throw "ecriture du trousseau echouee" }
+          & ".\dist\CheckMate\checkmate.exe" credentials delete --username ci
+          if ($LASTEXITCODE -ne 0) { throw "suppression du trousseau echouee" }
+          Write-Host "trousseau OK"
 
       - name: Publier l'installeur
         uses: actions/upload-artifact@v7

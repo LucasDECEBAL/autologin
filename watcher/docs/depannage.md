@@ -97,7 +97,7 @@ navigateur :
 
 ```powershell
 $env:CHECKMATE_BROWSER = "1"
-CheckMate.exe status
+checkmate.exe status
 ```
 
 Sous Linux, la fenêtre native demande GTK et WebKitGTK. Installe `python-gobject`
