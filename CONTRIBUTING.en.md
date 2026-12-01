@@ -153,6 +153,21 @@ Release tags use the `watcher-v` prefix:
 - beta: `watcher-v0.6.0-beta.1`, then `watcher-v0.6.0-beta.2`
 - stable: `watcher-v0.6.0`
 
+### Temporary dual publication for 0.x and 1.0
+
+While 1.0 ships, two artifact families coexist:
+
+- stable `0.x` releases are still published from `main` with the Python
+  artifacts; the stable channel does not change;
+- `1.x` releases are published as Rust. Betas come from `beta`, stable versions
+  from `main`.
+
+The release workflow derives one family per version from the major number:
+`python` for `0.x`, `rust` from `1.0`. A `0.x` tag pushed on `beta` is rejected,
+so an existing Python release is never replaced. The `family` value is printed
+by `python3 -m checkmate_watcher.release_channel watcher-vX.Y.Z`, and the two
+families never share a tag.
+
 Every version bump must update `.github/release-markers.txt` in the same commit:
 
 ```

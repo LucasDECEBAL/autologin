@@ -259,12 +259,25 @@ Depuis le tableau de bord, clique sur "Vérifier les mises à jour", puis sur
 "Installer X.Y.Z". En terminal :
 
 ```bash
-checkmate-watcher check-update
-checkmate-watcher update --yes
+checkmate update check
+checkmate update now --yes
 ```
 
 CheckMate télécharge le paquet, vérifie sa somme SHA256 et l'installe en
 arrière-plan. La configuration et la signature sont conservées.
+
+Le canal `stable` ne reçoit que les versions stables, le canal `beta` reçoit les
+betas. Une version installée n'est jamais rétrogradée automatiquement.
+
+### Revenir à la version précédente
+
+Une mise à jour n'efface ni `config.toml`, ni la signature, ni l'état. Pour
+revenir en arrière après une régression, réinstalle l'archive ou l'installeur de
+la version précédente depuis la page des releases : la configuration déjà
+présente est relue. Sous Linux, le service redémarre sur les binaires restaurés ;
+sous Windows, l'installeur ferme puis relance l'application. Les sauvegardes
+`*.bak-*` créées par `checkmate migrate` restent disponibles pour restaurer les
+fichiers d'une installation antérieure.
 
 ### Nouveautés après une mise à jour importante
 
