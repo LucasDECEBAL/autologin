@@ -25,19 +25,19 @@ if (Test-Path $stage) {
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 $files = @(
-    @(Join-Path $release "checkmate.exe", "checkmate.exe"),
-    @(Join-Path $release "checkmate-ui.exe", "checkmate-ui.exe"),
-    @(Join-Path $Root "assets\checkmate.ico", "checkmate.ico"),
-    @(Join-Path $Root "LICENSE", "LICENSE"),
-    @(Join-Path $Root "README.md", "README.md"),
-    @(Join-Path $Root "config.example.toml", "config.example.toml")
+    @{ Source = (Join-Path $release "checkmate.exe"); Dest = "checkmate.exe" },
+    @{ Source = (Join-Path $release "checkmate-ui.exe"); Dest = "checkmate-ui.exe" },
+    @{ Source = (Join-Path $Root "assets\checkmate.ico"); Dest = "checkmate.ico" },
+    @{ Source = (Join-Path $Root "LICENSE"); Dest = "LICENSE" },
+    @{ Source = (Join-Path $Root "README.md"); Dest = "README.md" },
+    @{ Source = (Join-Path $Root "config.example.toml"); Dest = "config.example.toml" }
 )
 foreach ($entry in $files) {
-    $source = $entry[0]
+    $source = $entry.Source
     if (-not (Test-Path $source)) {
         throw "fichier absent : $source"
     }
-    Copy-Item $source (Join-Path $stage $entry[1])
+    Copy-Item $source (Join-Path $stage $entry.Dest)
 }
 
 foreach ($name in @("checkmate.exe", "checkmate-ui.exe")) {
