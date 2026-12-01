@@ -83,6 +83,18 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         };
         runtime::RuntimeService::start(Arc::clone(&snapshot), context).ok()
     };
+    // Publie avant de lancer l'icone : sinon elle interroge `/api/status` pendant
+    // la recuperation des releases et recoit `null`.
+    if !options.once {
+        publish(
+            &snapshot,
+            &config,
+            &state,
+            &options.config_path,
+            started_at,
+            None,
+        );
+    }
     let mut tray = if options.once {
         None
     } else {
