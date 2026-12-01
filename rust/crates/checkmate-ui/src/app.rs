@@ -183,6 +183,7 @@ impl CheckmateApp {
                 match result {
                     Ok(response) => {
                         app.state.message = Some(response.display_message());
+                        app.state.apply_action_result(kind, &response);
                         if kind == ActionKind::Quit {
                             cx.quit();
                         } else if kind == ActionKind::DismissRelease {
