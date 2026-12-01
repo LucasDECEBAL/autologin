@@ -24,6 +24,7 @@ def test_l_archive_linux_refuse_python_et_active_l_autostart():
     assert "command -v uv" not in script
     assert ".venv" not in script
     assert "autostart enable" in script
+    assert "autostart restart" in script
 
 
 def test_l_installateur_windows_livre_les_deux_binaires():

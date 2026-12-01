@@ -55,7 +55,9 @@ Aucun interpréteur Python n'est requis : l'archive contient les binaires
 L'installateur copie les deux binaires dans `~/.local/bin`, crée une
 configuration initiale dans `~/.config/checkmate-watcher/config.toml` si elle
 manque, et active l'unité systemd utilisateur
-(`checkmate-watcher.service`). La désactiver retire l'unité proprement :
+(`checkmate-watcher.service`). Il redémarre aussi le service s'il tournait déjà,
+pour que le nouveau binaire soit réellement utilisé. La désactiver retire
+l'unité proprement :
 
 ```bash
 checkmate-ui autostart disable
