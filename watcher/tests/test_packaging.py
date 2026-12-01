@@ -1,4 +1,4 @@
-"""Verifie que l'archive Linux livre les binaires Rust sans Python."""
+"""Verifie que les paquets publies livrent les binaires Rust sans Python."""
 
 from pathlib import Path
 
@@ -24,6 +24,44 @@ def test_l_archive_linux_refuse_python_et_active_l_autostart():
     assert "command -v uv" not in script
     assert ".venv" not in script
     assert "autostart enable" in script
+
+
+def test_l_installateur_windows_livre_les_deux_binaires():
+    script = (PACKAGING / "checkmate.iss").read_text(encoding="utf-8")
+
+    assert "checkmate.exe" in script
+    assert "checkmate-ui.exe" in script
+    assert "PyInstaller" not in script
+    assert "autostart enable" in script
+    assert "checkmate.ico" in script
+
+
+def test_l_installateur_windows_desinstalle_autostart_et_processus():
+    script = (PACKAGING / "checkmate.iss").read_text(encoding="utf-8")
+
+    assert "/IM checkmate.exe" in script
+    assert "/IM checkmate-ui.exe" in script
+    assert "DeleteRunKey" in script
+    assert "DeleteOldTask" in script
+
+
+def test_le_script_windows_compile_les_deux_binaires():
+    script = (PACKAGING / "build-windows.ps1").read_text(encoding="utf-8")
+
+    assert "--bin checkmate" in script
+    assert "--bin checkmate-ui" in script
+    assert "pyinstaller" not in script.lower()
+    assert "VERSION" in script
+
+
+def test_le_script_windows_verifie_installation_et_desinstallation():
+    script = (PACKAGING / "verify-installer.ps1").read_text(encoding="utf-8")
+
+    assert "/VERYSILENT" in script
+    assert "checkmate.exe" in script
+    assert "unins000.exe" in script
+    assert "CurrentVersion\\Run" in script
+    assert "Get-Process" in script
 
 
 def test_l_installateur_python_reste_disponible_pour_la_transition():

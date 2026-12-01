@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "watcher/packaging/checkmate.iss"
+      - "watcher/packaging/verify-installer.ps1"
       - ".github/workflows/installer.yml"
   workflow_dispatch:
 
@@ -25,7 +26,16 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force watcher\dist\CheckMate | Out-Null
-          Set-Content watcher\dist\CheckMate\CheckMate.exe "stub"
+          foreach ($name in @(
+            "checkmate.exe",
+            "checkmate-ui.exe",
+            "checkmate.ico",
+            "LICENSE",
+            "README.md",
+            "config.example.toml"
+          )) {
+            Set-Content (Join-Path "watcher\dist\CheckMate" $name) "stub"
+          }
 
       - name: Compiler
         shell: pwsh
