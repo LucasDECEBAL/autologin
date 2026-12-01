@@ -6,6 +6,11 @@
 //! le binaire lit l'API locale et affiche un resume. `--check` fait la meme
 //! chose et sort en erreur si le service est absent.
 
+// Une fenetre GPUI ne doit pas ouvrir de console sous Windows. Les commandes
+// internes (notify, autostart) sont lancees par le moteur et l'installeur, pas
+// par l'utilisateur.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 use checkmate_ui::app::{headless_summary, run, run_setup};
 use checkmate_ui::client::LiveBackend;
 
