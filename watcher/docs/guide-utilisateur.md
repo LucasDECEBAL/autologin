@@ -36,10 +36,10 @@ moment de signer, puis se referme.
    binaire natif manque, il s'ouvre dans ton navigateur.
 
 L'installeur crée un raccourci "CheckMate" dans le menu Démarrer. Le raccourci
-ouvre le tableau de bord. L'assistant installe le démarrage automatique à
+ouvre le tableau de bord. L'installeur active aussi le démarrage automatique à
 l'ouverture de session : une entrée `CheckMate` dans la clé `Run` de
-l'utilisateur. Le désactiver retire cette entrée, sans toucher au reste de la
-configuration.
+l'utilisateur. La désinstallation retire cette entrée, sans toucher au reste de
+la configuration.
 
 ## Installation sur Linux
 
@@ -49,16 +49,17 @@ Télécharge l'archive `CheckMate-linux-<version>.tar.gz`, extrais-la, puis :
 ./install.sh
 ```
 
-`uv` est requis : https://docs.astral.sh/uv/getting-started/installation/
+Aucun interpréteur Python n'est requis : l'archive contient les binaires
+`checkmate` et `checkmate-ui`.
 
-L'installateur installe l'application dans `~/.local/share/checkmate-watcher`,
-crée le service utilisateur systemd, ajoute une entrée **CheckMate** dans le menu
-des applications et lance l'onboarding si aucune configuration n'existe.
+L'installateur copie les deux binaires dans `~/.local/bin`, crée une
+configuration initiale dans `~/.config/checkmate-watcher/config.toml` si elle
+manque, et active l'unité systemd utilisateur
+(`checkmate-watcher.service`). La désactiver retire l'unité proprement :
 
-L'entrée du menu ouvre le tableau de bord dans une fenêtre native CheckMate. Si
-le binaire natif manque, le tableau de bord s'ouvre dans le navigateur.
-L'assistant installe un service utilisateur systemd
-(`checkmate-watcher.service`) ; le désactiver le retire proprement.
+```bash
+checkmate-ui autostart disable
+```
 
 ## Onboarding
 

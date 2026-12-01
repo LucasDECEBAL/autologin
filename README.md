@@ -100,14 +100,13 @@ signature et du respect des règles de ton école. Voir les
    signature de code n'est pas active : clique sur "Informations
    complémentaires", puis "Exécuter quand même".
 5. À la fin de l'installation, l'assistant de configuration s'ouvre dans une
-   fenêtre CheckMate native. Si WebView2 est absent, il s'ouvre dans ton
-   navigateur.
+   fenêtre CheckMate native.
 
 L'installeur crée un raccourci dans le menu Démarrer. Le raccourci ouvre le
 tableau de bord. Utilise "Reconfigurer" pour relancer l'assistant.
 
-L'assistant propose d'installer le démarrage automatique à l'ouverture de
-session ; la case est cochée par défaut.
+L'installeur active le démarrage automatique à l'ouverture de session ; la case
+est cochée par défaut et peut être décochée pendant l'installation.
 
 ### Mettre à jour
 
@@ -125,8 +124,8 @@ Linux, le service s'arrête, l'archive est déployée, puis le service redémarr
 En ligne de commande :
 
 ```bash
-checkmate-watcher update --check
-checkmate-watcher update --yes
+checkmate update check
+checkmate update now --yes
 ```
 
 ### Canal stable ou beta
@@ -162,12 +161,9 @@ la signature de code, pour ne pas exécuter un binaire non signé.
 ### Ce qu'il te faut
 
 - une distribution avec systemd
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) pour installer
-  les dépendances
 - Chromium, Google Chrome ou Microsoft Edge
-- pour la fenêtre native : PyGObject, GTK 3 et WebKit2. Sur Arch et Garuda,
-  `python-gobject` et `webkit2gtk-4.1` ; sur Debian et Ubuntu, `python3-gi` et
-  `gir1.2-webkit2-4.1`. Sans eux, le tableau de bord s'ouvre dans le navigateur.
+- aucune dépendance Python : l'archive contient les binaires `checkmate` et
+  `checkmate-ui`
 
 ### Les étapes
 
@@ -178,11 +174,11 @@ cd CheckMate-linux-<version>
 ./install.sh
 ```
 
-L'installateur installe l'application dans ton dossier utilisateur, crée le
-service qui démarre à la connexion, ajoute une entrée **CheckMate** dans le menu
-des applications, puis lance l'assistant si aucune configuration n'existe.
+L'installateur copie les binaires dans `~/.local/bin`, crée une configuration
+initiale dans `~/.config/checkmate-watcher/config.toml` si elle manque, et active
+le service utilisateur systemd qui démarre à la connexion.
 
-L'entrée du menu ouvre le tableau de bord dans une fenêtre CheckMate native.
+Le tableau de bord s'ouvre dans une fenêtre CheckMate native.
 
 ## L'assistant de configuration
 
