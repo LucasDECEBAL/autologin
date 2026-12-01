@@ -43,7 +43,6 @@ checkmate-watcher = "checkmate_watcher.cli:main"
 
 [dependency-groups]
 dev = [
-  "pyinstaller>=6.22.3",
   "pytest>=8",
   "ruff>=0.17.5",
 ]
