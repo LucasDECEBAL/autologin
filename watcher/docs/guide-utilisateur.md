@@ -269,6 +269,12 @@ arrière-plan. La configuration et la signature sont conservées.
 Le canal `stable` ne reçoit que les versions stables, le canal `beta` reçoit les
 betas. Une version installée n'est jamais rétrogradée automatiquement.
 
+Depuis une version `0.7.x`, la configuration, la signature, l'état et le mot de
+passe du trousseau sont conservés. Sous Windows, l'installeur supprime l'ancien
+bundle Python avant d'installer les binaires Rust. Sous Linux, l'ancien dossier
+`~/.local/share/checkmate-watcher` peut garder des fichiers Python inutilisés à
+côté des données : ils ne sont plus lus par le moteur Rust.
+
 ### Revenir à la version précédente
 
 Une mise à jour n'efface ni `config.toml`, ni la signature, ni l'état. Pour

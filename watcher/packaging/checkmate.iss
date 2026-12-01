@@ -40,6 +40,11 @@ Source: "..\dist\CheckMate\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\config.example.toml"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; Nettoyer les restes d'une installation PyInstaller 0.7.x lors d'une mise a jour.
+Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{app}\CheckMate.exe"
+
 [Icons]
 Name: "{userprograms}\CheckMate"; Filename: "{app}\checkmate-ui.exe"; Comment: "Ouvrir CheckMate"; AppUserModelID: "fr.checkmate.CheckMate"; IconFilename: "{app}\checkmate.ico"
 Name: "{userdesktop}\CheckMate"; Filename: "{app}\checkmate-ui.exe"; Tasks: desktopicon; AppUserModelID: "fr.checkmate.CheckMate"; IconFilename: "{app}\checkmate.ico"
@@ -106,7 +111,9 @@ begin
   if CurStep = ssInstall then
     KillRunningApp;
   { Mise a jour silencieuse uniquement : une installation interactive ouvre
-    deja l'assistant de configuration. }
-  if (CurStep = ssPostInstall) and WizardSilent then
+    deja l'assistant de configuration. La relance attend ssDone pour que la
+    section [Run] ait reecrit la cle d'autostart, y compris lors d'une mise a
+    jour depuis une installation 0.7.x qui l'avait supprimee. }
+  if (CurStep = ssDone) and WizardSilent then
     RelaunchApp;
 end;
