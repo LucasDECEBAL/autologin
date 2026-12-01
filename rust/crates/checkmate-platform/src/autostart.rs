@@ -42,7 +42,7 @@ impl AutostartSpec {
     #[cfg(not(target_os = "windows"))]
     pub fn command(&self) -> String {
         format!(
-            "{} --config {} run",
+            "{} run --config {}",
             quote(&self.executable),
             quote(&self.config)
         )
@@ -54,7 +54,7 @@ impl AutostartSpec {
     #[cfg(target_os = "windows")]
     pub fn command(&self) -> String {
         format!(
-            "\"{}\" --config \"{}\" run",
+            "\"{}\" run --config \"{}\"",
             self.executable.display(),
             self.config.display()
         )
@@ -371,13 +371,13 @@ mod tests {
             spec.command()
                 .contains("\"C:/Program Files/CheckMate/checkmate-watcher.exe\"")
         );
-        assert!(spec.command().contains("--config"));
-        assert!(spec.command().ends_with(" run"));
+        assert!(spec.command().contains("run --config"));
+        assert!(!spec.command().ends_with(" run"));
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn l_unite_reprend_le_modele_python() {
+    fn l_unite_lance_run_puis_config() {
         let unit = super::linux::contents_for(
             std::path::Path::new("/opt/checkmate/checkmate-watcher"),
             std::path::Path::new("/home/test/.config/checkmate-watcher/config.toml"),
@@ -385,19 +385,19 @@ mod tests {
         assert!(unit.contains("EnvironmentFile=-"));
         assert!(unit.contains("Restart=always"));
         assert!(unit.contains("WantedBy=graphical-session.target"));
-        assert!(unit.contains("ExecStart=/opt/checkmate/checkmate-watcher --config"));
+        assert!(unit.contains("ExecStart=/opt/checkmate/checkmate-watcher run --config"));
     }
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn la_commande_windows_reprend_le_modele_python() {
+    fn la_commande_windows_lance_run_puis_config() {
         let command = super::windows::command_for(
             std::path::Path::new(r"C:\CheckMate\checkmate-watcher.exe"),
             std::path::Path::new(r"C:\Users\test\config.toml"),
         );
         assert_eq!(
             command,
-            r#""C:\CheckMate\checkmate-watcher.exe" --config "C:\Users\test\config.toml" run"#
+            r#""C:\CheckMate\checkmate-watcher.exe" run --config "C:\Users\test\config.toml""#
         );
     }
 }
