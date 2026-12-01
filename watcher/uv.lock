@@ -129,7 +129,7 @@ wheels = [
 
 [[package]]
 name = "checkmate-watcher"
-version = "1.0.0b15"
+version = "1.0.0b16"
 source = { editable = "." }
 dependencies = [
     { name = "curl-cffi" },

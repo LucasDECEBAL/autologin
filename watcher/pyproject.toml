@@ -1,6 +1,6 @@
 [project]
 name = "checkmate-watcher"
-version = "1.0.0-beta.15"
+version = "1.0.0-beta.16"
 description = "Surveille CESAR Emineo et propose de signer l'emargement des qu'il s'ouvre"
 readme = "README.md"
 license = "MIT"
