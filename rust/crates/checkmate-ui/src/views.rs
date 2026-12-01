@@ -5,12 +5,12 @@
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    SharedString,
+    App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, div,
+    px,
 };
 
 use checkmate_core::actions::ActionKind;
-use checkmate_core::setup::{SetupStep, SignaturePoint, DAYS};
+use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
 use checkmate_core::status::StatusSnapshot;
 use checkmate_core::timefmt;
 
