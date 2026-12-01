@@ -5,12 +5,12 @@
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, div,
-    px,
+    div, px, App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    SharedString,
 };
 
 use checkmate_core::actions::ActionKind;
-use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
+use checkmate_core::setup::{SetupStep, SignaturePoint, DAYS};
 use checkmate_core::status::StatusSnapshot;
 use checkmate_core::timefmt;
 
@@ -363,11 +363,18 @@ fn counters_card(status: &StatusSnapshot, theme: &Theme) -> Div {
         )
 }
 
-fn events_card(status: &StatusSnapshot, theme: &Theme) -> Div {
-    let error = status
+fn visible_error(status: &StatusSnapshot) -> Option<String> {
+    if status.mode != "error" {
+        return None;
+    }
+    status
         .last_error_message
         .clone()
-        .filter(|message| !message.is_empty());
+        .filter(|message| !message.is_empty())
+}
+
+fn events_card(status: &StatusSnapshot, theme: &Theme) -> Div {
+    let error = visible_error(status);
     components::card(theme)
         .child(components::section_label(theme, "Derniers evenements"))
         .child(event_row(
@@ -1297,4 +1304,29 @@ fn counters_line(status: &StatusSnapshot) -> String {
 /// Points utilises par les tests d'apercu.
 pub fn preview_points(points: &[SignaturePoint]) -> Vec<(f32, f32)> {
     signature::fit_points(points, signature::PREVIEW_WIDTH, signature::PREVIEW_HEIGHT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_error;
+    use checkmate_core::status::StatusSnapshot;
+
+    fn status(mode: &str, message: Option<&str>) -> StatusSnapshot {
+        StatusSnapshot {
+            mode: mode.to_owned(),
+            last_error_message: message.map(str::to_owned),
+            ..StatusSnapshot::default()
+        }
+    }
+
+    #[test]
+    fn une_erreur_resolue_n_est_plus_affichee() {
+        assert!(visible_error(&status("active", Some("ancienne erreur"))).is_none());
+        assert!(visible_error(&status("outside", Some("ancienne erreur"))).is_none());
+        assert_eq!(
+            visible_error(&status("error", Some("erreur recente"))).as_deref(),
+            Some("erreur recente")
+        );
+        assert!(visible_error(&status("error", Some(""))).is_none());
+    }
 }
