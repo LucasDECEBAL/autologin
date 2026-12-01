@@ -52,6 +52,8 @@ def test_le_script_windows_compile_les_deux_binaires():
     assert "--bin checkmate-ui" in script
     assert "pyinstaller" not in script.lower()
     assert "VERSION" in script
+    assert "$entry.Source" in script
+    assert "$entry.Dest" in script
 
 
 def test_le_script_windows_verifie_installation_et_desinstallation():
