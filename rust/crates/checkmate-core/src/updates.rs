@@ -374,6 +374,8 @@ pub struct ReleaseChannel {
     pub expected_branch: String,
     pub prerelease: bool,
     pub version: String,
+    /// `python` pour les 0.x, `rust` a partir de 1.0.
+    pub family: String,
 }
 
 /// Valide un tag et rend le canal attendu.
@@ -412,11 +414,13 @@ pub fn channel_for_tag(tag: &str) -> Result<ReleaseChannel, String> {
         STABLE_CHANNEL
     };
     let expected_branch = if version.is_beta() { "beta" } else { "main" };
+    let family = if version.major >= 1 { "rust" } else { "python" };
     Ok(ReleaseChannel {
         name: name.to_owned(),
         expected_branch: expected_branch.to_owned(),
         prerelease: version.is_beta(),
         version: format!("{}.{}.{}", version.major, version.minor, version.patch),
+        family: family.to_owned(),
     })
 }
 
@@ -558,11 +562,23 @@ mod tests {
         assert_eq!(beta.name, "beta");
         assert_eq!(beta.expected_branch, "beta");
         assert!(beta.prerelease);
+        assert_eq!(beta.family, "python");
         let stable = channel_for_tag("watcher-v0.6.0").expect("stable");
         assert_eq!(stable.name, "stable");
         assert_eq!(stable.version, "0.6.0");
+        assert_eq!(stable.family, "python");
         assert!(channel_for_tag("v0.6.0").is_err());
         assert!(channel_for_tag("watcher-").is_err());
         assert!(channel_for_tag("watcher-v0.6.0-rc.1").is_err());
+    }
+
+    #[test]
+    fn la_famille_passe_au_rust_a_partir_de_1_0() {
+        let beta = channel_for_tag("watcher-v1.0.0-beta.13").expect("beta");
+        assert_eq!(beta.family, "rust");
+        assert_eq!(beta.name, "beta");
+        let stable = channel_for_tag("watcher-v1.2.3").expect("stable");
+        assert_eq!(stable.family, "rust");
+        assert_eq!(stable.name, "stable");
     }
 }
