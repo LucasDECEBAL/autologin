@@ -204,6 +204,13 @@ impl AppState {
     /// Actions visibles, avec l'installation quand une mise a jour est prete.
     pub fn dashboard_actions(&self) -> Vec<ActionKind> {
         let mut actions = ActionKind::dashboard_actions().to_vec();
+        let slot_finished = self
+            .status
+            .ready()
+            .is_some_and(|status| matches!(status.mode.as_str(), "signed" | "absent" | "outside"));
+        if slot_finished {
+            actions.retain(|action| *action != ActionKind::MarkSigned);
+        }
         if self.pending_update.is_some() {
             let after_check = actions
                 .iter()
@@ -563,7 +570,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::field_reassign_with_default)]
-    use super::{AppState, Effect, Field, FocusId, Key, Overlay, SetupStep};
+    use super::{AppState, Effect, Field, FocusId, Key, Loadable, Overlay, SetupStep};
     use checkmate_core::actions::ActionKind;
 
     #[test]
@@ -781,5 +788,27 @@ mod tests {
                 .dashboard_actions()
                 .contains(&ActionKind::InstallUpdate)
         );
+    }
+
+    fn status_with_mode(mode: &str) -> Loadable<checkmate_core::status::StatusSnapshot> {
+        Loadable::Ready(checkmate_core::status::StatusSnapshot {
+            mode: mode.to_owned(),
+            ..checkmate_core::status::StatusSnapshot::default()
+        })
+    }
+
+    #[test]
+    fn le_marquage_manuel_disparait_quand_le_creneau_est_fini() {
+        let mut state = AppState::default();
+        state.status = status_with_mode("active");
+        assert!(state.dashboard_actions().contains(&ActionKind::MarkSigned));
+
+        for mode in ["signed", "absent", "outside"] {
+            state.status = status_with_mode(mode);
+            assert!(
+                !state.dashboard_actions().contains(&ActionKind::MarkSigned),
+                "bouton encore visible en mode {mode}"
+            );
+        }
     }
 }

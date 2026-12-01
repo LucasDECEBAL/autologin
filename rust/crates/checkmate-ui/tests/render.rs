@@ -117,7 +117,8 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     draw(visual);
     assert!(visual.debug_bounds("dashboard").is_some());
     assert!(visual.debug_bounds("header").is_some());
-    for action in checkmate_core::actions::ActionKind::dashboard_actions() {
+    let actions = view.read_with(&visual.cx, |app, _| app.state.dashboard_actions());
+    for action in actions {
         let selector = match action {
             checkmate_core::actions::ActionKind::TestNotification => "action-test-notification",
             checkmate_core::actions::ActionKind::MarkSigned => "action-mark-signed",
@@ -230,10 +231,12 @@ fn le_focus_se_deplace_au_clavier(cx: &mut TestAppContext) {
     visual.update(|window, _| window.focus(&focus));
     visual.simulate_keystrokes("tab");
     view.update(&mut visual.cx, |app, _| {
+        // Le statut de reference est « signed » : le marquage manuel est
+        // masque, donc Tab passe directement a la verification des mises a jour.
         assert_eq!(
             app.state.focus,
             checkmate_ui::state::FocusId::DashboardAction(
-                checkmate_core::actions::ActionKind::MarkSigned
+                checkmate_core::actions::ActionKind::CheckUpdate
             )
         );
     });

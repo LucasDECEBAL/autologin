@@ -206,6 +206,10 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             logger.info("watcher", "arret demande");
             return 0;
         }
+        // Une commande externe (`mark-signed`, `state`) ecrit un autre
+        // StateStore : sans relecture, la boucle garde son instantane et ne
+        // voit jamais le creneau marque.
+        let _ = state.reload();
         if let Some(guard) = tray.as_mut() {
             guard.ensure_alive(logger);
         }

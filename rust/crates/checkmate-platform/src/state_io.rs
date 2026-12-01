@@ -241,4 +241,19 @@ mod tests {
         assert_eq!(reloaded.counter("stats.manual_signed"), 1);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn reload_voit_un_marquage_ecrit_par_un_autre_processus() {
+        let dir = directory("reload");
+        let path = dir.join("state.json");
+        let mut engine = StateStore::open(&path, DEFAULT_TTL);
+        let mut action = StateStore::open(&path, DEFAULT_TTL);
+        action
+            .mark_manual_signed(Some("2026-11-16#1"), "2026-11-16T13:30:00")
+            .expect("signature manuelle");
+        assert!(!engine.window_done("2026-11-16#1"));
+        engine.reload().expect("relecture");
+        assert!(engine.window_done("2026-11-16#1"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
