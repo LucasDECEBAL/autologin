@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import os
 import secrets
 import sys
 import tempfile
@@ -33,11 +32,10 @@ from .config import (
     save_config,
 )
 from .credentials import keyring_available, prefer_keyring, set_password
-from .file_io import write_private_json
 from .local_http import LocalError, LocalHandler
 from .local_http import create_server as _create_server
 from .notifications import Notifier
-from .paths import data_dir, default_env_path
+from .paths import default_env_path
 from .remote_selectors import with_remote_selectors
 from .schedule import (
     DAY_NAMES,
@@ -61,7 +59,6 @@ logger = logging.getLogger(__name__)
 
 MAX_BODY = 1_000_000
 MAX_TIMEOUT = 1800
-SETUP_RUNTIME_NAME = "setup-runtime.json"
 DAY_LABELS = {
     "mon": "Lun",
     "tue": "Mar",
@@ -557,43 +554,6 @@ def create_server(session: SetupSession) -> ThreadingHTTPServer:
     return _create_server(session, _Handler)
 
 
-def setup_runtime_path() -> Path:
-    return data_dir() / SETUP_RUNTIME_NAME
-
-
-def write_setup_runtime(
-    session: SetupSession, server: ThreadingHTTPServer
-) -> None:
-    """Publie le port et le jeton de l'assistant pour la coquille Rust.
-
-    Fichier prive, comme `runtime.json`. Python reste proprietaire : Rust le
-    lit et ne l'ecrit jamais.
-    """
-    path = setup_runtime_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "pid": os.getpid(),
-        "port": server.server_address[1],
-        "token": session.token,
-        "url": _setup_url(server, session.token),
-    }
-    write_private_json(path, payload)
-
-
-def remove_setup_runtime() -> None:
-    path = setup_runtime_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return
-    if not isinstance(data, dict) or data.get("pid") != os.getpid():
-        return
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        pass
-
-
 def _afficher_config_invalide(exc: Exception) -> None:
     print(f"Configuration invalide : {exc}")
 
@@ -638,7 +598,6 @@ def _start_setup_server(
     server = create_server(session)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    write_setup_runtime(session, server)
     return session, server
 
 
@@ -658,11 +617,8 @@ def _open_setup_browser(url: str, session: SetupSession) -> bool:
 
 
 def _stop_setup_server(server: ThreadingHTTPServer) -> None:
-    try:
-        server.shutdown()
-        server.server_close()
-    finally:
-        remove_setup_runtime()
+    server.shutdown()
+    server.server_close()
 
 
 def _wait_for_setup(
@@ -700,12 +656,30 @@ def _serve_setup(
     return _await_setup_result(session, server, timeout)
 
 
+def _delegate_to_native(config_path: Path, timeout: int) -> int | None:
+    """Lance l'assistant natif quand le binaire est present.
+
+    Le paquet 1.x ne contient plus Python : son assistant vit dans
+    `checkmate-ui --setup`. Les paquets 0.x sans binaire gardent le serveur
+    HTTP ci-dessous et sa page web.
+    """
+    process = native_ui.run(
+        "--setup", "--config", str(config_path), timeout=timeout
+    )
+    if process is None:
+        return None
+    return 0 if process.returncode == 0 else 1
+
+
 def run_setup(
     config_path: Path,
     *,
     open_browser: bool = True,
     timeout: int = MAX_TIMEOUT,
 ) -> int:
+    delegated = _delegate_to_native(config_path, timeout)
+    if delegated is not None:
+        return delegated
     config, error = _load_setup_config(config_path)
     if error is not None:
         return error
