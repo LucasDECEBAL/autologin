@@ -148,14 +148,14 @@ pub const DAYS: [(&str, &str); 7] = [
 ];
 
 /// Creneaux par defaut, comme `schedule.DEFAULT_WINDOWS`.
-pub const DEFAULT_WINDOWS: [&str; 2] = ["08:00-12:30", "13:30-17:30"];
+pub const DEFAULT_WINDOWS: [&str; 2] = ["09:00-12:00", "13:30-16:30"];
 
 /// Jours par defaut, comme `schedule.DEFAULT_DAYS`.
 pub const DEFAULT_DAYS: [&str; 5] = ["mon", "tue", "wed", "thu", "fri"];
 
 #[cfg(test)]
 mod tests {
-    use super::{PointKind, SetupStep, SignaturePoint};
+    use super::{DEFAULT_DAYS, DEFAULT_WINDOWS, PointKind, SetupStep, SignaturePoint};
 
     #[test]
     fn les_etapes_se_suivent() {
@@ -167,6 +167,12 @@ mod tests {
         );
         assert_eq!(SetupStep::Presentation.previous(), None);
         assert_eq!(SetupStep::Signature.index(), 2);
+    }
+
+    #[test]
+    fn les_valeurs_par_defaut_suivent_le_planning() {
+        assert_eq!(DEFAULT_DAYS, crate::schedule::DEFAULT_DAYS);
+        assert_eq!(DEFAULT_WINDOWS, crate::schedule::DEFAULT_WINDOWS);
     }
 
     #[test]
