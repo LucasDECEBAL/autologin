@@ -24,7 +24,7 @@ use crate::http::Http;
 use crate::paths;
 use crate::releases_io;
 use crate::state_io::StateStore;
-use crate::{config_io, notify, release_notes_io, signature_helper};
+use crate::{config_io, notify, release_notes_io};
 
 const TOKEN_HEADER: &str = "x-checkmate-token";
 const RUNTIME_NAME: &str = "runtime.json";
@@ -425,7 +425,7 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             }))
         }
         "configure" => {
-            spawn_python(&["setup"])?;
+            spawn_setup()?;
             Ok(json!({"status": "ok", "message": "Assistant de configuration ouvert."}))
         }
         "open-logs" => {
@@ -523,15 +523,11 @@ fn check_update(context: &ActionContext) -> Result<Value, (u16, String)> {
     }))
 }
 
-fn spawn_python(arguments: &[&str]) -> Result<(), (u16, String)> {
-    let Some(python) = signature_helper::resolve_interpreter() else {
-        return Err((500, "interpreteur Python introuvable".to_owned()));
+fn spawn_setup() -> Result<(), (u16, String)> {
+    let Some(binary) = crate::ui_binary() else {
+        return Err((500, "checkmate-ui introuvable".to_owned()));
     };
-    spawn_detached(
-        std::ffi::OsStr::new(&python),
-        &[&["-m", "checkmate_watcher"], arguments].concat(),
-    )
-    .map_err(|error| {
+    spawn_detached(binary.as_os_str(), &["--setup"]).map_err(|error| {
         (
             500,
             format!("lancement de l'assistant impossible : {error}"),
