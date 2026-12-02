@@ -128,10 +128,16 @@ l'icône, sans laisser de processus en arrière-plan.
 ## Modifier la configuration
 
 Depuis le tableau de bord, clique sur "Reconfigurer". L'assistant s'ouvre dans
-un nouvel onglet. Après l'avoir terminé, quitte CheckMate puis relance-le depuis
-le menu Démarrer pour appliquer les changements.
+une fenêtre dédiée. Après l'avoir terminé, quitte CheckMate puis relance-le
+depuis le menu Démarrer pour appliquer les changements.
 
-En terminal, sur Linux :
+En terminal :
+
+```bash
+checkmate setup
+```
+
+Sur une installation 0.x encore servie par Python :
 
 ```bash
 checkmate-watcher setup
