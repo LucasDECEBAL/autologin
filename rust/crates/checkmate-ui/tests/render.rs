@@ -21,7 +21,7 @@ use checkmate_core::setup::{
 };
 use checkmate_core::status::{ActionResult, StatusSnapshot};
 use checkmate_ui::app::CheckmateApp;
-use checkmate_ui::client::{ApiError, Backend};
+use checkmate_ui::client::{ApiError, Backend, SetupBackend};
 use checkmate_ui::state::{FormState, Loadable, Overlay};
 use checkmate_ui::views;
 
@@ -47,6 +47,9 @@ impl Backend for Fake {
             ..ActionResult::default()
         })
     }
+}
+
+impl SetupBackend for Fake {
     fn setup_state(&self) -> Result<SetupState, ApiError> {
         Ok(Self::setup())
     }
@@ -76,7 +79,8 @@ impl Backend for Fake {
 type Harness<'a> = (gpui::Entity<CheckmateApp>, &'a mut gpui::VisualTestContext);
 
 fn harness(cx: &mut TestAppContext) -> Harness<'_> {
-    let (view, visual) = cx.add_window_view(|_, cx| CheckmateApp::with_backend(cx, Arc::new(Fake)));
+    let (view, visual) =
+        cx.add_window_view(|_, cx| CheckmateApp::with_backend(cx, Arc::new(Fake), Arc::new(Fake)));
     view.update(&mut visual.cx, |app, cx| {
         app.state.status = Loadable::Ready(Fake::status());
         app.state.ensure_focus();

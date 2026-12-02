@@ -1,8 +1,9 @@
-//! Client typé de l'API locale ecrite par Python.
+//! Client typé du tableau de bord ecrit par le moteur.
 //!
-//! T1 : Python reste proprietaire de `runtime.json`, `config.toml` et
-//! `state.json`. La coquille Rust lit `runtime.json`, envoie le jeton dans
-//! `X-CheckMate-Token` et ne persiste rien.
+//! Le moteur publie `runtime.json` et l'API locale ; la coquille Rust lit ce
+//! fichier, envoie le jeton dans `X-CheckMate-Token` et ne persiste rien. Depuis
+//! T6, l'assistant de configuration ne passe plus par un serveur Python : il
+//! est porte par `native_setup`.
 
 use std::fmt;
 use std::io::Read;
@@ -11,9 +12,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
-use checkmate_core::setup::{
-    Credentials, FinishPayload, SchedulePayload, SetupResult, SetupState, SignaturePayload,
-};
 use checkmate_core::status::{ActionResult, StatusSnapshot};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -95,6 +93,8 @@ pub enum ApiError {
     Rejected { status: u16, message: String },
     /// Reponse illisible.
     Decode(String),
+    /// Etape de configuration refusee, avec un message deja lisible.
+    Setup(String),
 }
 
 impl ApiError {
@@ -114,7 +114,7 @@ impl ApiError {
             }
             Self::RuntimeInvalid(_) => "Le fichier d'etat local est illisible. Relance CheckMate.",
             Self::Unauthorized => "Le jeton local a ete refuse. Relance CheckMate.",
-            Self::Rejected { .. } | Self::Decode(_) => "",
+            Self::Rejected { .. } | Self::Decode(_) | Self::Setup(_) => "",
         }
     }
 }
@@ -125,7 +125,9 @@ impl fmt::Display for ApiError {
             Self::RuntimeMissing(path) => {
                 write!(formatter, "service arrete : {} absent", path.display())
             }
-            Self::RuntimeInvalid(message) => write!(formatter, "{message}"),
+            Self::RuntimeInvalid(message) | Self::Setup(message) => {
+                write!(formatter, "{message}")
+            }
             Self::RuntimeStale(pid) => {
                 write!(formatter, "service arrete : processus {pid} disparu")
             }
@@ -139,40 +141,63 @@ impl fmt::Display for ApiError {
 
 impl std::error::Error for ApiError {}
 
-/// Operations exposees a l'interface.
+/// Tableau de bord : instantane et actions.
 ///
 /// Une implementation de test remplace l'API locale sans ouvrir de socket.
 pub trait Backend: Send + Sync + 'static {
     fn status(&self) -> Result<StatusSnapshot, ApiError>;
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError>;
-    fn setup_state(&self) -> Result<SetupState, ApiError>;
-    fn test_login(&self, credentials: &Credentials) -> Result<SetupResult, ApiError>;
-    fn save_credentials(&self, credentials: &Credentials) -> Result<SetupResult, ApiError>;
-    fn save_signature(&self, payload: &SignaturePayload) -> Result<SetupResult, ApiError>;
-    fn import_signature(&self, raw: serde_json::Value) -> Result<SetupResult, ApiError>;
-    fn save_schedule(&self, payload: &SchedulePayload) -> Result<SetupResult, ApiError>;
-    fn test_notification(&self) -> Result<SetupResult, ApiError>;
-    fn finish_setup(&self, payload: &FinishPayload) -> Result<SetupResult, ApiError>;
 }
 
-/// Client HTTP des deux serveurs locaux de Python.
+/// Operations de l'assistant de configuration.
+///
+/// Porte par `native_setup` depuis T6 : l'assistant ne depend plus d'un serveur
+/// Python ni de `setup-runtime.json`.
+pub trait SetupBackend: Send + Sync + 'static {
+    fn setup_state(&self) -> Result<checkmate_core::setup::SetupState, ApiError>;
+    fn test_login(
+        &self,
+        credentials: &checkmate_core::setup::Credentials,
+    ) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+    fn save_credentials(
+        &self,
+        credentials: &checkmate_core::setup::Credentials,
+    ) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+    fn save_signature(
+        &self,
+        payload: &checkmate_core::setup::SignaturePayload,
+    ) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+    fn import_signature(
+        &self,
+        raw: serde_json::Value,
+    ) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+    fn save_schedule(
+        &self,
+        payload: &checkmate_core::setup::SchedulePayload,
+    ) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+    fn test_notification(&self) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+    fn finish_setup(
+        &self,
+        payload: &checkmate_core::setup::FinishPayload,
+    ) -> Result<checkmate_core::setup::SetupResult, ApiError>;
+}
+
+/// Client HTTP du tableau de bord.
 #[derive(Debug, Clone)]
 pub struct LiveBackend {
     runtime_path: PathBuf,
-    setup_runtime_path: PathBuf,
     agent: ureq::Agent,
 }
 
 impl LiveBackend {
-    /// Construit le client a partir des chemins ecrits par Python.
-    pub fn new(runtime_path: PathBuf, setup_runtime_path: PathBuf) -> Self {
+    /// Construit le client a partir du chemin de `runtime.json`.
+    pub fn new(runtime_path: PathBuf) -> Self {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(ACTION_TIMEOUT))
             .build();
         Self {
             runtime_path,
-            setup_runtime_path,
             agent: config.into(),
         }
     }
@@ -181,17 +206,11 @@ impl LiveBackend {
     pub fn discover() -> Self {
         Self::new(
             checkmate_platform::runtime_path().unwrap_or_else(|| PathBuf::from("runtime.json")),
-            checkmate_platform::setup_runtime_path()
-                .unwrap_or_else(|| PathBuf::from("setup-runtime.json")),
         )
     }
 
     fn status_runtime(&self) -> Result<RuntimeFile, ApiError> {
         RuntimeFile::load(&self.runtime_path)
-    }
-
-    fn setup_runtime(&self) -> Result<RuntimeFile, ApiError> {
-        RuntimeFile::load(&self.setup_runtime_path)
     }
 
     fn get<T: DeserializeOwned>(&self, runtime: &RuntimeFile, path: &str) -> Result<T, ApiError> {
@@ -225,15 +244,6 @@ impl LiveBackend {
     fn dashboard_action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError> {
         let runtime = self.status_runtime()?;
         self.post(&runtime, "/action", request)
-    }
-
-    fn setup_action<T: DeserializeOwned, B: serde::Serialize>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> Result<T, ApiError> {
-        let runtime = self.setup_runtime()?;
-        self.post(&runtime, path, body)
     }
 }
 
@@ -300,39 +310,6 @@ impl Backend for LiveBackend {
 
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError> {
         self.dashboard_action(request)
-    }
-
-    fn setup_state(&self) -> Result<SetupState, ApiError> {
-        let runtime = self.setup_runtime()?;
-        self.get(&runtime, "/state")
-    }
-
-    fn test_login(&self, credentials: &Credentials) -> Result<SetupResult, ApiError> {
-        self.setup_action("/test-login", credentials)
-    }
-
-    fn save_credentials(&self, credentials: &Credentials) -> Result<SetupResult, ApiError> {
-        self.setup_action("/credentials", credentials)
-    }
-
-    fn save_signature(&self, payload: &SignaturePayload) -> Result<SetupResult, ApiError> {
-        self.setup_action("/signature", payload)
-    }
-
-    fn import_signature(&self, raw: serde_json::Value) -> Result<SetupResult, ApiError> {
-        self.setup_action("/import-signature", &serde_json::json!({ "raw": raw }))
-    }
-
-    fn save_schedule(&self, payload: &SchedulePayload) -> Result<SetupResult, ApiError> {
-        self.setup_action("/schedule", payload)
-    }
-
-    fn test_notification(&self) -> Result<SetupResult, ApiError> {
-        self.setup_action("/test-notification", &serde_json::json!({}))
-    }
-
-    fn finish_setup(&self, payload: &FinishPayload) -> Result<SetupResult, ApiError> {
-        self.setup_action("/finish", payload)
     }
 }
 
@@ -449,7 +426,7 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
         });
 
-        let backend = super::LiveBackend::new(runtime, dir.join("setup-runtime.json"));
+        let backend = super::LiveBackend::new(runtime);
         let status = backend.status().unwrap();
         assert_eq!(status.mode, "signed");
         assert_eq!(status.counters.signed, 12);
@@ -474,7 +451,7 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
         });
 
-        let backend = super::LiveBackend::new(runtime, dir.join("setup-runtime.json"));
+        let backend = super::LiveBackend::new(runtime);
         let error = backend
             .action(&checkmate_core::actions::ActionRequest::new(
                 checkmate_core::actions::ActionKind::TestNotification,
@@ -507,7 +484,7 @@ mod tests {
                 .unwrap();
         });
 
-        let backend = super::LiveBackend::new(runtime, dir.join("setup-runtime.json"));
+        let backend = super::LiveBackend::new(runtime);
         assert_eq!(backend.status().unwrap_err(), ApiError::Unauthorized);
         worker.join().unwrap();
     }
