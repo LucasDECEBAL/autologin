@@ -1,4 +1,4 @@
-//! Confirmation de signature : texte, succes et disparition du bouton.
+//! Confirmation de signature : texte, succes et verification du bouton.
 //!
 //! Port de `is_success_confirmation`, `_confirmation_text` et
 //! `_wait_for_confirmation`. Un message qui ne contient aucun mot de succes
