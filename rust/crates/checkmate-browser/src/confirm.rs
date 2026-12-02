@@ -1,8 +1,8 @@
 //! Confirmation de signature : texte, succes et disparition du bouton.
 //!
-//! Port de `is_success_confirmation`, `_confirmation_text`,
-//! `_wait_for_confirmation` et `_wait_for_hidden`. Un message qui ne contient
-//! aucun mot de succes est un echec, meme si la page a change.
+//! Port de `is_success_confirmation`, `_confirmation_text` et
+//! `_wait_for_confirmation`. Un message qui ne contient aucun mot de succes
+//! est un echec, meme si la page a change.
 
 use std::time::{Duration, Instant};
 
@@ -91,15 +91,6 @@ pub async fn wait_confirmation(
             ));
         }
     }
-}
-
-/// Attend que le bouton d'emargement disparaisse.
-pub async fn wait_button_gone(
-    page: &Page,
-    selectors: &[String],
-    timeout: Duration,
-) -> Result<bool, BrowserError> {
-    session::wait_hidden(page, selectors, timeout).await
 }
 
 #[cfg(test)]

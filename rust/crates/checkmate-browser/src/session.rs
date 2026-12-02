@@ -105,24 +105,6 @@ pub async fn wait_visible(
     }
 }
 
-/// Attend qu'aucun selecteur ne soit plus visible.
-pub async fn wait_hidden(
-    page: &Page,
-    selectors: &[String],
-    timeout: Duration,
-) -> Result<bool, BrowserError> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if first_visible(page, selectors).await?.is_none() {
-            return Ok(true);
-        }
-        if Instant::now() >= deadline {
-            return Ok(false);
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-}
-
 /// Navigue et attend l'etat `interactive`, comme `domcontentloaded`.
 pub async fn navigate(page: &Page, url: &str) -> Result<(), BrowserError> {
     let params = NavigateParams::new(url);
@@ -140,7 +122,7 @@ pub async fn navigate(page: &Page, url: &str) -> Result<(), BrowserError> {
     wait_interactive(page, NAVIGATION_TIMEOUT).await
 }
 
-async fn wait_interactive(page: &Page, timeout: Duration) -> Result<(), BrowserError> {
+pub(crate) async fn wait_interactive(page: &Page, timeout: Duration) -> Result<(), BrowserError> {
     let deadline = Instant::now() + timeout;
     loop {
         let state = evaluate(page, READY_STATE_JS, Vec::new()).await?;

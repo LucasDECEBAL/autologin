@@ -2,8 +2,8 @@
 //!
 //! Port de `CesarSession.open`, `login`, `check`/`_sign` et des garde-fous de
 //! `sign`: connexion si necessaire, bouton, canvas, overlay, trace, mesure
-//! d'encre, confirmation et disparition du bouton. Le navigateur est toujours
-//! ferme, y compris sur erreur.
+//! d'encre, confirmation et verification par rafraichissement. Le navigateur
+//! est toujours ferme, y compris sur erreur.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -29,8 +29,8 @@ pub const CANVAS_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SAVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Delai de confirmation apres le clic.
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(15);
-/// Delai de disparition du bouton d'emargement.
-pub const HIDDEN_TIMEOUT: Duration = Duration::from_secs(15);
+/// Delai avant de rafraichir pour verifier la signature.
+pub const RELOAD_VERIFY_DELAY: Duration = Duration::from_secs(1);
 /// Delai de connexion après navigation.
 pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -319,15 +319,8 @@ async fn sign_canvas(
             "confirmation inattendue du site : {confirmation}"
         )));
     }
-    let hidden = confirm::wait_button_gone(
-        page,
-        &options.config.selectors.attendance_button,
-        HIDDEN_TIMEOUT,
-    )
-    .await?;
-    if !hidden {
-        verify_after_reload(page, options).await?;
-    }
+    tokio::time::sleep(RELOAD_VERIFY_DELAY).await;
+    verify_after_reload(page, options).await?;
     Ok(Outcome::signed_with(confirmation))
 }
 
@@ -396,12 +389,14 @@ async fn draw_checked(
 }
 
 async fn verify_after_reload(page: &Page, options: &SignOptions) -> Result<(), BrowserError> {
-    let _ = page.reload().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    page.reload()
+        .await
+        .map_err(|error| BrowserError::new(format!("rafraichissement impossible : {error}")))?;
+    session::wait_interactive(page, session::NAVIGATION_TIMEOUT).await?;
     let still = session::first_visible(page, &options.config.selectors.attendance_button).await?;
     if still.is_some() {
         return Err(BrowserError::new(
-            "bouton d'emargement toujours visible 15 s apres la signature",
+            "bouton d'emargement toujours visible apres rafraichissement",
         ));
     }
     Ok(())
