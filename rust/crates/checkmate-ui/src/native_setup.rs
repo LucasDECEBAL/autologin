@@ -365,8 +365,8 @@ mod tests {
     fn config_text(root: &std::path::Path, password: Option<&str>) -> String {
         use std::fmt::Write as _;
 
-        let signature = root.join("signature.json").display().to_string();
-        let state = root.join("state.json").display().to_string();
+        let signature = toml_path(&root.join("signature.json"));
+        let state = toml_path(&root.join("state.json"));
         let mut text = format!(
             "[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"eleve\"\n\
              keyring_service = \"checkmate-test-{}-{}\"\n",
@@ -381,6 +381,10 @@ mod tests {
             "\n[signature]\nfile = \"{signature}\"\n\n[watcher]\nstate_file = \"{state}\"\n"
         );
         text
+    }
+
+    fn toml_path(path: &std::path::Path) -> String {
+        path.display().to_string().replace('\\', "\\\\")
     }
 
     fn points() -> SignaturePayload {
