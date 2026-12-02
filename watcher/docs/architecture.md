@@ -43,7 +43,7 @@ active, et vers les messages diffuses si `[broadcast]` reste active.
 | `status_server.py` | serveur HTTP local du tableau de bord (`/api/status`, `/api/action`) et fichier `runtime.json` |
 | `status_ui.py` | page HTML du tableau de bord |
 | `status_data.py` | construction de l'instantane affiche par le tableau de bord |
-| `setup_server.py` | serveur HTTP local de l'onboarding (`/api/state`, `/api/test-login`, `/api/signature`, `/api/schedule`, `/api/finish`, etc.) |
+| `setup_server.py` | serveur HTTP local de l'onboarding Python, repli des paquets 0.x sans binaire natif |
 | `setup_ui.py` | page HTML de l'onboarding |
 | `window.py` | fenetre native pywebview, avec repli navigateur |
 | `tray.py`, `sni.py` | icone de notification : `pystray` et StatusNotifierItem Linux |
@@ -154,8 +154,10 @@ navigateur si le moteur natif manque.
   verification et installation d'une mise a jour, reconfiguration, logs, arret).
   Le port et le jeton sont publies dans `runtime.json` pour que `ui/` et la CLI
   puissent s'y connecter.
-- `setup_server.py` porte l'onboarding : test de connexion CESAR, capture ou
-  import de signature, planning, test de notification, demarrage automatique.
+- `setup_server.py` garde l'onboarding web des paquets 0.x sans binaire natif.
+  Depuis T6, `checkmate-ui --setup` porte le meme parcours en Rust
+  (`native_setup.rs`) : test de connexion, identifiants, signature, planning,
+  notification et demarrage automatique, sans `setup-runtime.json`.
 
 ## Mises a jour
 
@@ -313,8 +315,9 @@ qui ne depend plus de cette combinaison.
 ### Lancement
 
 `window.open_url` et `checkmate status` essaient d'abord la coquille native
-(`native_ui.open_dashboard`). L'assistant lance `checkmate-ui --setup` apres
-avoir publie `setup-runtime.json`. La recherche du binaire suit cet ordre :
+(`native_ui.open_dashboard`). L'assistant lance `checkmate-ui --setup` : la
+fenetre lit et ecrit elle-meme `config.toml` et la signature, sans serveur
+intermediaire ni `setup-runtime.json`. La recherche du binaire suit cet ordre :
 `CHECKMATE_UI_BINARY`, dossier de l'executable Python, dossier de l'application
 installee, `rust/target/release` puis `debug`, et enfin `PATH`.
 
@@ -337,8 +340,11 @@ et `checkmate-ui`, qui porte la fenetre, l'icone et les integrations systeme.
 
 L'application Python reste maintenue dans `watcher/` pendant la transition, mais
 elle n'est plus livree par les installeurs. L'assistant de configuration GPUI
-s'appuie encore sur le service Python `setup_server.py` ; son portage natif est
-suivi dans [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
+est natif depuis T6 : il ne depend ni de `setup_server.py` ni d'un interpreteur
+Python, et l'ancien service web ne sert plus que de repli aux paquets 0.x.
+
+Les tailles d'artefacts et le démarrage comparés sont publiés dans
+[`mesures-1.0.md`](mesures-1.0.md).
 
 ### Accessibilite
 

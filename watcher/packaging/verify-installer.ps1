@@ -48,6 +48,8 @@ foreach ($name in @(
 Assert-True (Test-Path (Join-Path $AppDir "unins000.exe")) "desinstalleur absent"
 Assert-True (Test-Path $Shortcut) "raccourci menu demarrer absent"
 Assert-True (-not (Test-Path (Join-Path $AppDir "_internal"))) "ancien bundle PyInstaller encore present"
+$python = Get-ChildItem $AppDir -Recurse -Filter "*.py" -File
+Assert-True (-not $python) "fichier Python installe"
 
 $command = Test-RunValue
 Assert-True ($command -ne $null) "valeur Run absente"

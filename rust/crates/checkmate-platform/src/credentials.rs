@@ -45,16 +45,35 @@ pub fn get_password(service: &str, username: &str) -> Option<String> {
     fallback_get(service, username)
 }
 
-/// Ecrit un mot de passe. Rend `true` si une source a accepte la valeur.
-pub fn set_password(service: &str, username: &str, password: &str) -> bool {
+/// Emplacement qui a accepte le mot de passe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreTarget {
+    /// Trousseau du systeme.
+    Keyring,
+    /// Repli local chiffre.
+    Fallback,
+}
+
+/// Ecrit un mot de passe et indique l'emplacement retenu.
+///
+/// Le trousseau est essaye d'abord ; s'il refuse l'ecriture, le repli chiffre
+/// prend le relais. Rend `None` si aucune source n'a accepte la valeur.
+pub fn store_password(service: &str, username: &str, password: &str) -> Option<StoreTarget> {
     if let Ok(entry) = entry(service, username)
         && entry.set_password(password).is_ok()
         && entry.get_password().ok().as_deref() == Some(password)
     {
         let _ = fallback_delete(service, username);
-        return true;
+        return Some(StoreTarget::Keyring);
     }
-    fallback_set(service, username, password).is_ok()
+    fallback_set(service, username, password)
+        .ok()
+        .map(|()| StoreTarget::Fallback)
+}
+
+/// Ecrit un mot de passe. Rend `true` si une source a accepte la valeur.
+pub fn set_password(service: &str, username: &str, password: &str) -> bool {
+    store_password(service, username, password).is_some()
 }
 
 /// Supprime un mot de passe des deux sources.

@@ -483,8 +483,11 @@ bord, onboarding et mises à jour.
 En résumé, `watcher.py` porte la boucle, `http_session.py` détecte les
 émargements en HTTP léger, `cesar.py` pilote la signature dans Chrome,
 `browser.py` choisit le navigateur, `schedule.py` décide des créneaux,
-`status_server.py` et `setup_server.py` servent les interfaces locales, et
-`self_update.py` installe les mises à jour vérifiées.
+`status_server.py` sert le tableau de bord local, et `self_update.py` installe
+les mises à jour vérifiées. Depuis la version 1.0, les binaires Rust
+`checkmate` et `checkmate-ui` remplacent l'application Python dans les
+installeurs ; l'assistant de configuration est natif et ne demande ni Python,
+ni `setup_server.py`.
 
 ## Développement
 

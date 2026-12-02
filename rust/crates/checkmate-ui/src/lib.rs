@@ -6,6 +6,7 @@
 pub mod app;
 pub mod client;
 pub mod components;
+pub mod native_setup;
 pub mod signature;
 pub mod state;
 pub mod theme;

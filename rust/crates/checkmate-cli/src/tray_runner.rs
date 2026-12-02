@@ -140,48 +140,6 @@ mod tests {
         ) -> Result<checkmate_core::status::ActionResult, ApiError> {
             Err(ApiError::Unreachable("test".to_owned()))
         }
-        fn setup_state(&self) -> Result<checkmate_core::setup::SetupState, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn test_login(
-            &self,
-            _: &checkmate_core::setup::Credentials,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn save_credentials(
-            &self,
-            _: &checkmate_core::setup::Credentials,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn save_signature(
-            &self,
-            _: &checkmate_core::setup::SignaturePayload,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn import_signature(
-            &self,
-            _: serde_json::Value,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn save_schedule(
-            &self,
-            _: &checkmate_core::setup::SchedulePayload,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn test_notification(&self) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
-        fn finish_setup(
-            &self,
-            _: &checkmate_core::setup::FinishPayload,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Err(ApiError::Unreachable("test".to_owned()))
-        }
     }
 
     struct EtatFactice(AtomicU32);
@@ -200,48 +158,6 @@ mod tests {
             _: &checkmate_core::actions::ActionRequest,
         ) -> Result<checkmate_core::status::ActionResult, ApiError> {
             Ok(checkmate_core::status::ActionResult::default())
-        }
-        fn setup_state(&self) -> Result<checkmate_core::setup::SetupState, ApiError> {
-            Ok(checkmate_core::setup::SetupState::default())
-        }
-        fn test_login(
-            &self,
-            _: &checkmate_core::setup::Credentials,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
-        }
-        fn save_credentials(
-            &self,
-            _: &checkmate_core::setup::Credentials,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
-        }
-        fn save_signature(
-            &self,
-            _: &checkmate_core::setup::SignaturePayload,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
-        }
-        fn import_signature(
-            &self,
-            _: serde_json::Value,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
-        }
-        fn save_schedule(
-            &self,
-            _: &checkmate_core::setup::SchedulePayload,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
-        }
-        fn test_notification(&self) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
-        }
-        fn finish_setup(
-            &self,
-            _: &checkmate_core::setup::FinishPayload,
-        ) -> Result<checkmate_core::setup::SetupResult, ApiError> {
-            Ok(checkmate_core::setup::SetupResult::default())
         }
     }
 

@@ -1,9 +1,9 @@
 //! Ligne de commande `checkmate` analysee par clap.
 //!
 //! Les commandes de service de la tranche T3 gardent leur implementation
-//! existante et passent par `commands::run`. `run`, `status` et `self-test`
-//! sont decrits ici ; `capture` et `setup` deleguent encore a l'outil Python
-//! embarque jusqu'a la tranche T6.
+//! existante et passent par `commands::run`. `run`, `status`, `self-test` et
+//! `setup` sont decrits ici ; `capture` delegue encore a l'outil Python
+//! embarque, reserve aux mainteneurs.
 
 use std::path::{Path, PathBuf};
 
@@ -57,12 +57,8 @@ pub enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Ouvre l'assistant de configuration Python
-    Setup {
-        /// Arguments transmis a l'assistant Python
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
+    /// Ouvre l'assistant de configuration natif
+    Setup(SetupArgs),
     /// Commande de service heritee de la tranche T3
     #[command(external_subcommand)]
     External(Vec<String>),
@@ -106,6 +102,17 @@ pub struct StatusArgs {
     /// Fichier d'etat JSON
     #[arg(long, value_name = "FICHIER")]
     pub state: Option<PathBuf>,
+}
+
+/// `checkmate setup`.
+#[derive(Debug, clap::Args)]
+pub struct SetupArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Accepte pour compatibilite : la fenetre native n'ouvre pas de navigateur
+    #[arg(long, hide = true)]
+    pub no_browser: bool,
 }
 
 /// `checkmate migrate`.
@@ -192,7 +199,7 @@ pub fn run(arguments: Vec<String>) -> i32 {
         Some(Command::MarkSigned(args)) => mark_signed(&args),
         Some(Command::Migrate(args)) => migrate(&args),
         Some(Command::Capture { args }) => delegate("capture", &args),
-        Some(Command::Setup { args }) => delegate("setup", &args),
+        Some(Command::Setup(args)) => setup(&args),
         Some(Command::External(args)) => commands::run(&args),
     }
 }
@@ -350,6 +357,25 @@ fn migrate(args: &MigrateArgs) -> i32 {
     }
 }
 
+fn setup(args: &SetupArgs) -> i32 {
+    let Some(binary) = checkmate_platform::ui_binary() else {
+        eprintln!("checkmate-ui introuvable a cote de l'executable.");
+        return 1;
+    };
+    let mut command = std::process::Command::new(binary);
+    command.arg("--setup");
+    if let Some(config) = &args.config {
+        command.arg("--config").arg(config);
+    }
+    match command.status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(error) => {
+            eprintln!("assistant natif indisponible : {error}");
+            1
+        }
+    }
+}
+
 fn delegate(command: &str, arguments: &[String]) -> i32 {
     let python = std::env::var("CHECKMATE_PYTHON").unwrap_or_else(|_| {
         if cfg!(windows) {
@@ -424,6 +450,17 @@ mod tests {
         let cli = Cli::parse_from(["checkmate", "config", "show"]);
         match cli.command {
             Some(Command::External(args)) => assert_eq!(args, ["config", "show"]),
+            other => panic!("commande inattendue : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn analyse_setup_et_sa_configuration() {
+        let cli = Cli::parse_from(["checkmate", "setup", "--config", "/tmp/config.toml"]);
+        match cli.command {
+            Some(Command::Setup(args)) => {
+                assert_eq!(args.config, Some(PathBuf::from("/tmp/config.toml")));
+            }
             other => panic!("commande inattendue : {other:?}"),
         }
     }

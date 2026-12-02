@@ -16,8 +16,9 @@ use checkmate_core::setup::{
 use checkmate_core::status::StatusSnapshot;
 use checkmate_platform::notify::{Notice, NoticeUrgency, NotifyOutcome};
 
-use crate::client::{ApiError, Backend, LiveBackend};
+use crate::client::{ApiError, Backend, LiveBackend, SetupBackend};
 use crate::components;
+use crate::native_setup::NativeSetup;
 use crate::signature;
 use crate::state::{AppState, Effect, FocusId, Key, Loadable, Overlay, Screen};
 use crate::theme::{Motion, Theme};
@@ -32,6 +33,7 @@ pub struct CheckmateApp {
     pub theme: Theme,
     focus: FocusHandle,
     backend: Arc<dyn Backend>,
+    setup: Arc<dyn SetupBackend>,
     refresh: Option<Task<()>>,
     drawing_signature: bool,
 }
@@ -39,17 +41,26 @@ pub struct CheckmateApp {
 impl CheckmateApp {
     /// Construit l'application avec le backend local.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        Self::with_backend(cx, Arc::new(LiveBackend::discover()))
+        Self::with_backend(
+            cx,
+            Arc::new(LiveBackend::discover()),
+            Arc::new(NativeSetup::discover()),
+        )
     }
 
-    /// Construit l'application avec un backend injecte (tests).
-    pub fn with_backend(cx: &mut Context<Self>, backend: Arc<dyn Backend>) -> Self {
+    /// Construit l'application avec des backends injectes (tests).
+    pub fn with_backend(
+        cx: &mut Context<Self>,
+        backend: Arc<dyn Backend>,
+        setup: Arc<dyn SetupBackend>,
+    ) -> Self {
         let motion = Motion::from_environment();
         let mut app = Self {
             state: AppState::default(),
             theme: Theme::light(motion),
             focus: cx.focus_handle(),
             backend,
+            setup,
             refresh: None,
             drawing_signature: false,
         };
@@ -223,7 +234,7 @@ impl CheckmateApp {
     }
 
     fn load_setup(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -261,7 +272,7 @@ impl CheckmateApp {
     }
 
     fn test_login(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         let credentials = self.credentials();
         self.state.error = None;
         self.state.message = Some("Test de connexion en cours...".to_owned());
@@ -294,7 +305,7 @@ impl CheckmateApp {
     }
 
     fn save_credentials(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         let credentials = self.credentials();
         self.state.error = None;
         cx.notify();
@@ -316,7 +327,7 @@ impl CheckmateApp {
     }
 
     fn save_signature(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         let points = self.state.form.signature.clone();
         let payload = SignaturePayload { points };
         self.state.error = None;
@@ -357,7 +368,7 @@ impl CheckmateApp {
         };
         self.state.form.signature.clone_from(&points);
         let payload = serde_json::json!({ "points": points });
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         self.state.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -377,7 +388,7 @@ impl CheckmateApp {
     }
 
     fn save_schedule(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         let payload = SchedulePayload {
             days: self.state.form.days.clone(),
             windows: self.state.form.windows.clone(),
@@ -453,7 +464,7 @@ impl CheckmateApp {
     }
 
     fn finish_setup(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
+        let backend = self.setup.clone();
         let payload = FinishPayload {
             autostart: self.state.form.autostart,
         };
@@ -763,15 +774,20 @@ fn status_changed(before: &StatusSnapshot, after: &StatusSnapshot) -> bool {
 
 /// Lance l'application en fenetre sur le tableau de bord.
 pub fn run() {
-    run_screen(false);
+    run_screen(false, None);
 }
 
 /// Lance l'application directement sur l'assistant.
 pub fn run_setup() {
-    run_screen(true);
+    run_screen(true, None);
 }
 
-fn run_screen(setup: bool) {
+/// Lance l'assistant sur un fichier de configuration explicite.
+pub fn run_setup_at(config_path: std::path::PathBuf) {
+    run_screen(true, Some(config_path));
+}
+
+fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
     let instance = checkmate_platform::instance::acquire();
     if matches!(
         instance,
@@ -791,7 +807,16 @@ fn run_screen(setup: bool) {
             ..WindowOptions::default()
         };
         let window = cx.open_window(options, |window, cx| {
-            let app = cx.new(CheckmateApp::new);
+            let app = match config_path.clone() {
+                Some(path) => cx.new(|cx| {
+                    CheckmateApp::with_backend(
+                        cx,
+                        Arc::new(LiveBackend::discover()),
+                        Arc::new(NativeSetup::new(path)),
+                    )
+                }),
+                None => cx.new(CheckmateApp::new),
+            };
             if setup {
                 app.update(cx, CheckmateApp::open_onboarding_initial);
             } else {
@@ -870,7 +895,7 @@ pub use crate::views::reference_lines;
 #[cfg(test)]
 mod tests {
     use super::{describe, headless_summary};
-    use crate::client::{ApiError, Backend};
+    use crate::client::{ApiError, Backend, SetupBackend};
     use crate::state::{AppState, Screen};
     use checkmate_core::setup::{
         Credentials, FinishPayload, SchedulePayload, SetupResult, SetupState, SignaturePayload,
@@ -894,6 +919,9 @@ mod tests {
                 ..Default::default()
             })
         }
+    }
+
+    impl SetupBackend for Fake {
         fn setup_state(&self) -> Result<SetupState, ApiError> {
             Ok(SetupState::default())
         }

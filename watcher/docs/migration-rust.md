@@ -143,15 +143,15 @@ Depuis T5, la boucle Rust signe directement par CDP : plus de Playwright, plus
 de helper de signature, plus de mot de passe transmis par l'environnement.
 
 - `signature_helper` ne sert plus qu'a localiser un interpreteur pour les
-  actions de configuration (`configure`, assistant) et a trouver le binaire
-  voisin. Il disparait avec Python en T6.
+  actions de configuration Python heritees et a trouver le binaire voisin. Il
+  n'est plus appele par l'assistant natif.
 - Les installeurs 1.0 livrent `checkmate` et `checkmate-ui` sans Python : les
   deux binaires Rust portent le moteur et la coquille. L'archive Linux est
   produite par `packaging/build-linux.sh`, l'installeur Windows par
-  `packaging/build-windows.ps1` et `checkmate.iss`. L'assistant de configuration
-  GPUI reste branche sur le service Python `setup_server.py` : son portage natif
-  est la derniere dependance Python de l'installation et il est suivi dans
-  [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
+  `packaging/build-windows.ps1` et `checkmate.iss`. Depuis T6, l'assistant de
+  configuration GPUI est natif (`checkmate-ui --setup`, module `native_setup`)
+  et ne depend plus de `setup_server.py` ni de `setup-runtime.json`. Le serveur
+  web Python reste seulement le repli des paquets 0.x sans binaire natif.
 - Le format de `signature.json` est relu par `checkmate-core::signature` et par
   Python. Les diagnostics Rust ont ete valides contre l'emulateur seulement,
   pas contre une capture CESAR recente.

@@ -40,6 +40,11 @@ foreach ($entry in $files) {
     Copy-Item $source (Join-Path $stage $entry.Dest)
 }
 
+$python = Get-ChildItem $stage -Recurse -Filter "*.py" -File
+if ($python) {
+    throw "un fichier Python reste dans le paquet : $($python[0].FullName)"
+}
+
 foreach ($name in @("checkmate.exe", "checkmate-ui.exe")) {
     $output = & (Join-Path $stage $name) --version
     if ($LASTEXITCODE -ne 0) {

@@ -30,7 +30,6 @@ pub mod release_notes_io;
 pub mod releases_io;
 pub mod runtime;
 pub mod selectors_io;
-pub mod signature_helper;
 pub mod state_io;
 pub mod support_io;
 pub mod tray;
@@ -67,14 +66,29 @@ pub fn log_dir() -> Option<PathBuf> {
     platform_dirs().map(|dirs| dirs.log)
 }
 
-/// `runtime.json` ecrit par Python.
+/// `runtime.json` ecrit par le moteur.
 pub fn runtime_path() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("runtime.json"))
 }
 
-/// `setup-runtime.json` ecrit par Python pendant l'assistant.
-pub fn setup_runtime_path() -> Option<PathBuf> {
-    data_dir().map(|dir| dir.join("setup-runtime.json"))
+/// Binaire de la coquille native, a cote de l'executable courant ou dans `PATH`.
+#[must_use]
+pub fn ui_binary() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "checkmate-ui.exe"
+    } else {
+        "checkmate-ui"
+    };
+    if let Ok(current) = std::env::current_exe() {
+        let sibling = current.with_file_name(name);
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    let paths = std::env::var_os("PATH")?;
+    std::env::split_paths(&paths)
+        .map(|directory| directory.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
 /// Emplacements resolus pour la plateforme courante.

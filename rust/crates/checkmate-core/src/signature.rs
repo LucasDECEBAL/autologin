@@ -51,6 +51,72 @@ pub fn load(path: &Path) -> Result<Vec<SignaturePoint>, SignatureError> {
     parse(&value)
 }
 
+/// Ecrit la signature au format Python, arrondie au centieme.
+///
+/// Le fichier reste lisible par `signature.py` : une liste de points
+/// `{x, y, type}`. L'ecriture passe par un fichier temporaire prive, puis un
+/// remplacement atomique, comme `write_private_json`.
+pub fn save(path: &Path, points: &[SignaturePoint]) -> Result<(), SignatureError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| SignatureError(format!("dossier de signature : {error}")))?;
+    }
+    let payload = points
+        .iter()
+        .map(|point| {
+            serde_json::json!({
+                "x": round_centiemes(point.x),
+                "y": round_centiemes(point.y),
+                "type": point.kind,
+            })
+        })
+        .collect::<Vec<_>>();
+    let text = serde_json::to_string(&payload)
+        .map_err(|error| SignatureError(format!("signature non serialisable : {error}")))?;
+    write_private(path, text.as_bytes())
+}
+
+fn round_centiemes(value: f32) -> f64 {
+    (f64::from(value) * 100.0).round() / 100.0
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), SignatureError> {
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, bytes)
+        .map_err(|error| SignatureError(format!("signature non ecrite : {error}")))?;
+    restrict_permissions(&temporary);
+    replace(&temporary, path)
+        .map_err(|error| SignatureError(format!("signature non remplacee : {error}")))?;
+    restrict_permissions(path);
+    Ok(())
+}
+
+fn replace(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        if target.exists() {
+            std::fs::remove_file(target)?;
+        }
+    }
+    std::fs::rename(temporary, target)
+}
+
+fn restrict_permissions(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            let mut permissions = metadata.permissions();
+            permissions.set_mode(0o600);
+            let _ = std::fs::set_permissions(path, permissions);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
 /// Accepte la liste brute ou un objet exporte (`signatureData`/`points`).
 pub fn parse(value: &Value) -> Result<Vec<SignaturePoint>, SignatureError> {
     let list = value
@@ -205,6 +271,37 @@ mod tests {
         assert!(error.0.contains("au moins deux points"));
         let error = parse(&json!([{"x": 1, "y": 1}, {"x": 1.5, "y": 1.2}])).expect_err("etendue");
         assert!(error.0.contains("un point"));
+    }
+
+    #[test]
+    fn enregistre_et_relit_au_format_python() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-signature-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("dossier");
+        let path = directory.join("signature.json");
+        let points = vec![
+            SignaturePoint {
+                x: 1.234,
+                y: 2.0,
+                kind: PointKind::Start,
+            },
+            SignaturePoint {
+                x: 40.0,
+                y: 20.5,
+                kind: PointKind::End,
+            },
+        ];
+        save(&path, &points).expect("ecriture");
+        let text = std::fs::read_to_string(&path).expect("lecture");
+        assert!(text.contains(r#""x":1.23"#));
+        assert!(text.contains(r#""type":"end""#));
+        let reloaded = load(&path).expect("chargement");
+        assert_eq!(reloaded.len(), 2);
+        assert_eq!(reloaded[0].kind, PointKind::Start);
+        assert_eq!(reloaded[1].kind, PointKind::End);
+        assert!((reloaded[0].x - 1.23).abs() < 0.001);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
