@@ -95,6 +95,9 @@ pub fn check(
             return Err(error);
         }
     };
+    // Le watcher ou une commande externe a pu ecrire `state.json` pendant la
+    // requete reseau. Recharger evite de remplacer un marquage d'emargement.
+    let _ = state.reload();
     let previous = state.extra(STATE_KEY).cloned();
     let mut snapshot = GradeSnapshot::from_value(previous.as_ref());
     let first_run = !snapshot.is_initialized();
