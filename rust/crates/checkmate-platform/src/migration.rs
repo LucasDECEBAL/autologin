@@ -169,6 +169,9 @@ pub fn describe(result: &Result<Report, String>) -> String {
 mod tests {
     use super::*;
 
+    const CONFIG_0_7: &str = "[watcher]\nchannel = \"beta\"\npoll_interval = 60\n";
+    const STATE_0_7: &str = "{\"signals\":{\"slot-1\":\"2026-11-20T08:00:00\"},\"meta\":{\"stats.starts\":\"12\"},\"signed\":{\"2026-11-19\":\"ok\"}}";
+
     fn directory(name: &str) -> PathBuf {
         let path =
             std::env::temp_dir().join(format!("checkmate-migration-{name}-{}", std::process::id()));
@@ -177,46 +180,87 @@ mod tests {
         path
     }
 
-    #[test]
-    fn sauvegarde_puis_marque_une_seule_fois() {
-        let dir = directory("once");
+    fn installation_0_7(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = directory(name);
         let config = dir.join("config.toml");
         let state = dir.join("state.json");
-        fs::write(&config, "canal = \"beta\"\n").expect("config");
-        fs::write(
-            &state,
-            "{\"signals\":{},\"meta\":{},\"future\":{\"version\":2}}",
-        )
-        .expect("etat");
+        fs::write(&config, CONFIG_0_7).expect("config");
+        fs::write(&state, STATE_0_7).expect("etat");
+        (dir, config, state)
+    }
+
+    fn lecture(path: &Path) -> String {
+        fs::read_to_string(path).expect("fichier lisible")
+    }
+
+    #[test]
+    fn sauvegarde_puis_marque_une_seule_fois() {
+        let (dir, config, state) = installation_0_7("once");
 
         let report = migrate(&config, &state).expect("migration");
         assert!(report.migrated);
         assert_eq!(report.backups.len(), 2);
-        let marker: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&state).expect("etat")).expect("json");
-        assert_eq!(marker["meta"][MARKER], "done");
-        assert_eq!(marker["future"]["version"], 2);
+        for backup in &report.backups {
+            assert!(
+                backup.is_file(),
+                "sauvegarde absente : {}",
+                backup.display()
+            );
+        }
+        assert_eq!(lecture(&report.backups[0]), CONFIG_0_7);
+        assert_eq!(lecture(&report.backups[1]), STATE_0_7);
+        let apres: serde_json::Value = serde_json::from_str(&lecture(&state)).expect("etat migre");
+        assert_eq!(apres["meta"][MARKER], "done");
+        assert_eq!(apres["meta"]["stats.starts"], "12");
+        assert_eq!(apres["signed"]["2026-11-19"], "ok");
 
         let again = migrate(&config, &state).expect("seconde migration");
         assert!(!again.migrated);
+        assert_eq!(again.backups, Vec::<PathBuf>::new());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn restaure_sans_perte() {
-        let dir = directory("rollback");
-        let config = dir.join("config.toml");
-        let state = dir.join("state.json");
-        fs::write(&config, "canal = \"beta\"\n").expect("config");
-        let original = "{\"signals\":{},\"meta\":{},\"future\":true}";
-        fs::write(&state, original).expect("etat");
+    fn rollback_restaure_installation_0_7_sans_perte() {
+        let (dir, config, state) = installation_0_7("rollback");
         migrate(&config, &state).expect("migration");
-        fs::write(&state, "{\"signals\":{},\"meta\":{}}").expect("ecrasement");
+
+        fs::write(&config, "[watcher]\nchannel = \"stable\"\n").expect("ecriture Rust");
+        fs::write(
+            &state,
+            "{\"signals\":{},\"meta\":{\"stats.starts\":\"13\"}}",
+        )
+        .expect("ecriture Rust");
 
         let restored = rollback(&config, &state).expect("restauration");
         assert_eq!(restored.len(), 2);
-        assert!(fs::read_to_string(&state).expect("etat").contains("future"));
+        assert_eq!(lecture(&config), CONFIG_0_7);
+        assert_eq!(lecture(&state), STATE_0_7);
+
+        let remigre = migrate(&config, &state).expect("migration apres retour");
+        assert!(remigre.migrated, "le marqueur doit avoir disparu");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rollback_prend_la_sauvegarde_la_plus_recente() {
+        let (dir, config, state) = installation_0_7("recente");
+        fs::write(dir.join("state.json.bak-1000"), "{\"ancien\":true}").expect("ancienne");
+        fs::write(dir.join("state.json.bak-2000"), "{\"recent\":true}").expect("recente");
+
+        let restored = rollback(&config, &state).expect("restauration");
+        assert_eq!(restored, vec![state.clone()]);
+        assert_eq!(lecture(&state), "{\"recent\":true}");
+        assert_eq!(lecture(&config), CONFIG_0_7);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rollback_sans_sauvegarde_echoue() {
+        let (_dir, config, state) = installation_0_7("sans-sauvegarde");
+        let error = rollback(&config, &state).expect_err("aucune sauvegarde");
+        assert!(error.contains("aucune sauvegarde"), "message : {error}");
+        assert_eq!(lecture(&state), STATE_0_7);
     }
 
     #[test]
@@ -229,15 +273,7 @@ mod tests {
 
     #[test]
     fn purge_supprime_les_sauvegardes() {
-        let dir = directory("purge");
-        let config = dir.join("config.toml");
-        let state = dir.join("state.json");
-        fs::write(&config, "canal = \"beta\"\n").expect("config");
-        fs::write(
-            &state,
-            "{\"signals\":{},\"meta\":{},\"future\":{\"version\":2}}",
-        )
-        .expect("etat");
+        let (dir, config, state) = installation_0_7("purge");
 
         let report = migrate(&config, &state).expect("migration");
         assert!(report.migrated);
