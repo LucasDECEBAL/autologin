@@ -138,9 +138,13 @@ notify_existing = false
 Pour vérifier sans attendre :
 
 ```bash
-checkmate grades list   # affiche les notes lues, sans modifier l'état
-checkmate grades check  # compare et notifie les nouvelles notes
+checkmate grades list     # affiche les notes lues, sans modifier l'état
+checkmate grades check    # compare et notifie les nouvelles notes
+checkmate grades history  # affiche les notes déjà détectées
 ```
+
+Les notes détectées sont conservées dans `state.json` et affichées dans la carte
+« Dernières notes » du tableau de bord, avec les cinq plus récentes.
 
 ## Tableau de bord et icône
 

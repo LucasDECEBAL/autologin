@@ -42,7 +42,7 @@ Le binaire `checkmate` porte les services annexes : `config`, `state`, `update`,
 `notes`, `grades`, `analytics`, `broadcast`, `selectors`, `support-bundle` et
 `credentials`. `checkmate help` liste les sous-commandes, analysées par clap.
 `grades check` force une verification des notes, `grades list` affiche la page
-sans modifier l'etat.
+sans modifier l'etat et `grades history` relit les notes deja detectees.
 
 Depuis T4, `checkmate run` exécute la boucle de surveillance : planning,
 détection HTTP, déduplication, confirmation, signature par CDP Rust,

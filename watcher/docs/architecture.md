@@ -250,6 +250,8 @@ comme `curl_cffi`. Les cookies restent dans `http-cookies.json`, en `600`.
   l'ordinateur etait eteint ;
 - initialise l'instantane sans notification au premier lancement, sauf si
   `grades.notify_existing` est vrai ;
+- conserve les notes detectees dans `grades.history` et les expose dans
+  `/api/status` pour la carte « Dernieres notes » du tableau de bord ;
 - redemarre la session apres trois erreurs consecutives et s'arrete proprement
   sur SIGTERM et SIGINT ;
 - demarre `checkmate-ui --tray` apres l'API locale, le relance s'il s'arrete et
