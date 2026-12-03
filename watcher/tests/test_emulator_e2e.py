@@ -490,7 +490,7 @@ def test_la_connexion_accepte_les_champs_du_formulaire_cesar():
             base_url, "/connexion", "_username=demo&_password=demo"
         )
         assert status == 303
-        assert "cesar_session=" in entetes.get("Set-Cookie", "")
+        assert "PHPSESSID=" in entetes.get("Set-Cookie", "")
 
 
 def test_session_http_detecte_le_calendrier(tmp_path):
