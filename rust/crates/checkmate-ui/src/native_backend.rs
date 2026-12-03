@@ -310,6 +310,37 @@ mod tests {
     }
 
     #[test]
+    fn lit_l_historique_des_notes() {
+        let root = temp_dir("grades");
+        let state_path = root.join("state.json");
+        let config_path = root.join("config.toml");
+        fs::write(
+            &state_path,
+            r#"{"signals":{},"windows":{},"window_reasons":{},"meta":{},"grades":{"seen":{},"initialized":true,"history":[{"at":"2026-12-03T21:50:00","label":"Maths","value":"12/20"}]}}"#,
+        )
+        .expect("etat");
+        let config_text = format!(
+            r#"
+[cesar]
+base_url = "https://cesar.example"
+username = "demo"
+password = "secret"
+
+[watcher]
+state_file = "{}"
+"#,
+            state_path.display().to_string().replace('\\', "/")
+        );
+        fs::write(&config_path, config_text).expect("config");
+        let backend = NativeBackend::new(config_path);
+        let status = backend.status().expect("statut natif");
+        assert_eq!(status.grades_history.len(), 1);
+        assert_eq!(status.grades_history[0].label, "Maths");
+        assert_eq!(status.grades_history[0].value, "12/20");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn lit_l_etat_sans_runtime_json() {
         let root = temp_dir("status");
         let state_path = root.join("state.json");
