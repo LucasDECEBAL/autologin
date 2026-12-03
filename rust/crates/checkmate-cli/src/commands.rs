@@ -562,7 +562,7 @@ mod tests {
     fn grades_sans_argument_ne_panique_pas() {
         let (action, rest) = grades_arguments(&[]);
         assert_eq!(action, "check");
-        assert!(rest.is_empty());
+        assert_eq!(rest.len(), 0);
     }
 
     #[test]
