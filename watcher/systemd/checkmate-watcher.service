@@ -7,6 +7,7 @@ PartOf=graphical-session.target
 Type=simple
 WorkingDirectory=%h
 EnvironmentFile=-%h/.config/checkmate-watcher/env
+PassEnvironment=DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
 ExecStart=%h/.local/bin/checkmate-watcher --config %h/.config/checkmate-watcher/config.toml run
 Restart=always
 RestartSec=10

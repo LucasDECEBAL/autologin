@@ -28,6 +28,7 @@ _UNIT_TEMPLATE = (
     "Type=simple\n"
     "WorkingDirectory=%h\n"
     "EnvironmentFile=-{env_file}\n"
+    "PassEnvironment=DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR\n"
     "ExecStart={command}\n"
     "Restart=always\n"
     "RestartSec=10\n"
