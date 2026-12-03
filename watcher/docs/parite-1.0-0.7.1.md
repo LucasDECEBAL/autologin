@@ -102,6 +102,7 @@ Document de référence pour l'issue [#216](https://github.com/MattiaPARRINELLO/
 | `--auto` signe sans confirmation | `[x]` | `[x]` | idem |
 | Instance unique | `[x]` | `[x]` | `instance.rs`, `guide-utilisateur.md` "Un seul CheckMate tourne à la fois" |
 | API locale 127.0.0.1 tokenisée pour l'UI | `[x]` | `[x]` | `runtime.rs`, `status_server` historique/`runtime` Rust, `architecture.md` |
+| Selecteurs distants HTTPS avec cache/fallback | `[x]` | `[x]` | `selectors_io.rs`, `remote_selectors.rs`, `commands.rs selectors`, `guide-utilisateur.md`, `CHECKMATE_REMOTE_SELECTORS=0` |
 | Retrait API locale/runtime.json prévu en T6/T7 | `[~]` | `[~]` | `architecture.md` "retrait prévu..." ; pas bloquant pour la parité 0.7.1. |
 
 ## 5. Notifications
