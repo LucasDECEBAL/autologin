@@ -16,8 +16,9 @@ use checkmate_core::setup::{
 use checkmate_core::status::StatusSnapshot;
 use checkmate_platform::notify::{Notice, NoticeUrgency, NotifyOutcome};
 
-use crate::client::{ApiError, Backend, LiveBackend, SetupBackend};
+use crate::client::{ApiError, Backend, SetupBackend};
 use crate::components;
+use crate::native_backend::NativeBackend;
 use crate::native_setup::NativeSetup;
 use crate::signature;
 use crate::state::{AppState, Effect, FocusId, Key, Loadable, Overlay, Screen};
@@ -43,7 +44,7 @@ impl CheckmateApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self::with_backend(
             cx,
-            Arc::new(LiveBackend::discover()),
+            Arc::new(NativeBackend::discover()),
             Arc::new(NativeSetup::discover()),
         )
     }
@@ -811,7 +812,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
                 Some(path) => cx.new(|cx| {
                     CheckmateApp::with_backend(
                         cx,
-                        Arc::new(LiveBackend::discover()),
+                        Arc::new(NativeBackend::discover()),
                         Arc::new(NativeSetup::new(path)),
                     )
                 }),
