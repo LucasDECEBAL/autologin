@@ -129,7 +129,7 @@ Les réglages sont dans `[grades]` :
 enabled = true
 # Intervalle entre deux vérifications, en secondes (minimum 60).
 poll_interval = 900
-# Page CESAR des notes.
+# Page CESAR personnelle des notes. Ne pas pointer vers une page de classe.
 path = "/mes-notes"
 # true = notifier aussi les notes présentes au premier lancement.
 notify_existing = false
@@ -144,7 +144,15 @@ checkmate grades history  # affiche les notes déjà détectées
 ```
 
 Les notes détectées sont conservées dans `state.json` et affichées dans la carte
-« Dernières notes » du tableau de bord, avec les cinq plus récentes.
+« Dernières notes » du tableau de bord, avec les cinq plus récentes. Elles ne
+quittent pas l'ordinateur et n'apparaissent pas dans les logs.
+
+La notification peut afficher le cours et la note sur l'écran verrouillé ou dans
+le centre de notifications. Désactive les notifications ou l'aperçu de l'écran
+verrouillé si ton écran peut être vu par quelqu'un d'autre.
+
+Garde `path = "/mes-notes"` : cette page est personnelle. Une page de classe
+pourrait exposer les notes d'autres élèves.
 
 ## Tableau de bord et icône
 
