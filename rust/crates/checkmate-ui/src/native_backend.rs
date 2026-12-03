@@ -336,7 +336,7 @@ enabled = true
 days = ["mon"]
 windows = ["08:00-09:00"]
 "#,
-            state_path.display().to_string().replace('\\', '/')
+            state_path.display().to_string().replace('\\', "/")
         );
         fs::write(&config_path, config_text).expect("config");
         let backend = NativeBackend::new(config_path.clone());
