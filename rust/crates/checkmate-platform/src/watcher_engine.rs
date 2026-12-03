@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use checkmate_browser::SignError;
 use checkmate_browser::sign::{self as browser_sign, SignOptions};
 use checkmate_core::config::Config;
-use checkmate_core::engine::{self, Answer, AnswerDecision, SignalOptions, SignalPlan};
+use checkmate_core::engine::{self, AnswerDecision, SignalOptions, SignalPlan};
 use checkmate_core::policy;
 use checkmate_core::updates::Release;
 use time::PrimitiveDateTime;
@@ -362,17 +362,45 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
         ),
         NoticeUrgency::Critical,
     );
-    let answer = notify::ask(
-        &config.notifications.app_name,
-        &format!("{label}\n\nEs-tu present en cours ?"),
-        config.watcher.confirm_timeout,
-    );
-    let answer = match answer {
-        Some(true) => Answer::Yes,
-        Some(false) => Answer::No,
-        None => Answer::None,
-    };
-    AnswerDecision::from_answer(answer)
+    notify::play_sound();
+    let deadline =
+        Instant::now() + Duration::from_secs(config.watcher.confirm_timeout.max(1).cast_unsigned());
+    loop {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs()
+            .cast_signed();
+        if remaining <= 0 {
+            notify(
+                config,
+                "Emargement en attente",
+                "Pas de reponse. Une nouvelle demande sera faite plus tard.",
+                NoticeUrgency::Normal,
+            );
+            return AnswerDecision::NoAnswer;
+        }
+        let answer = notify::ask(
+            &config.notifications.app_name,
+            &format!("{label}\n\nEs-tu present en cours ?"),
+            remaining.max(1),
+        );
+        match answer {
+            Some(true) => return AnswerDecision::Sign,
+            Some(false) => return AnswerDecision::Absent,
+            None => {
+                if Instant::now() >= deadline {
+                    notify(
+                        config,
+                        "Emargement en attente",
+                        "Pas de reponse. Une nouvelle demande sera faite plus tard.",
+                        NoticeUrgency::Normal,
+                    );
+                    return AnswerDecision::NoAnswer;
+                }
+                notify::play_sound();
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -297,7 +297,7 @@ pub fn default_config(paths: &DefaultPaths, version: &str) -> Config {
         watcher: WatcherConfig {
             poll_interval: 10,
             dedupe_ttl: 3600,
-            confirm_timeout: 180,
+            confirm_timeout: 300,
             prompt_retry: 300,
             transport: "http".to_owned(),
             auto_sign: false,
@@ -646,7 +646,7 @@ fn load_watcher(root: &toml::Table, paths: &DefaultPaths) -> Result<WatcherConfi
     let defaults = WatcherConfig {
         poll_interval: 60,
         dedupe_ttl: 3600,
-        confirm_timeout: 180,
+        confirm_timeout: 300,
         prompt_retry: 300,
         transport: "http".to_owned(),
         auto_sign: false,
