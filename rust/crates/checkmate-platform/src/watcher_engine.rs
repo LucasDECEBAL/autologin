@@ -86,11 +86,6 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             None,
         );
     }
-    let mut tray = if options.once {
-        None
-    } else {
-        spawn_tray(logger)
-    };
     let instance = if options.once {
         None
     } else {
@@ -101,6 +96,11 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         let _ = instance::request_focus();
         return 0;
     }
+    let mut tray = if options.once {
+        None
+    } else {
+        spawn_tray(logger, &options.config_path)
+    };
 
     if let Some(required) = required_release(&config) {
         logger.error(
@@ -676,6 +676,7 @@ fn sleep_seconds(seconds: f64, stop: &AtomicBool) {
 
 struct TrayGuard {
     child: Option<std::process::Child>,
+    config_path: PathBuf,
 }
 
 impl TrayGuard {
@@ -687,7 +688,7 @@ impl TrayGuard {
         if self.running() {
             return;
         }
-        self.child = spawn_child();
+        self.child = spawn_child(&self.config_path);
         if self.child.is_some() {
             logger.info("watcher", "icone de notification relancee");
         } else {
@@ -713,19 +714,24 @@ impl Drop for TrayGuard {
     }
 }
 
-fn spawn_tray(logger: &Logger) -> Option<TrayGuard> {
-    let guard = spawn_child().map(|child| TrayGuard { child: Some(child) });
+fn spawn_tray(logger: &Logger, config_path: &std::path::Path) -> Option<TrayGuard> {
+    let guard = spawn_child(config_path).map(|child| TrayGuard {
+        child: Some(child),
+        config_path: config_path.to_path_buf(),
+    });
     if guard.is_none() {
         logger.warn("watcher", "icone de notification indisponible");
     }
     guard
 }
 
-fn spawn_child() -> Option<std::process::Child> {
+fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
     let binary = tray_binary()?;
     let mut command = std::process::Command::new(binary);
     command
         .arg("--tray")
+        .arg("--config")
+        .arg(config_path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         // Les avertissements de l'icone doivent finir dans le journal du

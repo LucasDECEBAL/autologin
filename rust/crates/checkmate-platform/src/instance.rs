@@ -106,6 +106,20 @@ pub fn candidate_ports() -> Vec<u16> {
     ports_for(&data_seed())
 }
 
+/// Vrai si un moteur de surveillance ecoute sur ses ports reserves.
+///
+/// Sert a l'icone : depuis la suppression du serveur local, `runtime.json`
+/// n'existe plus, le verrou d'instance reste la seule preuve de vie.
+#[must_use]
+pub fn watcher_alive() -> bool {
+    watcher_ports().iter().any(|port| probe(*port))
+}
+
+fn probe(port: u16) -> bool {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok()
+}
+
 fn watcher_ports() -> Vec<u16> {
     ports_for_base(WATCHER_PORT_BASE, &data_seed())
 }
