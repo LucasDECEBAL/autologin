@@ -211,6 +211,60 @@ pub fn process_alive(pid: u32) -> bool {
     true
 }
 
+/// Complete l'environnement graphique manquant depuis le gestionnaire utilisateur.
+///
+/// Un service lance par systemd peut ne pas heriter de `DISPLAY` ni de
+/// `WAYLAND_DISPLAY`. On les recupere alors depuis `systemctl --user`, sans
+/// ecraser une valeur deja presente.
+/// Variables graphiques manquantes, recuperees depuis `systemctl --user`.
+///
+/// Ne modifie pas l'environnement du processus courant (la crate interdit
+/// `unsafe`). Les valeurs sont a appliquer explicitement au processus enfant.
+pub fn graphical_environment() -> Vec<(String, String)> {
+    if std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+    {
+        return Vec::new();
+    }
+    let Ok(output) = std::process::Command::new("systemctl")
+        .args(["--user", "show-environment"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let mut result = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !matches!(
+            key,
+            "DISPLAY" | "WAYLAND_DISPLAY" | "XDG_CURRENT_DESKTOP" | "DBUS_SESSION_BUS_ADDRESS" | "XDG_RUNTIME_DIR"
+        ) {
+            continue;
+        }
+        if std::env::var_os(key).is_some() {
+            continue;
+        }
+        result.push((key.to_owned(), value.to_owned()));
+    }
+    result
+}
+
+/// Vrai si l'environnement graphique est disponible, y compris via systemctl.
+fn has_graphical_environment() -> bool {
+    if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return true;
+    }
+    !graphical_environment().is_empty()
+        && graphical_environment()
+            .iter()
+            .any(|(key, _)| key == "DISPLAY" || key == "WAYLAND_DISPLAY")
+}
+
 /// Ouvre le tableau de bord dans un nouveau processus `checkmate-ui`.
 ///
 /// Utilise par l'icone et par les notifications pour reactiver l'interface
@@ -220,6 +274,9 @@ pub fn spawn_dashboard() -> bool {
         return false;
     };
     let mut command = std::process::Command::new(executable);
+    for (key, value) in graphical_environment() {
+        command.env(key, value);
+    }
     command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -249,6 +306,12 @@ pub fn spawn_dashboard() -> bool {
 /// `CHECKMATE_HEADLESS=1` force le mode sans fenetre. Sous Linux sans
 /// `DISPLAY` ni `WAYLAND_DISPLAY`, une fenetre ne peut pas s'ouvrir.
 pub fn headless_by_environment() -> bool {
+    if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return headless_from(std::env::consts::OS, |name| std::env::var_os(name));
+    }
+    if has_graphical_environment() {
+        return false;
+    }
     headless_from(std::env::consts::OS, |name| std::env::var_os(name))
 }
 
