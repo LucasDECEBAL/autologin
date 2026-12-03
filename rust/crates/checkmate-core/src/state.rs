@@ -205,6 +205,17 @@ impl State {
         Ok(())
     }
 
+    /// Valeur JSON conservee hors du format historique.
+    #[must_use]
+    pub fn extra(&self, key: &str) -> Option<&Value> {
+        self.extra.get(key)
+    }
+
+    /// Ecrit une valeur JSON hors du format historique.
+    pub fn set_extra(&mut self, key: &str, value: Value) {
+        self.extra.insert(key.to_owned(), value);
+    }
+
     /// Accesseur en lecture des signaux, pour les diagnostics.
     #[must_use]
     pub fn signals(&self) -> &BTreeMap<String, f64> {
@@ -264,9 +275,15 @@ mod tests {
     #[test]
     fn conserve_les_cles_inconnues() {
         let source = r#"{"signals": {}, "future": {"a": 1}, "meta": {}}"#;
-        let state = State::from_json(source).expect("etat");
+        let mut state = State::from_json(source).expect("etat");
+        assert_eq!(
+            state.extra("future").and_then(|value| value.get("a")),
+            Some(&Value::from(1))
+        );
+        state.set_extra("grades", serde_json::json!({"seen": {"cle": 1.0}}));
         let value: Value = serde_json::from_str(&state.to_json()).expect("json");
         assert_eq!(value["future"]["a"], 1);
+        assert_eq!(value["grades"]["seen"]["cle"], 1.0);
     }
 
     #[test]

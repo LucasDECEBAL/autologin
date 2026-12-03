@@ -230,6 +230,15 @@ pub struct NotificationConfig {
     pub enabled: bool,
 }
 
+/// Veille des notes CESAR.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GradesConfig {
+    pub enabled: bool,
+    pub poll_interval: i64,
+    pub path: String,
+    pub notify_existing: bool,
+}
+
 /// Mises a jour.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdatesConfig {
@@ -258,6 +267,7 @@ pub struct Config {
     pub watcher: WatcherConfig,
     pub signature: SignatureConfig,
     pub notifications: NotificationConfig,
+    pub grades: GradesConfig,
     pub selectors: Selectors,
     pub schedule: Schedule,
     pub updates: UpdatesConfig,
@@ -317,6 +327,12 @@ pub fn default_config(paths: &DefaultPaths, version: &str) -> Config {
             app_name: "CheckMate".to_owned(),
             icon: "dialog-information".to_owned(),
             enabled: true,
+        },
+        grades: GradesConfig {
+            enabled: true,
+            poll_interval: 900,
+            path: crate::grades::DEFAULT_PATH.to_owned(),
+            notify_existing: false,
         },
         selectors: Selectors::defaults(),
         schedule: Schedule {
@@ -727,6 +743,30 @@ fn load_notifications(root: &toml::Table) -> Result<NotificationConfig, ConfigEr
     })
 }
 
+fn load_grades(root: &toml::Table) -> Result<GradesConfig, ConfigError> {
+    let raw = table(root, "grades")?;
+    Ok(GradesConfig {
+        enabled: boolean(raw, "enabled", true)?,
+        poll_interval: integer(raw, "poll_interval", 900)?,
+        path: text(raw, "path", crate::grades::DEFAULT_PATH)
+            .trim()
+            .to_owned(),
+        notify_existing: boolean(raw, "notify_existing", false)?,
+    })
+}
+
+fn validate_grades(grades: &GradesConfig) -> Result<(), ConfigError> {
+    if grades.poll_interval < 60 {
+        return Err(ConfigError::new(
+            "[grades] poll_interval doit etre >= 60 secondes",
+        ));
+    }
+    if !grades.path.starts_with('/') {
+        return Err(ConfigError::new("[grades] path doit commencer par /"));
+    }
+    Ok(())
+}
+
 fn load_schedule(root: &toml::Table) -> Result<Schedule, ConfigError> {
     let raw = table(root, "schedule")?;
     let enabled = boolean(raw, "enabled", false)?;
@@ -833,6 +873,7 @@ pub fn load_config(
         watcher: load_watcher(&root, paths, environment)?,
         signature: load_signature(&root, paths, environment)?,
         notifications: load_notifications(&root)?,
+        grades: load_grades(&root)?,
         selectors: load_selectors(&root)?,
         schedule: load_schedule(&root)?,
         updates: load_updates(&root, version)?,
@@ -841,6 +882,7 @@ pub fn load_config(
     };
     validate_watcher(&config.watcher)?;
     validate_padding(&config.signature)?;
+    validate_grades(&config.grades)?;
     Ok(config)
 }
 
@@ -990,6 +1032,21 @@ pub fn config_to_toml(
         ]),
     );
     root.insert(
+        "grades".to_owned(),
+        toml_table(vec![
+            ("enabled", toml::Value::Boolean(config.grades.enabled)),
+            (
+                "poll_interval",
+                toml::Value::Integer(config.grades.poll_interval),
+            ),
+            ("path", toml::Value::String(config.grades.path.clone())),
+            (
+                "notify_existing",
+                toml::Value::Boolean(config.grades.notify_existing),
+            ),
+        ]),
+    );
+    root.insert(
         "schedule".to_owned(),
         toml_table(vec![
             ("enabled", toml::Value::Boolean(config.schedule.enabled)),
@@ -1099,6 +1156,16 @@ mod tests {
             "button.buttonPresent"
         );
         assert_eq!(config.updates.channel, "beta");
+        assert!(config.grades.enabled);
+        assert_eq!(config.grades.poll_interval, 900);
+        assert_eq!(config.grades.path, "/mes-notes");
+        assert!(!config.grades.notify_existing);
+    }
+
+    #[test]
+    fn refuse_une_veille_de_notes_invalide() {
+        assert!(load(&format!("{MINIMAL}[grades]\npoll_interval = 5")).is_err());
+        assert!(load(&format!("{MINIMAL}[grades]\npath = \"mes-notes\"")).is_err());
     }
 
     #[test]
@@ -1182,6 +1249,10 @@ mod tests {
         config.watcher.executable_path = Some("/opt/chrome".to_owned());
         config.watcher.transport = "browser".to_owned();
         config.notifications.enabled = false;
+        config.grades.enabled = false;
+        config.grades.poll_interval = 1800;
+        config.grades.path = "/notes".to_owned();
+        config.grades.notify_existing = true;
         config.updates.channel = "beta".to_owned();
         let text = config_to_toml_string(&config, Some("secret"), None);
         let reloaded = load(&text).expect("reload");

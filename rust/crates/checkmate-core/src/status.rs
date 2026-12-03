@@ -100,6 +100,10 @@ pub struct CountersView {
     pub signed: u64,
     #[serde(default)]
     pub errors: u64,
+    #[serde(default)]
+    pub grades_checks: u64,
+    #[serde(default)]
+    pub grades_new: u64,
 }
 
 impl CountersView {

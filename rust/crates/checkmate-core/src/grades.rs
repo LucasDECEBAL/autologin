@@ -1,0 +1,734 @@
+//! Detection et deduplication des notes CESAR.
+//!
+//! La page `/mes-notes` est rendue par le composant Live
+//! `StudentGradeScalesComponent`. Ce module isole ce composant, lit ses
+//! tableaux et normalise le texte de chaque ligne. La cle de deduplication
+//! derive du contenu de la ligne : une note qui apparait ou dont la valeur
+//! change est donc consideree comme nouvelle.
+//!
+//! Le lecteur ne construit pas de DOM complet. Il reutilise `crate::html` pour
+//! les balises ouvrantes et applique les memes tolerances que le reste du
+//! projet : balises insensibles a la casse, entites decodees, texte normalise.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+
+use crate::html;
+
+/// Chemin CESAR par defaut de la page des notes.
+pub const DEFAULT_PATH: &str = "/mes-notes";
+/// Marqueur du composant de notes rendu par CESAR.
+pub const COMPONENT_MARKER: &str = "StudentGradeScalesComponent";
+/// Nombre maximal de notes detaillees dans une notification.
+pub const MAX_NOTIFICATION_LINES: usize = 5;
+/// Borne haute du nombre de cles conservees dans l'etat.
+pub const MAX_SEEN_KEYS: usize = 10_000;
+
+/// Ligne de note lue sur CESAR.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GradeItem {
+    /// Cle stable derivee du tableau et du contenu de la ligne.
+    pub key: String,
+    /// Libelle affiche, par exemple `Maths — Controle 1`.
+    pub label: String,
+    /// Valeur de la note, par exemple `12/20`.
+    pub value: String,
+    /// Texte complet de la ligne, conserve pour les diagnostics.
+    pub row: String,
+}
+
+impl GradeItem {
+    /// Texte court utilise dans une notification.
+    #[must_use]
+    pub fn display(&self) -> String {
+        if self.value.is_empty() {
+            return self.row.clone();
+        }
+        if self.label.is_empty() || self.label == self.value {
+            return format!("{} : {}", self.row, self.value);
+        }
+        format!("{} : {}", self.label, self.value)
+    }
+}
+
+/// Resultat de la lecture d'une page de notes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParsedGrades {
+    /// Notes publiees.
+    pub items: Vec<GradeItem>,
+    /// Message CESAR quand aucune note n'est publiee.
+    pub empty_message: Option<String>,
+}
+
+/// Lit la page `/mes-notes`.
+///
+/// Une page sans composant de notes est une erreur : elle ne permet pas de
+/// distinguer une absence de note d'un changement de structure CESAR.
+pub fn parse_grades(html: &str) -> Result<ParsedGrades, String> {
+    let (start, end) = component_bounds(html)
+        .ok_or_else(|| "composant de notes CESAR absent de la reponse".to_owned())?;
+    let region = &html[start..end];
+    let items = grade_items(region);
+    let has_table = region.to_ascii_lowercase().contains("<table");
+    let empty_message = if items.is_empty() {
+        callout_text(region)
+    } else {
+        None
+    };
+    if items.is_empty() && empty_message.is_none() && !has_table {
+        return Err("aucune table de notes ni message vide dans la page CESAR".to_owned());
+    }
+    Ok(ParsedGrades {
+        items,
+        empty_message,
+    })
+}
+
+/// Titre de notification adapte au nombre de notes.
+#[must_use]
+pub fn notification_title(count: usize) -> String {
+    if count <= 1 {
+        "Nouvelle note CESAR".to_owned()
+    } else {
+        "Nouvelles notes CESAR".to_owned()
+    }
+}
+
+/// Corps de notification lisible, plafonne a quelques lignes.
+#[must_use]
+pub fn notification_body(items: &[GradeItem]) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    if items.len() == 1 {
+        return format!("{}\n\nOuvre CESAR pour voir le detail.", items[0].display());
+    }
+    let mut lines = items
+        .iter()
+        .take(MAX_NOTIFICATION_LINES)
+        .map(|item| format!("- {}", item.display()))
+        .collect::<Vec<_>>();
+    let rest = items.len().saturating_sub(MAX_NOTIFICATION_LINES);
+    if rest == 1 {
+        lines.push("- ... et 1 autre".to_owned());
+    } else if rest > 1 {
+        lines.push(format!("- ... et {rest} autres"));
+    }
+    format!(
+        "{} nouvelles notes :\n{}\n\nOuvre CESAR pour voir le detail.",
+        items.len(),
+        lines.join("\n")
+    )
+}
+
+/// Notes deja vues, avec la date de premiere detection.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GradeSnapshot {
+    seen: BTreeMap<String, f64>,
+    initialized: bool,
+}
+
+impl GradeSnapshot {
+    /// Relit l'instantane stocke dans `state.json`.
+    #[must_use]
+    pub fn from_value(value: Option<&Value>) -> Self {
+        let mut seen = BTreeMap::new();
+        if let Some(Value::Object(items)) = value.and_then(|value| value.get("seen")) {
+            for (key, item) in items {
+                if let Some(timestamp) = item.as_f64() {
+                    seen.insert(key.clone(), timestamp);
+                }
+            }
+        }
+        let initialized = value
+            .and_then(|value| value.get("initialized"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Self { seen, initialized }
+    }
+
+    /// Serialise l'instantane pour `state.json`.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        let seen = self
+            .seen
+            .iter()
+            .map(|(key, timestamp)| (key.clone(), Value::from(*timestamp)))
+            .collect::<Map<String, Value>>();
+        let mut root = Map::new();
+        root.insert("seen".to_owned(), Value::Object(seen));
+        root.insert("initialized".to_owned(), Value::Bool(self.initialized));
+        Value::Object(root)
+    }
+
+    /// Notes presentes sur CESAR mais jamais vues.
+    #[must_use]
+    pub fn unseen<'a>(&self, items: &'a [GradeItem]) -> Vec<&'a GradeItem> {
+        items
+            .iter()
+            .filter(|item| !self.seen.contains_key(&item.key))
+            .collect()
+    }
+
+    /// Enregistre les notes lues. Une note supprimee de CESAR reste dans
+    /// l'instantane pour ne pas etre renotifiee si elle reapparait.
+    pub fn record(&mut self, items: &[GradeItem], now: f64) {
+        self.initialized = true;
+        for item in items {
+            self.seen.insert(item.key.clone(), now);
+        }
+        if self.seen.len() > MAX_SEEN_KEYS {
+            let mut oldest = self
+                .seen
+                .iter()
+                .map(|(key, timestamp)| (key.clone(), *timestamp))
+                .collect::<Vec<_>>();
+            oldest.sort_by(|left, right| left.1.total_cmp(&right.1));
+            let excess = self.seen.len() - MAX_SEEN_KEYS;
+            for (key, _) in oldest.into_iter().take(excess) {
+                self.seen.remove(&key);
+            }
+        }
+    }
+
+    /// Vrai si un premier passage a deja initialise l'instantane.
+    #[must_use]
+    pub fn is_initialized(&self) -> bool {
+        self.initialized
+    }
+
+    /// Vrai si aucune note n'a encore ete enregistree.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+
+    /// Nombre de notes connues.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.seen.len()
+    }
+}
+
+fn component_bounds(html: &str) -> Option<(usize, usize)> {
+    let lowered = html.to_ascii_lowercase();
+    let mut cursor = 0;
+    while let Some(offset) = lowered[cursor..].find("data-live-name-value") {
+        let at = cursor + offset;
+        let tag_start = html[..at].rfind('<')?;
+        if html[tag_start..at].contains('>') {
+            cursor = at + "data-live-name-value".len();
+            continue;
+        }
+        let open_end = opening_end(html, tag_start)?;
+        let element = html::elements(&html[tag_start..open_end])
+            .into_iter()
+            .next()?;
+        let matches = element
+            .attributes
+            .get("data-live-name-value")
+            .is_some_and(|value| value.to_ascii_lowercase().contains("gradescales"));
+        if !matches {
+            cursor = at + "data-live-name-value".len();
+            continue;
+        }
+        let close = matching_close(&lowered, &element.tag, open_end)?;
+        return Some((open_end, close));
+    }
+    None
+}
+
+fn grade_items(region: &str) -> Vec<GradeItem> {
+    let lowered = region.to_ascii_lowercase();
+    let mut items = Vec::new();
+    let mut table_cursor = 0;
+    while let Some(table_start) = find_tag(&lowered, "table", table_cursor, false) {
+        let Some(table_open) = opening_end(region, table_start) else {
+            break;
+        };
+        let Some(table_close) = find_tag(&lowered, "table", table_open, true) else {
+            break;
+        };
+        let table = &region[table_open..table_close];
+        let table_lowered = &lowered[table_open..table_close];
+        let caption = first_element_text(table, "caption").unwrap_or_default();
+        let head_end = element_close(table, table_lowered, "thead").unwrap_or(0);
+        collect_rows(table, table_lowered, &caption, head_end, &mut items);
+        table_cursor = table_close + "</table>".len();
+    }
+    let mut keys = BTreeSet::new();
+    items.retain(|item| keys.insert(item.key.clone()));
+    items
+}
+
+fn collect_rows(
+    table: &str,
+    lowered: &str,
+    caption: &str,
+    head_end: usize,
+    items: &mut Vec<GradeItem>,
+) {
+    let mut row_cursor = 0;
+    while let Some(row_start) = find_tag(lowered, "tr", row_cursor, false) {
+        let Some(row_open) = opening_end(table, row_start) else {
+            break;
+        };
+        let Some(row_close) = find_tag(lowered, "tr", row_open, true) else {
+            break;
+        };
+        row_cursor = row_close + "</tr>".len();
+        if row_start < head_end {
+            continue;
+        }
+        let row = &table[row_open..row_close];
+        let cells = row_cells(row);
+        if cells.is_empty() || cells.iter().all(|cell| cell.header) {
+            continue;
+        }
+        let texts = cells
+            .iter()
+            .map(|cell| cell.text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>();
+        if texts.len() < 2 {
+            continue;
+        }
+        let Some(value) = pick_value(&texts) else {
+            continue;
+        };
+        let row_text = texts.join(" · ");
+        let first = texts[0];
+        let label = if caption.is_empty() {
+            first.to_owned()
+        } else if first == caption {
+            caption.to_owned()
+        } else {
+            format!("{caption} — {first}")
+        };
+        items.push(GradeItem {
+            key: digest(&normalize_key(&format!("{caption}|{row_text}"))),
+            label,
+            value,
+            row: row_text,
+        });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Cell {
+    text: String,
+    header: bool,
+}
+
+fn row_cells(row: &str) -> Vec<Cell> {
+    let lowered = row.to_ascii_lowercase();
+    let mut cells = Vec::new();
+    let mut cursor = 0;
+    while let Some((_, tag, open_end)) = next_cell(&lowered, cursor) {
+        let close = find_tag(&lowered, tag, open_end, true).unwrap_or(row.len());
+        cells.push(Cell {
+            text: text_content(&row[open_end..close]),
+            header: tag == "th",
+        });
+        cursor = (close + "</th>".len()).min(row.len());
+    }
+    cells
+}
+
+fn next_cell(lowered: &str, from: usize) -> Option<(usize, &'static str, usize)> {
+    let td = find_tag(lowered, "td", from, false);
+    let th = find_tag(lowered, "th", from, false);
+    let (start, tag) = match (td, th) {
+        (Some(td), Some(th)) if td < th => (td, "td"),
+        (Some(_) | None, Some(th)) => (th, "th"),
+        (Some(td), None) => (td, "td"),
+        (None, None) => return None,
+    };
+    let open_end = opening_end(lowered, start)?;
+    Some((start, tag, open_end))
+}
+
+fn pick_value(texts: &[&str]) -> Option<String> {
+    texts
+        .iter()
+        .skip(1)
+        .rev()
+        .find(|text| is_explicit_grade(text))
+        .or_else(|| texts.iter().skip(1).find(|text| looks_like_grade(text)))
+        .map(|text| (*text).to_owned())
+}
+
+fn is_explicit_grade(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for marker in ["absent", "abs", "dispens", "non evalue", "non évalué"] {
+        if lower == marker || lower.starts_with(&format!("{marker} ")) {
+            return true;
+        }
+    }
+    let mut digits = false;
+    let mut separator = false;
+    for character in trimmed.chars() {
+        if character.is_ascii_digit() {
+            digits = true;
+        }
+        if matches!(character, '/' | '%' | ',' | '.') {
+            separator = true;
+        }
+    }
+    digits && separator
+}
+
+fn looks_like_grade(text: &str) -> bool {
+    if is_explicit_grade(text) {
+        return true;
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() || !trimmed.chars().any(|character| character.is_ascii_digit()) {
+        return false;
+    }
+    trimmed
+        .trim_start_matches(['-', '+', ' '])
+        .parse::<f64>()
+        .is_ok()
+}
+
+fn first_element_text(html: &str, tag: &str) -> Option<String> {
+    let lowered = html.to_ascii_lowercase();
+    let start = find_tag(&lowered, tag, 0, false)?;
+    let open_end = opening_end(html, start)?;
+    let close = find_tag(&lowered, tag, open_end, true)?;
+    let text = text_content(&html[open_end..close]);
+    (!text.is_empty()).then_some(text)
+}
+
+fn element_close(html: &str, lowered: &str, tag: &str) -> Option<usize> {
+    let start = find_tag(lowered, tag, 0, false)?;
+    let open_end = opening_end(html, start)?;
+    find_tag(lowered, tag, open_end, true)
+}
+
+fn callout_text(region: &str) -> Option<String> {
+    for class in ["bd-callout", "alert"] {
+        if let Some(text) = class_element_text(region, class) {
+            return Some(text);
+        }
+    }
+    None
+}
+
+fn class_element_text(region: &str, class: &str) -> Option<String> {
+    let lowered = region.to_ascii_lowercase();
+    let mut cursor = 0;
+    while let Some(offset) = lowered[cursor..].find(class) {
+        let at = cursor + offset;
+        let tag_start = region[..at].rfind('<')?;
+        if region[tag_start..at].contains('>') {
+            cursor = at + class.len();
+            continue;
+        }
+        let open_end = opening_end(region, tag_start)?;
+        let element = html::elements(&region[tag_start..open_end])
+            .into_iter()
+            .next();
+        let matches = element
+            .as_ref()
+            .and_then(|element| element.attributes.get("class"))
+            .is_some_and(|value| value.split_whitespace().any(|item| item == class));
+        if !matches {
+            cursor = at + class.len();
+            continue;
+        }
+        let name = element?.tag;
+        let close = matching_close(&lowered, &name, open_end)?;
+        let text = text_content(&region[open_end..close]);
+        if !text.is_empty() {
+            return Some(text);
+        }
+        cursor = close + name.len() + 3;
+    }
+    None
+}
+
+fn text_content(html: &str) -> String {
+    let without_scripts = remove_element(html, "script");
+    let without_styles = remove_element(&without_scripts, "style");
+    let mut output = String::with_capacity(without_styles.len());
+    let mut rest = without_styles.as_str();
+    while !rest.is_empty() {
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            let Some(end) = comment.find("-->") else {
+                break;
+            };
+            rest = &comment[end + 3..];
+            continue;
+        }
+        if let Some(tag) = rest.strip_prefix('<') {
+            let Some(end) = tag.find('>') else {
+                break;
+            };
+            rest = &tag[end + 1..];
+            output.push(' ');
+            continue;
+        }
+        let next = rest.find('<').unwrap_or(rest.len());
+        output.push_str(&rest[..next]);
+        rest = &rest[next..];
+    }
+    clean_text(&html::unescape_entities(&output))
+}
+
+fn remove_element(html: &str, tag: &str) -> String {
+    let lowered = html.to_ascii_lowercase();
+    let mut output = String::with_capacity(html.len());
+    let mut cursor = 0;
+    while let Some(start) = find_tag(&lowered, tag, cursor, false) {
+        output.push_str(&html[cursor..start]);
+        let Some(open_end) = opening_end(html, start) else {
+            return output;
+        };
+        let close = find_tag(&lowered, tag, open_end, true).unwrap_or(html.len());
+        cursor = (close + tag.len() + 3).min(html.len());
+    }
+    output.push_str(&html[cursor..]);
+    output
+}
+
+fn clean_text(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn normalize_key(value: &str) -> String {
+    value.split_whitespace().collect()
+}
+
+fn find_tag(lowered: &str, tag: &str, from: usize, closing: bool) -> Option<usize> {
+    let prefix = if closing { "</" } else { "<" };
+    let needle = format!("{prefix}{tag}");
+    let mut cursor = from;
+    while let Some(offset) = lowered[cursor..].find(&needle) {
+        let at = cursor + offset;
+        let after = lowered.as_bytes().get(at + needle.len()).copied();
+        if after.is_none_or(|byte| byte.is_ascii_whitespace() || byte == b'>' || byte == b'/') {
+            return Some(at);
+        }
+        cursor = at + needle.len();
+    }
+    None
+}
+
+fn matching_close(lowered: &str, tag: &str, from: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut cursor = from;
+    while cursor < lowered.len() {
+        let open = find_tag(lowered, tag, cursor, false);
+        let close = find_tag(lowered, tag, cursor, true);
+        match (open, close) {
+            (Some(open), Some(close)) if open < close => {
+                depth += 1;
+                cursor = open + tag.len() + 1;
+            }
+            (Some(_) | None, Some(close)) => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(close);
+                }
+                cursor = close + tag.len() + 2;
+            }
+            (Some(open), None) => {
+                depth += 1;
+                cursor = open + tag.len() + 1;
+            }
+            (None, None) => return None,
+        }
+    }
+    None
+}
+
+fn opening_end(html: &str, start: usize) -> Option<usize> {
+    let mut quote = None;
+    for (offset, character) in html[start..].char_indices() {
+        match (quote, character) {
+            (None, '"' | '\'') => quote = Some(character),
+            (Some(expected), found) if found == expected => quote = None,
+            (None, '>') => return Some(start + offset + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn digest(basis: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let hash = Sha256::digest(basis.as_bytes());
+    let mut text = String::with_capacity(16);
+    for byte in hash {
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        if text.len() == 16 {
+            break;
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(content: &str) -> String {
+        format!(
+            r#"<html><body><div data-live-name-value="StudentGradeScalesComponent">{content}</div></body></html>"#
+        )
+    }
+
+    #[test]
+    fn lit_les_notes_et_ignore_les_entetes_et_moyennes() {
+        let html = page(
+            r#"<div class="average">Moyenne 13,75/20</div>
+            <table>
+              <caption>Mathématiques</caption>
+              <thead><tr><th>Évaluation</th><th>Note</th></tr></thead>
+              <tbody>
+                <tr><td>Contrôle 1</td><td>12/20</td></tr>
+                <tr><td>Contrôle 2</td><td>15,5/20</td></tr>
+                <tr><td>Contrôle 3</td><td>16/20</td><td>2</td></tr>
+              </tbody>
+            </table>"#,
+        );
+        let parsed = parse_grades(&html).expect("notes");
+        assert_eq!(parsed.items.len(), 3);
+        assert_eq!(
+            parsed.items[0].label,
+            "Mathématiques — Contrôle 1".to_owned()
+        );
+        assert_eq!(parsed.items[0].value, "12/20");
+        assert!(parsed.items[0].display().contains("12/20"));
+        assert_eq!(parsed.items[2].value, "16/20");
+        assert!(parsed.empty_message.is_none());
+    }
+
+    #[test]
+    fn une_note_qui_change_ou_apparait_change_la_cle() {
+        let before = page(
+            r"<table><caption>Français</caption><tbody>
+                <tr><td>Oral</td><td>10/20</td></tr>
+            </tbody></table>",
+        );
+        let after = page(
+            r"<table><caption>Français</caption><tbody>
+                <tr><td>Oral</td><td>14/20</td></tr>
+                <tr><td>Écrit</td><td>Absent</td></tr>
+            </tbody></table>",
+        );
+        let before = parse_grades(&before).expect("avant");
+        let after = parse_grades(&after).expect("apres");
+        assert_ne!(before.items[0].key, after.items[0].key);
+        assert_eq!(after.items.len(), 2);
+        let mut snapshot = GradeSnapshot::default();
+        snapshot.record(&before.items, 1.0);
+        let unseen = snapshot.unseen(&after.items);
+        assert_eq!(unseen.len(), 2);
+        snapshot.record(&after.items, 2.0);
+        assert_eq!(snapshot.unseen(&after.items).len(), 0);
+    }
+
+    #[test]
+    fn les_espaces_ne_changent_pas_la_cle() {
+        let compact = page(
+            r"<table><caption>Maths</caption><tbody><tr><td>Contrôle</td><td>12/20</td></tr></tbody></table>",
+        );
+        let spaced = page(
+            r"<table><caption> Maths </caption><tbody>
+                <tr><td>  Contrôle  </td><td> 12 / 20 </td></tr>
+            </tbody></table>",
+        );
+        let compact = parse_grades(&compact).expect("compact");
+        let spaced = parse_grades(&spaced).expect("espace");
+        assert_eq!(compact.items[0].key, spaced.items[0].key);
+    }
+
+    #[test]
+    fn lit_le_message_vide() {
+        let html = page(r#"<div class="bd-callout">Aucune note publiée pour cette session.</div>"#);
+        let parsed = parse_grades(&html).expect("page vide");
+        assert_eq!(parsed.items.len(), 0);
+        assert_eq!(
+            parsed.empty_message.as_deref(),
+            Some("Aucune note publiée pour cette session.")
+        );
+    }
+
+    #[test]
+    fn refuse_une_page_sans_composant_ou_sans_structure() {
+        assert_eq!(
+            parse_grades("<html></html>"),
+            Err("composant de notes CESAR absent de la reponse".to_owned())
+        );
+        let empty = page("<p>rien</p>");
+        assert_eq!(
+            parse_grades(&empty),
+            Err("aucune table de notes ni message vide dans la page CESAR".to_owned())
+        );
+    }
+
+    #[test]
+    fn formatte_la_notification() {
+        let item = GradeItem {
+            key: "a".to_owned(),
+            label: "Maths — Contrôle 1".to_owned(),
+            value: "12/20".to_owned(),
+            row: "Contrôle 1 · 12/20".to_owned(),
+        };
+        assert_eq!(notification_title(1), "Nouvelle note CESAR");
+        assert!(notification_body(std::slice::from_ref(&item)).contains("12/20"));
+        assert_eq!(notification_title(2), "Nouvelles notes CESAR");
+        let mut many = Vec::new();
+        for index in 0..7 {
+            many.push(GradeItem {
+                key: index.to_string(),
+                label: format!("Cours {index}"),
+                value: "10/20".to_owned(),
+                row: "10/20".to_owned(),
+            });
+        }
+        let body = notification_body(&many);
+        assert!(body.contains("7 nouvelles notes"));
+        assert!(body.contains("... et 2 autres"));
+    }
+
+    #[test]
+    fn instantane_aller_retour() {
+        let item = GradeItem {
+            key: "cle".to_owned(),
+            label: "Maths".to_owned(),
+            value: "12/20".to_owned(),
+            row: "12/20".to_owned(),
+        };
+        let mut snapshot = GradeSnapshot::default();
+        assert!(!snapshot.is_initialized());
+        snapshot.record(std::slice::from_ref(&item), 123.0);
+        let value = snapshot.to_value();
+        let reloaded = GradeSnapshot::from_value(Some(&value));
+        assert_eq!(snapshot, reloaded);
+        assert!(reloaded.is_initialized());
+        assert_eq!(reloaded.unseen(std::slice::from_ref(&item)).len(), 0);
+        assert!(!reloaded.is_empty());
+        assert_eq!(reloaded.len(), 1);
+    }
+
+    #[test]
+    fn une_page_vide_initialise_quand_meme_l_instantane() {
+        let mut snapshot = GradeSnapshot::default();
+        snapshot.record(&[], 1.0);
+        assert!(snapshot.is_initialized());
+        let reloaded = GradeSnapshot::from_value(Some(&snapshot.to_value()));
+        assert!(reloaded.is_initialized());
+        assert_eq!(reloaded.len(), 0);
+    }
+}
