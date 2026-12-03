@@ -58,7 +58,11 @@ class Emulator:
         self.run_id = run_id
         delay = options.get("attendance_close_delay_ms", 0)
         self.attendance_close_delay_ms = max(0, delay)
-        self.variants = frozenset(options.get("variants", frozenset()))
+        # CESAR_HTTP est desormais le comportement par defaut : l'emulateur mime
+        # le CESAR reel (jeton CSRF, champs _username/_password, cookie
+        # PHPSESSID, calendrier, etape CVEC). Le variant reste accepte pour
+        # compatibilite mais n'est plus necessaire.
+        self.variants = frozenset(options.get("variants", frozenset())) | {CESAR_HTTP}
         self._init_state()
 
     def _init_state(self) -> None:
@@ -75,9 +79,7 @@ class Emulator:
         with self.lock:
             if not self.state.open:
                 self.state.session_id += 1
-                self.state.opened_at = datetime.now().isoformat(
-                    timespec="seconds"
-                )
+                self.state.opened_at = datetime.now().isoformat(timespec="seconds")
             self._reset_attendance_state()
             return self.state
 
@@ -371,16 +373,12 @@ def _page_values(title: str, body: str, script: str, style: str) -> dict:
     }
 
 
-def render_page(
-    title: str, body: str, *, script: str = "", style: str = ""
-) -> bytes:
+def render_page(title: str, body: str, *, script: str = "", style: str = "") -> bytes:
     html = PAGE_TEMPLATE.format(**_page_values(title, body, script, style))
     return html.encode("utf-8")
 
 
-CSRF_TEMPLATE = (
-    '<input type="hidden" name="_csrf_token" value="{token}">'
-)
+CSRF_TEMPLATE = '<input type="hidden" name="_csrf_token" value="{token}">'
 
 
 def render_login(
@@ -393,9 +391,9 @@ def render_login(
     )
     body = LOGIN_TEMPLATE.format(error_block=error_block)
     if cesar_http:
-        body = body.replace(
-            'name="username"', 'name="_username"'
-        ).replace('name="password"', 'name="_password"')
+        body = body.replace('name="username"', 'name="_username"').replace(
+            'name="password"', 'name="_password"'
+        )
         body = CSRF_TEMPLATE.format(token=token) + body
     return render_page("CESAR - connexion", body)
 
@@ -623,9 +621,7 @@ class Handler(BaseHTTPRequestHandler):
     ) -> None:
         self.send_bytes(payload, "text/html; charset=utf-8", status, headers)
 
-    def send_bytes(
-        self, payload, content_type, status=200, headers=None
-    ) -> None:
+    def send_bytes(self, payload, content_type, status=200, headers=None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
@@ -760,10 +756,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post_login(self) -> None:
         username, password = self._login_fields()
-        if (
-            username != self.emulator.username
-            or password != self.emulator.password
-        ):
+        if username != self.emulator.username or password != self.emulator.password:
             self.redirect("/connexion?error=1")
             return
         self._send_login_cookie()
@@ -789,10 +782,7 @@ class Handler(BaseHTTPRequestHandler):
         self.redirect("/")
 
     def _send_login_cookie(self) -> None:
-        cookie = (
-            f"{COOKIE_NAME}={self.emulator.token}; Path=/; "
-            "HttpOnly; SameSite=Lax"
-        )
+        cookie = f"{COOKIE_NAME}={self.emulator.token}; Path=/; HttpOnly; SameSite=Lax"
         self.send_response(303)
         self.send_header("Location", "/")
         self.send_header("Set-Cookie", cookie)
@@ -935,8 +925,10 @@ def _add_scenario_arg(parser) -> None:
 VARIANT_HELP = (
     "variante de comportement, repetable : slow-animation anime "
     "lentement la modale de signature, mouse-events-only fait ignorer "
-    "les evenements pointer par le canvas, cesar-http ajoute le jeton "
-    "CSRF, le cookie PHPSESSID, l'etape CVEC et le calendrier"
+    "les evenements pointer par le canvas. Le comportement CESAR reel "
+    "(jeton CSRF, champs _username/_password, cookie PHPSESSID, etape "
+    "CVEC, calendrier) est desormais actif par defaut ; cesar-http est "
+    "conserve pour compatibilite"
 )
 
 
@@ -951,9 +943,7 @@ def _add_variant_arg(parser) -> None:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Emulateur local de CESAR Emineo"
-    )
+    parser = argparse.ArgumentParser(description="Emulateur local de CESAR Emineo")
     _add_network_args(parser)
     _add_session_args(parser)
     _add_delay_arg(parser)
