@@ -321,9 +321,20 @@ fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
         let table_lowered = &lowered[table_open..table_close];
         let caption = first_element_text(table, "caption").unwrap_or_default();
         let context = if caption.is_empty() {
-            nearest_heading(region, &lowered, table_start)
-                .or_else(|| nearest_class_text(region, &lowered, "accordion-header", table_start))
-                .unwrap_or_default()
+            let heading = nearest_heading(region, &lowered, table_start);
+            let accordion = nearest_class_text(region, &lowered, "accordion-header", table_start);
+            match (heading, accordion) {
+                (Some((heading_pos, heading)), Some((accordion_pos, accordion))) => {
+                    if accordion_pos > heading_pos {
+                        accordion
+                    } else {
+                        heading
+                    }
+                }
+                (Some((_, heading)), None) => heading,
+                (None, Some((_, accordion))) => accordion,
+                (None, None) => String::new(),
+            }
         } else {
             caption
         };
@@ -343,7 +354,7 @@ fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
     (items, data_rows)
 }
 
-fn nearest_heading(region: &str, lowered: &str, before: usize) -> Option<String> {
+fn nearest_heading(region: &str, lowered: &str, before: usize) -> Option<(usize, String)> {
     let mut best: Option<(usize, String)> = None;
     for tag in ["h1", "h2", "h3", "h4", "h5", "h6"] {
         let mut cursor = 0;
@@ -364,10 +375,15 @@ fn nearest_heading(region: &str, lowered: &str, before: usize) -> Option<String>
             cursor = close + tag.len() + 3;
         }
     }
-    best.map(|(_, text)| text)
+    best
 }
 
-fn nearest_class_text(region: &str, lowered: &str, class: &str, before: usize) -> Option<String> {
+fn nearest_class_text(
+    region: &str,
+    lowered: &str,
+    class: &str,
+    before: usize,
+) -> Option<(usize, String)> {
     let mut best: Option<(usize, String)> = None;
     let mut cursor = 0;
     while let Some(offset) = lowered[cursor..].find(class) {
@@ -404,7 +420,7 @@ fn nearest_class_text(region: &str, lowered: &str, class: &str, before: usize) -
         }
         cursor = close + name.len() + 3;
     }
-    best.map(|(_, text)| text)
+    best
 }
 
 fn grade_column(table: &str, lowered: &str) -> Option<usize> {
@@ -418,17 +434,21 @@ fn grade_column(table: &str, lowered: &str) -> Option<usize> {
             continue;
         }
         if cells.iter().all(|cell| cell.header) {
+            let mut fallback = None;
             for (index, cell) in cells.iter().enumerate() {
                 let lower = cell.text.to_ascii_lowercase();
-                if lower.contains("note")
-                    || lower.contains("moyenne")
-                    || lower.contains("resultat")
-                    || lower.contains("résultat")
-                {
+                if lower.contains("note") {
                     return Some(index);
                 }
+                if fallback.is_none()
+                    && (lower.contains("moyenne")
+                        || lower.contains("resultat")
+                        || lower.contains("résultat"))
+                {
+                    fallback = Some(index);
+                }
             }
-            return None;
+            return fallback;
         }
         if cells.iter().any(|cell| !cell.header) {
             return None;
@@ -832,6 +852,34 @@ mod tests {
         assert_ne!(parsed.items[0].key, parsed.items[1].key);
         assert_eq!(parsed.items[0].label, "Maths — Oral");
         assert_eq!(parsed.items[1].label, "Français — Oral");
+    }
+
+    #[test]
+    fn prefere_l_accordion_au_titre_de_page() {
+        let html = page(
+            r#"<h1>Mes notes</h1>
+            <div class="accordion-header"><button>Maths</button></div>
+            <table><tbody><tr><td>Oral</td><td>10/20</td></tr></tbody></table>
+            <div class="accordion-header"><button>Français</button></div>
+            <table><tbody><tr><td>Oral</td><td>10/20</td></tr></tbody></table>"#,
+        );
+        let parsed = parse_grades(&html).expect("notes");
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items[0].label, "Maths — Oral");
+        assert_eq!(parsed.items[1].label, "Français — Oral");
+    }
+
+    #[test]
+    fn prefere_la_colonne_note_a_la_moyenne() {
+        let html = page(
+            r"<table>
+                <thead><tr><th>Moyenne</th><th>Note</th></tr></thead>
+                <tbody><tr><td>13.5</td><td>14</td></tr></tbody>
+            </table>",
+        );
+        let parsed = parse_grades(&html).expect("notes");
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].value, "14");
     }
 
     #[test]
