@@ -59,8 +59,8 @@ tranche T0.
   signature restent Python. Le repli chiffre du trousseau est documente dans le
   guide utilisateur.
 - **T4** : la boucle, le planning, la detection HTTP et l'etat passent au Rust.
-  Python ne garde que la signature, appelee comme helper par
-  `checkmate_watcher.sign_helper`. Rust sert l'API locale et ecrit
+  La signature reste alors le seul usage de Python, appelee comme helper.
+  Rust sert l'API locale et ecrit
   `runtime.json` ; l'API est retiree en T6. Le `run` Python delegue au binaire
   `checkmate` quand il est present, et journalise dans `checkmate-python.log`
   sinon, pour qu'un seul processus ecrive `checkmate-watcher.log`.
@@ -142,9 +142,9 @@ Risques releves a la sortie de T4, a traiter pendant T5 ou T6.
 Depuis T5, la boucle Rust signe directement par CDP : plus de Playwright, plus
 de helper de signature, plus de mot de passe transmis par l'environnement.
 
-- `signature_helper` ne sert plus qu'a localiser un interpreteur pour les
-  actions de configuration Python heritees et a trouver le binaire voisin. Il
-  n'est plus appele par l'assistant natif.
+Depuis T6.3a, le helper Python `checkmate_watcher.sign_helper` et la variable
+`CHECKMATE_PYTHON` sont retires : la signature ne depend plus d'aucun
+interpreteur Python.
 - Les installeurs 1.0 livrent `checkmate` et `checkmate-ui` sans Python : les
   deux binaires Rust portent le moteur et la coquille. L'archive Linux est
   produite par `packaging/build-linux.sh`, l'installeur Windows par
