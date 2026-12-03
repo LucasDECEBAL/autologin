@@ -148,6 +148,12 @@ Les notes détectées sont conservées dans `state.json` et affichées dans la c
 « Dernières notes » du tableau de bord, avec les cinq plus récentes. Elles ne
 quittent pas l'ordinateur et n'apparaissent pas dans les logs.
 
+Selon la présentation de CESAR, CheckMate lit les tableaux de notes ou, quand la
+page affiche des cartes UV/matière, les moyennes `Moyenne :`. La moyenne du
+groupe n'est jamais utilisée comme note personnelle. Dans ce second cas, la
+notification porte sur la moyenne de l'UV ou de la matière, pas sur chaque
+évaluation individuelle.
+
 La notification peut afficher le cours et la note sur l'écran verrouillé ou dans
 le centre de notifications. Désactive les notifications ou l'aperçu de l'écran
 verrouillé si ton écran peut être vu par quelqu'un d'autre.

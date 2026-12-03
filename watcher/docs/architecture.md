@@ -248,6 +248,8 @@ comme `curl_cffi`. Les cookies restent dans `http-cookies.json`, en `600`.
 - compare les lignes de notes a l'instantane `grades` de `state.json`, notifie les
   nouvelles et conserve les cles deja vues, y compris celles publiees pendant que
   l'ordinateur etait eteint ;
+- lit les tableaux de notes ou, si CESAR rend des cartes UV/matiere sans tableau,
+  les blocs `Moyenne :` des accordeons ; la moyenne du groupe est ignoree ;
 - initialise l'instantane sans notification au premier lancement, sauf si
   `grades.notify_existing` est vrai ;
 - conserve les notes detectees dans `grades.history` et les expose dans
