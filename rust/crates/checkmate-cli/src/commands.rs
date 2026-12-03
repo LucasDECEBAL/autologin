@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use serde_json::Value;
+
 use checkmate_core::config::{self, Config};
 use checkmate_core::policy::{self, UpdatePolicy};
 use checkmate_core::updates;
@@ -119,7 +121,7 @@ fn usage() {
     println!("  run [--once] [--dry-run] [--auto]");
     println!("  release-channel <tag>");
     println!("  notes [--celebrate|--dismiss <version>]");
-    println!("  grades check|list");
+    println!("  grades check|list|history");
     println!("  analytics <evenement>");
     println!("  broadcast [--notify]");
     println!("  selectors [fetch]");
@@ -335,11 +337,12 @@ fn notes_command(args: &[String]) -> i32 {
 }
 
 fn grades_command(args: &[String]) -> i32 {
-    let config = match load_config(&args[1..], true) {
+    let action = args.first().map_or("check", String::as_str);
+    let require_password = action != "history";
+    let config = match load_config(&args[1..], require_password) {
         Ok(config) => config,
         Err(error) => return fail(&error),
     };
-    let action = args.first().map_or("check", String::as_str);
     let mut session = None;
     match action {
         "list" => match grades_io::fetch_page(&config, &mut session) {
@@ -375,10 +378,39 @@ fn grades_command(args: &[String]) -> i32 {
                 Err(error) => fail(&error),
             }
         }
+        "history" => {
+            let state_file = argument(&args[1..], "--state")
+                .map_or_else(|| config.watcher.state_file.clone(), PathBuf::from);
+            let store = StateStore::open(state_file, config.watcher.dedupe_ttl);
+            print_grade_history(store.extra("grades"));
+            0
+        }
         _ => {
-            eprintln!("usage : checkmate grades check|list");
+            eprintln!("usage : checkmate grades check|list|history");
             2
         }
+    }
+}
+
+fn print_grade_history(grades: Option<&Value>) {
+    let entries = grades
+        .and_then(|value| value.get("history"))
+        .and_then(Value::as_array)
+        .filter(|entries| !entries.is_empty());
+    let Some(entries) = entries else {
+        println!("aucun historique de notes");
+        return;
+    };
+    for entry in entries.iter().rev() {
+        let at = entry.get("at").and_then(Value::as_str).unwrap_or("");
+        let label = entry.get("label").and_then(Value::as_str).unwrap_or("");
+        let value = entry.get("value").and_then(Value::as_str).unwrap_or("");
+        println!(
+            "{} - {} : {}",
+            checkmate_core::timefmt::date_time(at),
+            label,
+            value
+        );
     }
 }
 
