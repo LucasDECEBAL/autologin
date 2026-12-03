@@ -72,7 +72,44 @@ def available() -> bool:
     return locate() is not None
 
 
+
+def _ensure_graphical_env() -> None:
+    """Recupere DISPLAY/WAYLAND_DISPLAY manquants depuis systemd --user."""
+    if os.environ.get("DISPLAY") and os.environ.get("WAYLAND_DISPLAY"):
+        return
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return
+    try:
+        result = subprocess.run(
+            [systemctl, "--user", "show-environment"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
+    if result.returncode != 0:
+        return
+    for line in result.stdout.splitlines():
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        if key not in {
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XDG_CURRENT_DESKTOP",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        }:
+            continue
+        if not os.environ.get(key):
+            os.environ[key] = value
+
+
 def _spawn(binary: Path, args: tuple[str, ...]) -> subprocess.Popen | None:
+    _ensure_graphical_env()
     command = [str(binary), *args]
     options: dict[str, object] = {
         "stdin": subprocess.DEVNULL,
@@ -107,6 +144,7 @@ def launch(*args: str) -> bool:
 
 def run(*args: str, timeout: int = 30) -> subprocess.CompletedProcess | None:
     """Execute le binaire et capture sa sortie, pour un resultat synchrone."""
+    _ensure_graphical_env()
     binary = locate()
     if binary is None:
         logger.debug("coquille native absente")
