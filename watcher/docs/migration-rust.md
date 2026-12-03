@@ -196,5 +196,6 @@ de helper de signature, plus de mot de passe transmis par l'environnement.
 
 ### Codes de sortie
 
-- SIGINT rend 0 apres un arret propre, alors que Python rendait 130. A trancher
-  avant T6 si un service systemd ou un installeur depend de ce code.
+- Tranche (#282) : SIGINT (Ctrl+C) rend 130, comme Python ; SIGTERM (arret
+  propre, notamment systemd) rend 0. Les arrets normaux (`--once`, instance
+  deja active) rendent 0.
