@@ -12,6 +12,10 @@ const EXIT_UNAVAILABLE: i32 = 3;
 
 /// Envoie une notification. Arguments : `--title`, `--body`, `--urgency`,
 /// `--replace-id`, `--action`.
+///
+/// Sans `--action`, l'envoi est immediat : un appelant de script ne doit pas
+/// rester bloque en attendant un clic. Avec `--action`, le processus attend
+/// l'interaction pour l'ouvrir.
 pub fn notify(arguments: &[String]) -> i32 {
     let title = value(arguments, "--title").unwrap_or("CheckMate");
     let body = value(arguments, "--body").unwrap_or_default();
@@ -20,12 +24,17 @@ pub fn notify(arguments: &[String]) -> i32 {
     if let Some(id) = value(arguments, "--replace-id").and_then(|id| id.parse::<u32>().ok()) {
         notice = notice.with_replace_id(id);
     }
-    if let Some(action) = action(value(arguments, "--action")) {
+    let action = action(value(arguments, "--action"));
+    let waits = action.is_some();
+    if let Some(action) = action {
         notice = notice.with_action(action.0, action.1);
-    } else if cfg!(target_os = "windows") {
-        notice = notice.with_action("open", "Ouvrir le tableau de bord");
     }
-    match notify::send_and_wait(&notice) {
+    let outcome = if waits {
+        notify::send_and_wait(&notice)
+    } else {
+        notify::send(&notice)
+    };
+    match outcome {
         NotifyOutcome::Shown => {
             println!("shown");
             EXIT_OK
