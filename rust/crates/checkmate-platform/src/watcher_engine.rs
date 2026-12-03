@@ -183,6 +183,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 &mut grade_monitor,
                 logger,
                 options.dry_run,
+                30.0,
             );
             return 0;
         }
@@ -276,6 +277,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             &mut grade_monitor,
             logger,
             options.dry_run,
+            poll_seconds(&config) + 5.0,
         ) {
             publish(
                 &snapshot,
@@ -648,8 +650,9 @@ fn maybe_check_grades(
     monitor: &mut grades_io::Monitor,
     logger: &Logger,
     dry_run: bool,
+    max_gap_seconds: f64,
 ) -> bool {
-    if dry_run || !config.grades.enabled || !monitor.due() {
+    if dry_run || !config.grades.enabled || !monitor.due(max_gap_seconds) {
         return false;
     }
     let _ = grades_io::check(config, state, session, logger);
@@ -678,7 +681,7 @@ fn wait_for_new_window(
             return;
         }
         let _ = state.reload();
-        if maybe_check_grades(config, state, session, grades, logger, dry_run) {
+        if maybe_check_grades(config, state, session, grades, logger, dry_run, 30.0) {
             publish(snapshot, config, state, config_path, started_at, None);
         }
         let now = local_now();

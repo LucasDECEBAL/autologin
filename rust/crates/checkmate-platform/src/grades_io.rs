@@ -41,11 +41,12 @@ impl Monitor {
 
     /// Vrai si une verification est due.
     ///
-    /// Un saut d'horloge murale superieur a l'intervalle (veille, hibernation,
-    /// changement d'heure) declenche aussi une verification immediate.
-    pub fn due(&mut self) -> bool {
+    /// `max_gap_seconds` est le delai normal entre deux appels. Un saut
+    /// d'horloge murale plus grand (veille, hibernation, changement d'heure)
+    /// declenche aussi une verification immediate.
+    pub fn due(&mut self, max_gap_seconds: f64) -> bool {
         let wall = now();
-        if wall > self.last_wall + self.interval_seconds + 30.0 {
+        if wall > self.last_wall + max_gap_seconds.max(1.0) {
             self.next_check = Instant::now();
         }
         self.last_wall = wall;
@@ -197,9 +198,25 @@ mod tests {
     #[test]
     fn la_premiere_verification_est_immediate() {
         let mut monitor = Monitor::new(&config());
-        assert!(monitor.due());
+        assert!(monitor.due(30.0));
         monitor.defer();
-        assert!(!monitor.due());
+        assert!(!monitor.due(30.0));
+    }
+
+    #[test]
+    fn detecte_une_reprise_plus_courte_que_l_intervalle() {
+        let mut monitor = Monitor::new(&config());
+        monitor.defer();
+        monitor.last_wall = now() - 45.0;
+        assert!(monitor.due(30.0));
+    }
+
+    #[test]
+    fn un_cycle_normal_ne_declenche_pas_de_reprise() {
+        let mut monitor = Monitor::new(&config());
+        monitor.defer();
+        monitor.last_wall = now() - 10.0;
+        assert!(!monitor.due(30.0));
     }
 
     #[test]
