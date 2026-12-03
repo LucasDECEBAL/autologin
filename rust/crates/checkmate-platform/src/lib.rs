@@ -221,9 +221,7 @@ pub fn process_alive(pid: u32) -> bool {
 /// Ne modifie pas l'environnement du processus courant (la crate interdit
 /// `unsafe`). Les valeurs sont a appliquer explicitement au processus enfant.
 pub fn graphical_environment() -> Vec<(String, String)> {
-    if std::env::var_os("DISPLAY").is_some()
-        && std::env::var_os("WAYLAND_DISPLAY").is_some()
-    {
+    if std::env::var_os("DISPLAY").is_some() && std::env::var_os("WAYLAND_DISPLAY").is_some() {
         return Vec::new();
     }
     let Ok(output) = std::process::Command::new("systemctl")
@@ -242,7 +240,11 @@ pub fn graphical_environment() -> Vec<(String, String)> {
         };
         if !matches!(
             key,
-            "DISPLAY" | "WAYLAND_DISPLAY" | "XDG_CURRENT_DESKTOP" | "DBUS_SESSION_BUS_ADDRESS" | "XDG_RUNTIME_DIR"
+            "DISPLAY"
+                | "WAYLAND_DISPLAY"
+                | "XDG_CURRENT_DESKTOP"
+                | "DBUS_SESSION_BUS_ADDRESS"
+                | "XDG_RUNTIME_DIR"
         ) {
             continue;
         }
