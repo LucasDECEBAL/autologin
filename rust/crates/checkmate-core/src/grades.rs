@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -25,6 +26,8 @@ pub const COMPONENT_MARKER: &str = "StudentGradeScalesComponent";
 pub const MAX_NOTIFICATION_LINES: usize = 5;
 /// Borne haute du nombre de cles conservees dans l'etat.
 pub const MAX_SEEN_KEYS: usize = 10_000;
+/// Nombre maximal de notes conservees dans l'historique du tableau de bord.
+pub const MAX_HISTORY: usize = 50;
 
 /// Ligne de note lue sur CESAR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,11 +126,26 @@ pub fn notification_body(items: &[GradeItem]) -> String {
     )
 }
 
-/// Notes deja vues, avec la date de premiere detection.
+/// Note conservee dans l'historique du tableau de bord.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GradeHistoryEntry {
+    /// Date locale de detection, au format ISO.
+    #[serde(default)]
+    pub at: String,
+    /// Libelle affiche.
+    #[serde(default)]
+    pub label: String,
+    /// Valeur publiee.
+    #[serde(default)]
+    pub value: String,
+}
+
+/// Notes deja vues, avec la date de premiere detection et l'historique.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GradeSnapshot {
     seen: BTreeMap<String, f64>,
     initialized: bool,
+    history: Vec<GradeHistoryEntry>,
 }
 
 impl GradeSnapshot {
@@ -146,7 +164,16 @@ impl GradeSnapshot {
             .and_then(|value| value.get("initialized"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        Self { seen, initialized }
+        let history = value
+            .and_then(|value| value.get("history"))
+            .cloned()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        Self {
+            seen,
+            initialized,
+            history,
+        }
     }
 
     /// Serialise l'instantane pour `state.json`.
@@ -160,6 +187,10 @@ impl GradeSnapshot {
         let mut root = Map::new();
         root.insert("seen".to_owned(), Value::Object(seen));
         root.insert("initialized".to_owned(), Value::Bool(self.initialized));
+        root.insert(
+            "history".to_owned(),
+            serde_json::to_value(&self.history).unwrap_or_else(|_| Value::Array(Vec::new())),
+        );
         Value::Object(root)
     }
 
@@ -191,6 +222,27 @@ impl GradeSnapshot {
                 self.seen.remove(&key);
             }
         }
+    }
+
+    /// Ajoute des notes a l'historique du tableau de bord.
+    pub fn remember_notified(&mut self, items: &[GradeItem], at: &str) {
+        for item in items {
+            self.history.push(GradeHistoryEntry {
+                at: at.to_owned(),
+                label: item.label.clone(),
+                value: item.value.clone(),
+            });
+        }
+        if self.history.len() > MAX_HISTORY {
+            let excess = self.history.len() - MAX_HISTORY;
+            self.history.drain(0..excess);
+        }
+    }
+
+    /// Historique, du plus ancien au plus recent.
+    #[must_use]
+    pub fn history(&self) -> &[GradeHistoryEntry] {
+        &self.history
     }
 
     /// Vrai si un premier passage a deja initialise l'instantane.
@@ -713,6 +765,7 @@ mod tests {
         let mut snapshot = GradeSnapshot::default();
         assert!(!snapshot.is_initialized());
         snapshot.record(std::slice::from_ref(&item), 123.0);
+        snapshot.remember_notified(std::slice::from_ref(&item), "2026-12-03T19:00:00");
         let value = snapshot.to_value();
         let reloaded = GradeSnapshot::from_value(Some(&value));
         assert_eq!(snapshot, reloaded);
@@ -720,6 +773,10 @@ mod tests {
         assert_eq!(reloaded.unseen(std::slice::from_ref(&item)).len(), 0);
         assert!(!reloaded.is_empty());
         assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded.history().len(), 1);
+        assert_eq!(reloaded.history()[0].label, "Maths");
+        assert_eq!(reloaded.history()[0].value, "12/20");
+        assert_eq!(reloaded.history()[0].at, "2026-12-03T19:00:00");
     }
 
     #[test]
@@ -730,5 +787,26 @@ mod tests {
         let reloaded = GradeSnapshot::from_value(Some(&snapshot.to_value()));
         assert!(reloaded.is_initialized());
         assert_eq!(reloaded.len(), 0);
+    }
+
+    #[test]
+    fn l_historique_est_borne() {
+        let mut snapshot = GradeSnapshot::default();
+        let mut items = Vec::new();
+        for index in 0..MAX_HISTORY + 7 {
+            items.push(GradeItem {
+                key: index.to_string(),
+                label: format!("Cours {index}"),
+                value: "10/20".to_owned(),
+                row: "10/20".to_owned(),
+            });
+        }
+        snapshot.remember_notified(&items, "2026-12-03T19:00:00");
+        assert_eq!(snapshot.history().len(), MAX_HISTORY);
+        assert_eq!(snapshot.history()[0].label, "Cours 7");
+        assert_eq!(
+            snapshot.history().last().map(|entry| entry.label.as_str()),
+            Some("Cours 56")
+        );
     }
 }
