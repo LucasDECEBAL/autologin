@@ -9,7 +9,7 @@ if [ ! -f "$FILE" ]; then
 fi
 
 read_value() {
-    grep -E "^CHECKMATE-$1:" "$FILE" | head -1 | sed 's/^[^:]*:[[:space:]]*//'
+    grep -E "^CHECKMATE-$1:" "$FILE" | head -1 | sed 's/^[^:]*:[[:space:]]*//' || true
 }
 
 migration="$(read_value MIGRATION)"
