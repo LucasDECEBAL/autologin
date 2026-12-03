@@ -335,8 +335,9 @@ fn notes_command(args: &[String]) -> i32 {
 }
 
 fn grades_command(args: &[String]) -> i32 {
-    let Ok(config) = load_config(&args[1..], true) else {
-        return 1;
+    let config = match load_config(&args[1..], true) {
+        Ok(config) => config,
+        Err(error) => return fail(&error),
     };
     let action = args.first().map_or("check", String::as_str);
     let mut session = None;
