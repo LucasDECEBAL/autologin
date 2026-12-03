@@ -166,7 +166,13 @@ fn state_command(args: &[String]) -> i32 {
     let mut store = StateStore::open(state_path(&args[1..]), 3600);
     match args.first().map(String::as_str) {
         Some("show") => {
-            println!("{}", store.state().to_json());
+            let mut value: Value =
+                serde_json::from_str(&store.state().to_json()).unwrap_or(Value::Null);
+            redact_grades(&mut value);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).unwrap_or_default()
+            );
             0
         }
         Some("mark") => {
@@ -224,6 +230,17 @@ fn state_command(args: &[String]) -> i32 {
             eprintln!("usage : checkmate state show|mark|meta|window");
             2
         }
+    }
+}
+
+fn redact_grades(value: &mut Value) {
+    if let Some(object) = value.as_object_mut()
+        && object.contains_key("grades")
+    {
+        object.insert(
+            "grades".to_owned(),
+            serde_json::json!({"redacted": "notes masquees"}),
+        );
     }
 }
 
@@ -528,4 +545,25 @@ fn credentials_command(args: &[String]) -> i32 {
 fn fail(message: &str) -> i32 {
     eprintln!("erreur : {message}");
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact_grades;
+
+    #[test]
+    fn state_show_masque_les_notes() {
+        let mut value = serde_json::json!({
+            "meta": {"last_grade_at": "2026-12-03T19:00:00"},
+            "grades": {
+                "seen": {"cle": 1.0},
+                "history": [{"label": "Maths", "value": "12/20"}]
+            }
+        });
+        redact_grades(&mut value);
+        assert_eq!(value["grades"]["redacted"], "notes masquees");
+        assert!(value["grades"].get("history").is_none());
+        assert!(value["grades"].get("seen").is_none());
+        assert_eq!(value["meta"]["last_grade_at"], "2026-12-03T19:00:00");
+    }
 }
