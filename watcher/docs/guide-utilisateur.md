@@ -21,7 +21,8 @@ moment de signer, puis se referme.
 ## Prérequis
 
 - Windows 10 ou 11, ou une distribution Linux avec systemd.
-- Microsoft Edge, Google Chrome, Chromium, ou le Chromium de Playwright.
+- Une connexion Internet au premier lancement : CheckMate télécharge Chrome for
+  Testing s'il ne le trouve pas.
 - L'ordinateur allumé et la session ouverte au moment du cours.
 
 ## Installation sur Windows
@@ -32,8 +33,7 @@ moment de signer, puis se referme.
 3. Windows SmartScreen peut afficher un avertissement tant que l'exécutable
    n'est pas signé. Clique sur "Informations complémentaires" puis
    "Exécuter quand même".
-4. À la fin, l'onboarding s'ouvre dans une fenêtre CheckMate native. Si le
-   binaire natif manque, il s'ouvre dans ton navigateur.
+4. À la fin, l'onboarding s'ouvre dans une fenêtre CheckMate native.
 
 L'installeur crée un raccourci "CheckMate" dans le menu Démarrer. Le raccourci
 ouvre le tableau de bord. L'installeur active aussi le démarrage automatique à
@@ -49,8 +49,9 @@ Télécharge l'archive `CheckMate-linux-<version>.tar.gz`, extrais-la, puis :
 ./install.sh
 ```
 
-Aucun interpréteur Python n'est requis : l'archive contient les binaires
-`checkmate` et `checkmate-ui`.
+L'archive ne contient aucun interpréteur Python : elle fournit les binaires
+`checkmate` et `checkmate-ui`. L'assistant de configuration a encore besoin
+d'un service Python jusqu'au portage natif (voir plus bas).
 
 L'installateur copie les deux binaires dans `~/.local/bin`, crée une
 configuration initiale dans `~/.config/checkmate-watcher/config.toml` si elle
@@ -64,6 +65,15 @@ checkmate-ui autostart disable
 ```
 
 ## Onboarding
+
+> **Limite temporaire.** L'assistant GPUI s'appuie encore sur le service de
+> configuration Python, dont le portage natif est suivi dans
+> [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211). Sur une
+> installation sans Python, l'assistant ne peut pas charger son service :
+> renseigne alors `config.toml` à la main à partir de `config.example.toml`
+> (`~/.config/checkmate-watcher/config.toml` sous Linux,
+> `%LOCALAPPDATA%\checkmate-watcher\config.toml` sous Windows), puis relance le
+> service.
 
 1. **Mise en route** : ce que fait CheckMate et ce qui reste sur l'ordinateur.
 2. **Connexion CESAR** : identifiant et mot de passe, avec un test de connexion
@@ -95,7 +105,7 @@ checkmate-ui autostart disable
   signes toi-même, tu peux fermer la fenêtre : CheckMate vérifie l'émargement et
   enregistre la présence au lieu de signaler une erreur.
 - Si la detection HTTP échoue ou rencontre un blocage, CheckMate prévient et
-  repasse automatiquement sur le navigateur pour le reste du créneau.
+  réessaie au cycle suivant. Aucun navigateur ne reste ouvert pendant l'attente.
 - Une fois signé sur un créneau, CheckMate ne vérifie plus rien jusqu'au créneau
   suivant.
 
@@ -128,28 +138,23 @@ l'icône, sans laisser de processus en arrière-plan.
 ## Modifier la configuration
 
 Depuis le tableau de bord, clique sur "Reconfigurer". L'assistant s'ouvre dans
-une fenêtre dédiée. Après l'avoir terminé, quitte CheckMate puis relance-le
+une fenêtre CheckMate. Après l'avoir terminé, quitte CheckMate puis relance-le
 depuis le menu Démarrer pour appliquer les changements.
 
-En terminal :
+En terminal, sur Linux :
 
 ```bash
-checkmate setup
+checkmate-ui --setup
 ```
 
-Sur une installation 0.x encore servie par Python :
+Le changement de mot de passe et de signature passe par le même assistant.
+L'emplacement du fichier de configuration s'affiche avec :
 
 ```bash
-checkmate-watcher setup
+checkmate config path
 ```
 
-Pour changer le mot de passe seul :
-
-```bash
-checkmate-watcher set-password
-```
-
-Le transport de detection se configure dans `[watcher]` :
+La detection se configure dans `[watcher]` :
 
 ```toml
 [watcher]
@@ -157,9 +162,9 @@ transport = "http"
 http_cookies_file = "~/.local/share/checkmate-watcher/http-cookies.json"
 ```
 
-`http` est le mode par défaut. `browser` force l'ancien fonctionnement avec
-Chromium ouvert pendant la surveillance. Le fichier de cookies HTTP contient la
-session CESAR : ne le partage pas et ne le supprime pas pendant un créneau.
+La detection est HTTP, sans Chromium ouvert pendant la surveillance. Le fichier
+de cookies contient la session CESAR : ne le partage pas et ne le supprime pas
+pendant un créneau.
 
 Les sélecteurs CESAR peuvent aussi être corrigés à distance depuis un fichier
 JSON HTTPS du dépôt. CheckMate le valide, le met en cache et l'utilise en priorité
@@ -173,29 +178,22 @@ export CHECKMATE_REMOTE_SELECTORS=0
 Pour créer une archive de diagnostic sans secret :
 
 ```bash
-checkmate-watcher support-bundle
+checkmate support-bundle
 ```
 
-Pour oublier les émargements déjà traités, par exemple après un test :
+Pour marquer le créneau courant comme signé à la main sur CESAR, sans attendre
+la détection automatique :
 
 ```bash
-checkmate-watcher reset-state
+checkmate mark-signed
 ```
 
-Puis redémarre le service :
+## Moteur et commandes
 
-```bash
-systemctl --user restart checkmate-watcher
-```
-
-## Services Rust et redémarrage
-
-Depuis la version 1.0, une partie des services est assurée par le binaire Rust
-`checkmate` : configuration, état, journaux, trousseau et mises à jour. Le
-moteur Python relit ces fichiers au démarrage. Après une modification faite par
-Rust, par exemple un changement de canal avec `checkmate config channel beta`,
-il faut donc redémarrer CheckMate pour que Python en tienne compte. Cette limite
-est temporaire et disparaîtra quand la boucle passera elle aussi au Rust.
+Depuis la version 1.0, le binaire `checkmate` porte le moteur : surveillance,
+configuration, état, journaux, trousseau et mises à jour. Le binaire
+`checkmate-ui` porte le tableau de bord, l'icône et les notifications. Aucun
+interpréteur Python n'est livré.
 
 Le mot de passe est stocké dans le trousseau du système : Secret Service sous
 Linux, Credential Manager sous Windows. S'il est absent ou verrouillé, CheckMate
@@ -208,6 +206,7 @@ Commandes utiles :
 
 ```bash
 checkmate config show
+checkmate config path
 checkmate config channel beta
 checkmate state show
 checkmate update check
@@ -216,22 +215,18 @@ checkmate notes
 checkmate support-bundle
 ```
 
-`checkmate run` lance la surveillance, l'icone et le tableau de bord local ;
-`--once` fait un seul cycle sans icone ni service local. Le code 3
+`checkmate run` lance la surveillance, l'icône et le tableau de bord local ;
+`--once` fait un seul cycle sans icône ni service local. Le code 3
 signale une mise à jour obligatoire ; si GitHub est injoignable, CheckMate
 démarre normalement. `--dry-run` détecte sans signer et `--auto` signe sans
 confirmation.
-
-Depuis T4, la commande Python `run` délègue au binaire Rust quand il est
-installé. La signature se fait désormais par CDP Rust ; Python n'est plus
-utilisé pour la signature. Le repli Python journalise dans
-`checkmate-python.log` : `checkmate-watcher.log` n'a qu'un seul écrivain.
 
 `checkmate status` affiche le canal, le planning et les compteurs sans ouvrir de
 fenêtre. `checkmate self-test` vérifie la configuration, la signature et la
 session CESAR sans signer. `checkmate migrate` sauvegarde les fichiers d'une
 installation `0.7.x` avant la première écriture Rust ; `--rollback` restaure la
-dernière sauvegarde et `--purge` supprime les sauvegardes `*.bak-*`.
+dernière sauvegarde. `checkmate-ui --headless` affiche l'état lu depuis l'API
+locale, sans créer de fenêtre.
 
 ## Messages de l'équipe
 
@@ -285,22 +280,9 @@ Une mise à jour n'efface ni `config.toml`, ni la signature, ni l'état. Pour
 revenir en arrière après une régression, réinstalle l'archive ou l'installeur de
 la version précédente depuis la page des releases : la configuration déjà
 présente est relue. Sous Linux, le service redémarre sur les binaires restaurés ;
-sous Windows, l'installeur ferme puis relance l'application.
-
-La 1.0 sauvegarde `config.toml` et `state.json` en `*.bak-<horodatage>` avant sa
-première écriture. Pour revenir à une installation 0.7.x, arrête CheckMate,
-restaure la sauvegarde la plus récente, puis réinstalle l'archive 0.7.x :
-
-```bash
-checkmate migrate --rollback
-```
-
-La commande recopie la sauvegarde la plus récente de chaque fichier à côté de
-l'original, sans toucher à la signature, aux identifiants ni au trousseau. Elle
-échoue si aucune sauvegarde n'existe. Les mises à jour automatiques ne
-rétrogradent jamais : la réinstallation 0.7.x se fait à la main depuis la page
-des releases. Le retour ne défait que les fichiers sauvegardés, pas une présence
-déjà enregistrée par CESAR, et un état écrit après la sauvegarde est remplacé.
+sous Windows, l'installeur ferme puis relance l'application. Les sauvegardes
+`*.bak-*` créées par `checkmate migrate` restent disponibles pour restaurer les
+fichiers d'une installation antérieure.
 
 ### Nouveautés après une mise à jour importante
 
@@ -348,8 +330,7 @@ L'ancienne clé `include_prerelease = true` reste acceptée et équivaut à
 Si une release impose une version minimale, CheckMate ne démarre pas la
 surveillance et ne signe rien. Le tableau de bord affiche un bandeau rouge
 avec la raison et un bouton pour installer la version exigée. L'icône passe en
-« attention requise ». En terminal, `checkmate-watcher run --once` sort avec le
-code 3.
+« attention requise ». En terminal, `checkmate run --once` sort avec le code 3.
 
 Le tableau de bord reste disponible pour installer la mise à jour, consulter
 les logs ou quitter. Si GitHub est injoignable, le contrôle échoue ouvert :
@@ -370,22 +351,27 @@ version qui a migré les données n'est pas garanti.
 ## Vérifier l'installation
 
 ```bash
-checkmate-watcher self-test --notify
+checkmate self-test --notify
 ```
 
-Le diagnostic vérifie le mot de passe, la signature, le navigateur, le
+Le diagnostic vérifie la configuration, la signature, le navigateur, le
 trousseau, le démarrage automatique, le planning et le dossier de données.
 Sur Windows, relance le raccourci "CheckMate" et utilise "Tester la
 notification" dans l'assistant.
 
-Le chemin des logs s'affiche avec :
+Le chemin de la configuration s'affiche avec :
 
 ```bash
-checkmate-watcher --config ~/.config/checkmate-watcher/config.toml check-config
+checkmate config path
 ```
 
-Sur Linux : `journalctl --user -u checkmate-watcher -f`.
-Sur Windows : `%LOCALAPPDATA%\checkmate-watcher\Logs\checkmate-watcher.log`.
+Les logs se lisent avec :
+
+```bash
+journalctl --user -u checkmate-watcher -f
+```
+
+Sous Windows : `%LOCALAPPDATA%\checkmate-watcher\Logs\checkmate-watcher.log`.
 
 ## Désinstallation
 
