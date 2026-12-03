@@ -410,12 +410,8 @@ fn nearest_class_text(region: &str, lowered: &str, class: &str, before: usize) -
 fn grade_column(table: &str, lowered: &str) -> Option<usize> {
     let mut cursor = 0;
     while let Some(row_start) = find_tag(lowered, "tr", cursor, false) {
-        let Some(row_open) = opening_end(table, row_start) else {
-            return None;
-        };
-        let Some(row_close) = find_tag(lowered, "tr", row_open, true) else {
-            return None;
-        };
+        let row_open = opening_end(table, row_start)?;
+        let row_close = find_tag(lowered, "tr", row_open, true)?;
         let cells = row_cells(&table[row_open..row_close]);
         if cells.is_empty() {
             cursor = row_close + "</tr>".len();
