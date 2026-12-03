@@ -155,12 +155,10 @@ native de l'état en place, avec un test de contrat avant suppression.
 
 ## Onboarding
 
-L'assistant GPUI s'appuie encore sur le service de configuration Python
-`setup_server.py`, lancé avec `checkmate-ui --setup`. C'est la dernière
-dépendance Python de l'installation ; son portage natif est suivi dans
-[#211](https://github.com/MattiaPARRINELLO/autologin/issues/211). Sur une
-installation sans Python, la configuration se fait en éditant `config.toml` à
-partir de `config.example.toml`.
+L'assistant GPUI est natif (`checkmate-ui --setup`, module `native_setup` dans
+`checkmate-ui`). Il ne dépend plus de `setup_server.py` ni d'un service Python
+local. En cas de besoin, la configuration reste éditable à la main dans
+`config.toml` à partir de `config.example.toml`.
 
 ## Mises à jour
 

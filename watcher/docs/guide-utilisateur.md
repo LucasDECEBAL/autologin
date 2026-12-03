@@ -66,14 +66,9 @@ checkmate-ui autostart disable
 
 ## Onboarding
 
-> **Limite temporaire.** L'assistant GPUI s'appuie encore sur le service de
-> configuration Python, dont le portage natif est suivi dans
-> [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211). Sur une
-> installation sans Python, l'assistant ne peut pas charger son service :
-> renseigne alors `config.toml` à la main à partir de `config.example.toml`
-> (`~/.config/checkmate-watcher/config.toml` sous Linux,
-> `%LOCALAPPDATA%\checkmate-watcher\config.toml` sous Windows), puis relance le
-> service.
+L'assistant GPUI est natif (`checkmate-ui --setup`). Il ne dépend plus de Python
+ni d'un serveur local de configuration.
+
 
 1. **Mise en route** : ce que fait CheckMate et ce qui reste sur l'ordinateur.
 2. **Connexion CESAR** : identifiant et mot de passe, avec un test de connexion
