@@ -1,2 +1,2 @@
-CHECKMATE-MIGRATION: 0
+CHECKMATE-MIGRATION: reprise des fichiers 0.7.x (sauvegarde puis marquage) et retour arriere par checkmate migrate --rollback
 CHECKMATE-REQUIRED: 0
