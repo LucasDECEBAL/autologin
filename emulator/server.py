@@ -26,6 +26,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -64,6 +65,10 @@ class Emulator:
         # compatibilite mais n'est plus necessaire.
         self.variants = frozenset(options.get("variants", frozenset())) | {CESAR_HTTP}
         self._init_state()
+        self.grades = [
+            {"course": "Mathématiques", "title": "Contrôle 1", "value": "12/20"},
+            {"course": "Français", "title": "Oral", "value": "15/20"},
+        ]
 
     def _init_state(self) -> None:
         self.lock = threading.Lock()
@@ -114,6 +119,18 @@ class Emulator:
         self.state.signed = True
         self.state.signature_points = len(points)
         self.state.signed_at = datetime.now().isoformat(timespec="seconds")
+
+    def publish_grade(self) -> list[dict]:
+        with self.lock:
+            index = len(self.grades) + 1
+            self.grades.append(
+                {
+                    "course": "Histoire",
+                    "title": f"Contrôle {index}",
+                    "value": "14/20",
+                }
+            )
+            return [dict(grade) for grade in self.grades]
 
     def as_dict(self) -> dict:
         with self.lock:
@@ -513,6 +530,32 @@ def render_dashboard(
     return _dashboard_page(state, run_id, close_delay_ms, variants)
 
 
+def render_grades(grades: list[dict]) -> bytes:
+    by_course: dict[str, list[dict]] = {}
+    for grade in grades:
+        by_course.setdefault(grade["course"], []).append(grade)
+    tables = []
+    for course, items in by_course.items():
+        rows = "".join(
+            f"<tr><td>{escape(item['title'])}</td>"
+            f"<td>{escape(item['value'])}</td></tr>"
+            for item in items
+        )
+        tables.append(
+            f"<table><caption>{escape(course)}</caption>"
+            "<thead><tr><th>Évaluation</th><th>Note</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table>"
+        )
+    body = (
+        "<header><h1>CESAR Emineo</h1><nav>"
+        '<a href="/">Tableau de bord</a></nav></header>'
+        '<main><div class="card" '
+        'data-live-name-value="StudentGradeScalesComponent">'
+        f"{''.join(tables)}</div></main>"
+    )
+    return render_page("CESAR - mes notes", body)
+
+
 def _dashboard_page(state, run_id, close_delay_ms, variants) -> bytes:
     attendance, modal = _dashboard_parts(state, run_id)
     body = DASHBOARD_BODY.format(attendance=attendance, modal=modal)
@@ -679,6 +722,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin":
             self.send_html(render_admin(self.emulator.state))
             return True
+        if path == "/mes-notes":
+            self._serve_grades()
+            return True
         if path == "/":
             self._serve_dashboard()
             return True
@@ -722,6 +768,12 @@ class Handler(BaseHTTPRequestHandler):
             page = self._dashboard_page()
         self.send_html(page)
 
+    def _serve_grades(self) -> None:
+        if not self.is_authenticated():
+            self.redirect("/connexion")
+            return
+        self.send_html(render_grades(self.emulator.grades))
+
     def _dashboard_page(self) -> bytes:
         page = render_dashboard(
             self.emulator.state,
@@ -750,6 +802,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._post_cvec()
         if path == "/api/signature":
             return self._post_signature()
+        if path == "/api/grades/publish":
+            return self._post_publish_grade()
         if path.startswith("/api/attendance/"):
             return self._post_attendance(path)
         self.send_json({"error": "route inconnue"}, status=404)
@@ -823,6 +877,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _reject(self, status: int, message: str) -> None:
         self.send_json({"message": message}, status=status)
+
+    def _post_publish_grade(self) -> None:
+        if not self.is_authenticated():
+            self._reject(401, "Session expiree.")
+            return
+        self.send_json({"ok": True, "grades": self.emulator.publish_grade()})
 
     def _post_attendance(self, path: str) -> None:
         action = path.rsplit("/", 1)[-1]

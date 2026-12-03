@@ -41,3 +41,10 @@ enabled = false
 app_name = "CheckMate (emulateur)"
 icon = "dialog-information"
 enabled = true
+
+[grades]
+enabled = true
+poll_interval = 900
+path = "/mes-notes"
+# Genere une notification avec les notes de demonstration au premier test.
+notify_existing = true
