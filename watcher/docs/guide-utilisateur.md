@@ -235,7 +235,7 @@ l'interpréteur à utiliser ; `checkmate self-test` vérifie qu'il sait importer
 fenêtre. `checkmate self-test` vérifie la configuration, la signature et la
 session CESAR sans signer. `checkmate migrate` sauvegarde les fichiers d'une
 installation `0.7.x` avant la première écriture Rust ; `--rollback` restaure la
-dernière sauvegarde.
+dernière sauvegarde et `--purge` supprime les sauvegardes `*.bak-*`.
 
 ## Messages de l'équipe
 

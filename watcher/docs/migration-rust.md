@@ -180,7 +180,7 @@ de helper de signature, plus de mot de passe transmis par l'environnement.
 ### Fichiers et migration
 
 - Une reecriture de `config.toml` perd les commentaires, comme `tomli_w`.
-- Les sauvegardes `*.bak-*` de la migration ne sont pas purgees.
+- Les sauvegardes `*.bak-*` de la migration se purgent avec `checkmate migrate --purge`.
 - L'expansion `$VAR` des chemins appelle encore `std::env::var` dans
   `checkmate-core` ; le deplacement vers la plateforme reste a faire en T6.
 
