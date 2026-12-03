@@ -285,9 +285,22 @@ Une mise à jour n'efface ni `config.toml`, ni la signature, ni l'état. Pour
 revenir en arrière après une régression, réinstalle l'archive ou l'installeur de
 la version précédente depuis la page des releases : la configuration déjà
 présente est relue. Sous Linux, le service redémarre sur les binaires restaurés ;
-sous Windows, l'installeur ferme puis relance l'application. Les sauvegardes
-`*.bak-*` créées par `checkmate migrate` restent disponibles pour restaurer les
-fichiers d'une installation antérieure.
+sous Windows, l'installeur ferme puis relance l'application.
+
+La 1.0 sauvegarde `config.toml` et `state.json` en `*.bak-<horodatage>` avant sa
+première écriture. Pour revenir à une installation 0.7.x, arrête CheckMate,
+restaure la sauvegarde la plus récente, puis réinstalle l'archive 0.7.x :
+
+```bash
+checkmate migrate --rollback
+```
+
+La commande recopie la sauvegarde la plus récente de chaque fichier à côté de
+l'original, sans toucher à la signature, aux identifiants ni au trousseau. Elle
+échoue si aucune sauvegarde n'existe. Les mises à jour automatiques ne
+rétrogradent jamais : la réinstallation 0.7.x se fait à la main depuis la page
+des releases. Le retour ne défait que les fichiers sauvegardés, pas une présence
+déjà enregistrée par CESAR, et un état écrit après la sauvegarde est remplacé.
 
 ### Nouveautés après une mise à jour importante
 
