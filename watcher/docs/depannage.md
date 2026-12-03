@@ -143,6 +143,37 @@ l'installation :
 - Linux : `~/.config/checkmate-watcher` et `~/.local/share/checkmate-watcher` ;
 - Windows : `%LOCALAPPDATA%\checkmate-watcher`.
 
+## Revenir à une version 0.7.x
+
+Avant sa première écriture, la 1.0 sauvegarde `config.toml` et `state.json` en
+`*.bak-<horodatage>`, à côté des fichiers d'origine. Ces sauvegardes servent au
+retour vers 0.7.x :
+
+1. arrête le service :
+   ```bash
+   systemctl --user stop checkmate-watcher
+   ```
+   Sous Windows, ferme CheckMate et arrête le service depuis le gestionnaire de
+   services.
+2. restaure la sauvegarde la plus récente :
+   ```bash
+   checkmate migrate --rollback
+   ```
+3. réinstalle l'archive ou l'installeur 0.7.x depuis la page des releases. La
+   mise à jour automatique ne rétrograde jamais, la réinstallation est manuelle.
+
+La restauration recopie la sauvegarde la plus récente de chaque fichier. La
+signature, les identifiants et le trousseau ne sont pas modifiés. Si aucun
+fichier `*.bak-*` n'existe, la commande échoue avec « aucune sauvegarde a
+restaurer » : il faut alors réinstaller 0.7.x en repartant d'une configuration
+neuve.
+
+Limites : le retour ne défait que les fichiers sauvegardés. Une présence déjà
+transmise à CESAR reste enregistrée, et un état écrit après la sauvegarde est
+remplacé. Après une release qui impose une version minimale
+(`CHECKMATE-REQUIRED`), revenir en arrière laisse l'installation bloquée jusqu'à
+la version minimale exigée.
+
 ## L'icône de notification est un carré plein
 
 Sous Linux, CheckMate publie une icône StatusNotifierItem avec un vrai pixmap de
