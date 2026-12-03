@@ -341,7 +341,7 @@ windows = ["08:00-09:00"]
         fs::write(&config_path, config_text).expect("config");
         let backend = NativeBackend::new(config_path.clone());
         let status = backend.status().expect("statut natif");
-        assert!(!status.started_at.is_empty());
+        assert_ne!(status.started_at, "");
         let _ = fs::remove_dir_all(root);
     }
 }
