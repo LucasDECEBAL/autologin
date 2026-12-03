@@ -336,6 +336,41 @@ fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
     (items, data_rows)
 }
 
+fn grade_column(table: &str, lowered: &str) -> Option<usize> {
+    let mut cursor = 0;
+    while let Some(row_start) = find_tag(lowered, "tr", cursor, false) {
+        let Some(row_open) = opening_end(table, row_start) else {
+            return None;
+        };
+        let Some(row_close) = find_tag(lowered, "tr", row_open, true) else {
+            return None;
+        };
+        let cells = row_cells(&table[row_open..row_close]);
+        if cells.is_empty() {
+            cursor = row_close + "</tr>".len();
+            continue;
+        }
+        if cells.iter().all(|cell| cell.header) {
+            for (index, cell) in cells.iter().enumerate() {
+                let lower = cell.text.to_ascii_lowercase();
+                if lower.contains("note")
+                    || lower.contains("moyenne")
+                    || lower.contains("resultat")
+                    || lower.contains("résultat")
+                {
+                    return Some(index);
+                }
+            }
+            return None;
+        }
+        if cells.iter().any(|cell| !cell.header) {
+            return None;
+        }
+        cursor = row_close + "</tr>".len();
+    }
+    None
+}
+
 fn collect_rows(
     table: &str,
     lowered: &str,
@@ -344,6 +379,7 @@ fn collect_rows(
     items: &mut Vec<GradeItem>,
     data_rows: &mut usize,
 ) {
+    let grade_column = grade_column(table, lowered);
     let mut row_cursor = 0;
     while let Some(row_start) = find_tag(lowered, "tr", row_cursor, false) {
         let Some(row_open) = opening_end(table, row_start) else {
@@ -370,7 +406,13 @@ fn collect_rows(
             continue;
         }
         *data_rows += 1;
-        let Some(value) = pick_value(&texts) else {
+        let value = grade_column
+            .and_then(|index| cells.get(index))
+            .map(|cell| cell.text.trim())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .or_else(|| pick_value(&texts));
+        let Some(value) = value else {
             continue;
         };
         let row_text = texts.join(" · ");
@@ -430,7 +472,6 @@ fn pick_value(texts: &[&str]) -> Option<String> {
     texts
         .iter()
         .skip(1)
-        .rev()
         .find(|text| is_explicit_grade(text))
         .or_else(|| texts.iter().skip(1).find(|text| looks_like_grade(text)))
         .map(|text| (*text).to_owned())
@@ -696,6 +737,19 @@ mod tests {
         assert!(parsed.items[0].display().contains("12/20"));
         assert_eq!(parsed.items[2].value, "16/20");
         assert!(parsed.empty_message.is_none());
+    }
+
+    #[test]
+    fn prefere_la_colonne_note_au_coefficient() {
+        let html = page(
+            r"<table>
+                <thead><tr><th>Évaluation</th><th>Note</th><th>Coefficient</th></tr></thead>
+                <tbody><tr><td>Contrôle</td><td>14</td><td>2.5</td></tr></tbody>
+            </table>",
+        );
+        let parsed = parse_grades(&html).expect("notes");
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].value, "14");
     }
 
     #[test]
