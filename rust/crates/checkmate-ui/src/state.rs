@@ -11,6 +11,8 @@ use checkmate_core::status::{ActionResult, ReleaseNote};
 
 use crate::client::ApiError;
 
+const MAX_FIELD_CHARS: usize = 300;
+
 /// Ecran principal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -115,6 +117,7 @@ pub struct FormState {
     pub base_url: String,
     pub username: String,
     pub password: String,
+    pub password_visible: bool,
     pub days: Vec<String>,
     pub windows: Vec<String>,
     pub autostart: bool,
@@ -128,6 +131,7 @@ impl Default for FormState {
             base_url: "https://cesar.emineo-education.fr".to_owned(),
             username: String::new(),
             password: String::new(),
+            password_visible: false,
             days: DEFAULT_DAYS.iter().map(|day| (*day).to_owned()).collect(),
             windows: DEFAULT_WINDOWS
                 .iter()
@@ -410,6 +414,26 @@ impl AppState {
         }
     }
 
+    /// Bascule l'affichage du mot de passe dans l'assistant.
+    pub fn toggle_password_visible(&mut self) {
+        self.form.password_visible = !self.form.password_visible;
+    }
+
+    /// Colle du texte dans le champ actif.
+    pub fn paste(&mut self, text: &str) {
+        if !self.edits_text() {
+            return;
+        }
+        let cleaned = text.replace(['\r', '\n'], "");
+        if cleaned.is_empty() {
+            return;
+        }
+        self.edit_text(|field| {
+            let remaining = MAX_FIELD_CHARS.saturating_sub(field.chars().count());
+            field.extend(cleaned.chars().take(remaining));
+        });
+    }
+
     fn activate(&mut self) -> Effect {
         if let Some(overlay) = &self.overlay {
             return match (overlay.clone(), self.focus.clone()) {
@@ -652,6 +676,26 @@ mod tests {
         }
         state.handle_key(Key::Backspace);
         assert_eq!(state.form.username, "etudian");
+    }
+
+    #[test]
+    fn le_collage_alimente_le_mot_de_passe() {
+        let mut state = AppState::default();
+        state.screen = super::Screen::Onboarding;
+        state.step = SetupStep::Credentials;
+        state.focus = FocusId::Field(Field::Password);
+        state.paste("mot\r\nde passe\n");
+        assert_eq!(state.form.password, "motde passe");
+    }
+
+    #[test]
+    fn l_oeil_bascule_la_visibilite_du_mot_de_passe() {
+        let mut state = AppState::default();
+        assert!(!state.form.password_visible);
+        state.toggle_password_visible();
+        assert!(state.form.password_visible);
+        state.toggle_password_visible();
+        assert!(!state.form.password_visible);
     }
 
     #[test]

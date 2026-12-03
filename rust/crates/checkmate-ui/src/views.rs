@@ -5,8 +5,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, div,
-    px,
+    AnyElement, App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    SharedString, div, px,
 };
 
 use checkmate_core::actions::ActionKind;
@@ -607,6 +607,7 @@ fn presentation(state: &AppState, theme: &Theme) -> Div {
 }
 
 fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
+    let eye = password_eye(state, theme, cx);
     components::card(theme)
         .child(components::heading(theme, "Identifiants CESAR"))
         .child(text_field(
@@ -617,6 +618,7 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             "Adresse du site",
             &state.form.base_url,
             false,
+            None,
         ))
         .child(text_field(
             state,
@@ -626,6 +628,7 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             "Identifiant",
             &state.form.username,
             false,
+            None,
         ))
         .child(text_field(
             state,
@@ -634,7 +637,8 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             Field::Password,
             "Mot de passe",
             &state.form.password,
-            true,
+            !state.form.password_visible,
+            Some(eye),
         ))
         .child(components::muted(
             theme,
@@ -671,6 +675,7 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn text_field(
     state: &AppState,
     theme: &Theme,
@@ -679,6 +684,7 @@ fn text_field(
     label: &str,
     value: &str,
     masked: bool,
+    trailing: Option<AnyElement>,
 ) -> Div {
     let focused = state.focus == FocusId::Field(field.clone());
     let display = if masked {
@@ -721,8 +727,36 @@ fn text_field(
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.set_focus(FocusId::Field(field.clone()), window, cx);
                 }))
-                .child(display),
+                .child(div().flex_1().child(display))
+                .children(trailing),
         )
+}
+
+fn password_eye(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> AnyElement {
+    let label = if state.form.password_visible {
+        "🙈"
+    } else {
+        "👁"
+    };
+    div()
+        .id("toggle-password")
+        .debug_selector(|| "toggle-password".to_owned())
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(28.0))
+        .w(px(32.0))
+        .rounded(theme.radius_sm())
+        .cursor_pointer()
+        .text_size(px(16.0))
+        .text_color(theme.accent)
+        .child(label)
+        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.set_focus(FocusId::Field(Field::Password), window, cx);
+            this.state.toggle_password_visible();
+            cx.notify();
+        }))
+        .into_any_element()
 }
 
 fn signature_step<S, D, U>(
@@ -808,6 +842,7 @@ fn signature_tools(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateAp
                     "Importer une image",
                     &state.form.import_path,
                     false,
+                    None,
                 )),
         )
         .child(

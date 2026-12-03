@@ -169,6 +169,8 @@ fn chaque_etape_de_l_assistant_se_rend(cx: &mut TestAppContext) {
         );
         if step == SetupStep::Signature {
             assert!(visual.debug_bounds("signature-pad").is_some());
+        } else if step == SetupStep::Credentials {
+            assert!(visual.debug_bounds("toggle-password").is_some());
         }
         view.update(&mut visual.cx, |app, _| {
             snapshot(&app.state, &format!("assistant-{}", step.index() + 1));

@@ -145,6 +145,16 @@ impl CheckmateApp {
     }
 
     fn apply_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.secondary()
+            && keystroke.key.eq_ignore_ascii_case("v")
+            && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+        {
+            self.state.paste(&text);
+            self.state.ensure_focus();
+            cx.notify();
+            return;
+        }
         let effect = self.state.handle_key(translate_key(event));
         self.state.ensure_focus();
         cx.notify();
@@ -289,6 +299,7 @@ impl CheckmateApp {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.state.form.password.clear();
+                app.state.form.password_visible = false;
                 match result {
                     Ok(response) => {
                         app.state.message = Some(response.message);
@@ -317,6 +328,7 @@ impl CheckmateApp {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.state.form.password.clear();
+                app.state.form.password_visible = false;
                 match result {
                     Ok(response) => app.state.message = Some(response.message),
                     Err(error) => app.state.error = Some(error.to_string()),
