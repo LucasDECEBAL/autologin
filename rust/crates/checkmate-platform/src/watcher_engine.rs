@@ -1,8 +1,8 @@
 //! Boucle de surveillance Rust.
 //!
 //! Orchestration de la detection HTTP, du planning et de l'etat. La signature
-//! reste un helper Python. Les decisions sont prises par `checkmate_core::engine`
-//! pour rester testables sans horloge ni reseau.
+//! se fait par CDP Rust (navigateur de signature). Les decisions sont prises par
+//! `checkmate_core::engine` pour rester testables sans horloge ni reseau.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -329,8 +329,8 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             Some(Err(error)) => {
                 consecutive_errors += 1;
                 fail(&mut state, logger, &config, &error.0);
-                // Sans transport navigateur en T4, la signature Python ouvre
-                // Chrome. On garde donc la session HTTP et on reessaie.
+                // La signature se fait par CDP Rust ; on garde la session HTTP et
+                // on reessaie apres erreur.
                 session = None;
                 if engine::should_restart(consecutive_errors) {
                     logger.warn("watcher", "redemarrage de la session apres 3 erreurs");

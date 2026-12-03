@@ -43,8 +43,8 @@ Le binaire `checkmate` porte les services annexes : `config`, `state`, `update`,
 `credentials`. `checkmate help` liste les sous-commandes, analysées par clap.
 
 Depuis T4, `checkmate run` exécute la boucle de surveillance : planning,
-détection HTTP, déduplication, confirmation, signature par le helper Python,
-migration des fichiers et API locale. Python ne garde que la signature.
+détection HTTP, déduplication, confirmation, signature par CDP Rust,
+migration des fichiers et API locale. Python n'est plus utilisé pour la signature.
 
 - `checkmate-core` contient les regles pures : configuration, planning, etat,
   versions, politique, notes, analytics, diffusion, selecteurs et support.
