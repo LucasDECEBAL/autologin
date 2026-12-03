@@ -1,6 +1,6 @@
 //! Commandes de service de la tranche T3.
 //!
-//! La boucle de surveillance et la signature restent Python jusqu'en T4. Ces
+//! La boucle de surveillance et la signature sont desormais natives Rust. Ces
 //! commandes exposent les services dont Rust est desormais proprietaire :
 //! config, etat, logs, trousseau, mises a jour, notes, analytics, diffusion,
 //! selecteurs et support.
