@@ -377,13 +377,11 @@ fn setup(args: &SetupArgs) -> i32 {
 }
 
 fn delegate(command: &str, arguments: &[String]) -> i32 {
-    let python = std::env::var("CHECKMATE_PYTHON").unwrap_or_else(|_| {
-        if cfg!(windows) {
-            "python".to_owned()
-        } else {
-            "python3".to_owned()
-        }
-    });
+    let python = if cfg!(windows) {
+        "python".to_owned()
+    } else {
+        "python3".to_owned()
+    };
     let status = std::process::Command::new(python)
         .arg("-m")
         .arg("checkmate_watcher")
