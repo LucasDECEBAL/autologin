@@ -1,67 +1,76 @@
-# Note de mise à jour : installations existantes
+# Note de mise à jour : passer à CheckMate 1.0
 
 Texte destiné aux personnes qui ont déjà installé CheckMate, à publier avec la
-version qui contient les correctifs de relance (`<version>`, par exemple 0.6.4).
-Remplacer `<version>` par le numéro réel avant publication.
+version 1.0. Remplacer `<version>` par le numéro réel avant publication.
 
 ---
 
 ## Tu utilises déjà CheckMate ? Lis ceci avant de mettre à jour
 
-Deux bugs affectaient la mise à jour automatique : sur Linux, l'application ne
-redémarrait jamais après l'installation ; sur Windows, elle restait fermée à la
-fin de l'installation. Les deux sont corrigés dans la `<version>`, mais une
-installation plus ancienne ne peut pas se corriger toute seule. Voici la marche
-à suivre, une seule fois.
-
-### Linux
-
-Sur une version antérieure, l'installation lancée depuis le tableau de bord
-échoue : le service s'arrête et ne revient pas. **Ne réessaie pas depuis
-l'interface**, utilise le terminal :
-
-```bash
-systemctl --user start checkmate-watcher.service
-checkmate-watcher update --yes
-```
-
-Si la commande n'est pas trouvée, utilise le chemin complet :
-
-```bash
-~/.local/bin/checkmate-watcher update --yes
-```
-
-L'installation se fait en arrière-plan, puis le service redémarre de lui-même.
-Vérifie avec `systemctl --user status checkmate-watcher.service`.
-
-Si tu préfères, tu peux aussi réinstaller à la main : télécharge
-`CheckMate-linux-<version>.tar.gz` depuis la page des releases, décompresse-le
-et lance `./install.sh`.
-
-Tes identifiants et ta signature sont conservés dans les deux cas.
+La version 1.0 remplace l'application Python par deux binaires Rust,
+`checkmate` et `checkmate-ui`. Ta configuration, ta signature, ton état et ton
+mot de passe sont conservés. Les installeurs ne livrent plus Python.
 
 ### Windows
 
-La mise à jour depuis le tableau de bord fonctionne : elle installe la
-`<version>`, dont l'installateur relance CheckMate tout seul à la fin.
+1. Télécharge `CheckMate-Setup-<version>.exe` depuis la page des releases.
+2. Lance l'installeur. Il supprime l'ancien bundle Python (`_internal`) avant
+   d'installer les nouveaux binaires.
+3. La configuration et la signature restent dans
+   `%LOCALAPPDATA%\checkmate-watcher`.
 
-Si tu mets à jour depuis une version antérieure et que l'application ne se
-rouvre pas, ouvre simplement **CheckMate** depuis le menu Démarrer. À partir de
-la `<version>`, ce ne sera plus nécessaire.
+Le raccourci du menu Démarrer ouvre désormais le tableau de bord GPUI. Si
+l'application ne se relance pas à la fin de l'installation, ouvre-la depuis le
+menu Démarrer.
 
-Pour les mises à jour suivantes, rien à faire : le tableau de bord vérifie,
-installe et relance l'application.
+### Linux
 
-### Vérifier la version installée
+1. Télécharge `CheckMate-linux-<version>.tar.gz` depuis la page des releases.
+2. Décompresse l'archive et lance `./install.sh`.
+
+L'installateur copie `checkmate` et `checkmate-ui` dans `~/.local/bin`, réutilise
+`~/.config/checkmate-watcher/config.toml` et redémarre le service s'il tournait
+déjà. L'ancien dossier `~/.local/share/checkmate-watcher` peut garder des
+fichiers Python inutilisés à côté des données : ils ne sont plus lus par le
+moteur Rust.
+
+### Migration des fichiers
+
+Au premier lancement, `checkmate` sauvegarde `config.toml` et `state.json` avant
+la première écriture Rust, puis marque l'état migré. Les sauvegardes portent le
+suffixe `.bak-<horodatage>`.
+
+Pour la lancer ou la vérifier à la main :
+
+```bash
+checkmate migrate
+```
+
+Pour restaurer la sauvegarde la plus récente :
+
+```bash
+checkmate migrate --rollback
+```
+
+Le format de `state.json` reste compatible : les clés inconnues sont conservées.
+
+## Vérifier la version installée
 
 Le numéro de version est affiché en haut du tableau de bord. En ligne de
 commande :
 
 ```bash
-checkmate-watcher --version
+checkmate --version
+checkmate-ui --version
 ```
 
-### En cas de souci
+## En cas de souci
+
+Vérifie l'installation :
+
+```bash
+checkmate self-test --notify
+```
 
 Les journaux Linux :
 
@@ -69,5 +78,9 @@ Les journaux Linux :
 journalctl --user -u checkmate-watcher -f
 ```
 
-Sur Windows, ouvre le tableau de bord et consulte la section Journal. Pour un
-problème qui persiste, ouvre une issue en précisant ton système et la version.
+Sous Windows, ouvre le tableau de bord et consulte la section Journal, ou lis
+`%LOCALAPPDATA%\checkmate-watcher\Logs\checkmate-watcher.log`.
+
+Pour revenir à une version précédente, réinstalle son archive ou son installeur
+depuis la page des releases : la configuration déjà présente est relue. Une
+mise à jour n'efface ni `config.toml`, ni la signature, ni l'état.
