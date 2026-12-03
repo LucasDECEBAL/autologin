@@ -971,9 +971,9 @@ mod tests {
     #[test]
     fn ignore_une_moyenne_hors_span_sans_boucler() {
         let html = page(
-            r#"<p>Moyenne générale</p>
+            r"<p>Moyenne générale</p>
             <h5>UV1</h5>
-            <span>Moyenne : 15.42</span>"#,
+            <span>Moyenne : 15.42</span>",
         );
         let parsed = parse_grades(&html).expect("moyennes");
         assert_eq!(parsed.items.len(), 1);
@@ -982,8 +982,8 @@ mod tests {
 
     #[test]
     fn une_moyenne_qui_change_change_la_cle() {
-        let before = page(r#"<h5>UV1</h5><div><span>Moyenne : 15.42</span></div>"#);
-        let after = page(r#"<h5>UV1</h5><div><span>Moyenne : 16.10</span></div>"#);
+        let before = page(r"<h5>UV1</h5><div><span>Moyenne : 15.42</span></div>");
+        let after = page(r"<h5>UV1</h5><div><span>Moyenne : 16.10</span></div>");
         let before = parse_grades(&before).expect("avant");
         let after = parse_grades(&after).expect("apres");
         assert_ne!(before.items[0].key, after.items[0].key);
