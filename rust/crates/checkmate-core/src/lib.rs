@@ -15,6 +15,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod actions;
 pub mod analytics;
 pub mod broadcast;
+pub mod capture;
 pub mod config;
 pub mod detection;
 pub mod engine;

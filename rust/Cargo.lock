@@ -1055,11 +1055,14 @@ dependencies = [
 name = "checkmate-core"
 version = "1.0.0-beta.18"
 dependencies = [
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.11.2",
+ "tempfile",
  "time",
  "toml 1.2.3+spec-1.1.0",
+ "url",
 ]
 
 [[package]]

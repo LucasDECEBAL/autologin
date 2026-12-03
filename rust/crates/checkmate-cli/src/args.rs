@@ -2,7 +2,7 @@
 //!
 //! Les commandes de service de la tranche T3 gardent leur implementation
 //! existante et passent par `commands::run`. `run`, `status`, `self-test` et
-//! `setup` sont decrits ici ; `capture` delegue encore a l'outil Python
+//! `setup` sont decrits ici.
 //! embarque, reserve aux mainteneurs.
 
 use std::path::{Path, PathBuf};
@@ -51,12 +51,6 @@ pub enum Command {
     MarkSigned(MarkSignedArgs),
     /// Sauvegarde les fichiers 0.7.x ou restaure la derniere sauvegarde
     Migrate(MigrateArgs),
-    /// Capture un parcours CESAR avec l'outil Python embarque
-    Capture {
-        /// Arguments transmis a la capture Python
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
     /// Ouvre l'assistant de configuration natif
     Setup(SetupArgs),
     /// Commande de service heritee de la tranche T3
@@ -198,7 +192,6 @@ pub fn run(arguments: Vec<String>) -> i32 {
         Some(Command::SelfTest(args)) => self_test(&args),
         Some(Command::MarkSigned(args)) => mark_signed(&args),
         Some(Command::Migrate(args)) => migrate(&args),
-        Some(Command::Capture { args }) => delegate("capture", &args),
         Some(Command::Setup(args)) => setup(&args),
         Some(Command::External(args)) => commands::run(&args),
     }
@@ -371,27 +364,6 @@ fn setup(args: &SetupArgs) -> i32 {
         Ok(status) => status.code().unwrap_or(1),
         Err(error) => {
             eprintln!("assistant natif indisponible : {error}");
-            1
-        }
-    }
-}
-
-fn delegate(command: &str, arguments: &[String]) -> i32 {
-    let python = if cfg!(windows) {
-        "python".to_owned()
-    } else {
-        "python3".to_owned()
-    };
-    let status = std::process::Command::new(python)
-        .arg("-m")
-        .arg("checkmate_watcher")
-        .arg(command)
-        .args(arguments)
-        .status();
-    match status {
-        Ok(status) => status.code().unwrap_or(1),
-        Err(error) => {
-            eprintln!("outil Python indisponible : {error}");
             1
         }
     }
