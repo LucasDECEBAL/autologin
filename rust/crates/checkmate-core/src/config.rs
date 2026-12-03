@@ -421,16 +421,16 @@ fn float(table: &toml::Table, key: &str, default: f64) -> Result<f64, ConfigErro
     }
 }
 
-fn expand_path(value: &str, paths: &DefaultPaths) -> PathBuf {
+fn expand_path(value: &str, paths: &DefaultPaths, environment: &Environment<'_>) -> PathBuf {
     let mut text = value.to_owned();
     if let Some(rest) = text.strip_prefix('~') {
         let home = paths.home.to_string_lossy();
         text = format!("{home}{rest}");
     }
-    expand_environment(&text).into()
+    expand_environment(&text, environment).into()
 }
 
-fn expand_environment(value: &str) -> String {
+fn expand_environment(value: &str, environment: &Environment<'_>) -> String {
     // Remplacement minimal de `$VAR` et `${VAR}`, comme `os.path.expandvars`.
     let mut output = String::with_capacity(value.len());
     let mut chars = value.chars().peekable();
@@ -455,16 +455,28 @@ fn expand_environment(value: &str) -> String {
         if braced {
             if chars.peek() == Some(&'}') {
                 chars.next();
-            } else {
-                output.push_str("${");
-                output.push_str(&name);
+                if name.is_empty() {
+                    output.push_str("${}");
+                } else if let Some(value) = environment(&name) {
+                    output.push_str(&value);
+                } else {
+                    output.push_str("${");
+                    output.push_str(&name);
+                    output.push('}');
+                }
                 continue;
             }
+            output.push_str("${");
+            output.push_str(&name);
+            continue;
         }
         if name.is_empty() {
             output.push('$');
+        } else if let Some(value) = environment(&name) {
+            output.push_str(&value);
         } else {
-            output.push_str(&std::env::var(name).unwrap_or_default());
+            output.push('$');
+            output.push_str(&name);
         }
     }
     output
@@ -475,10 +487,11 @@ fn path(
     key: &str,
     default: &std::path::Path,
     paths: &DefaultPaths,
+    environment: &Environment<'_>,
 ) -> PathBuf {
     match table.get(key) {
-        Some(toml::Value::String(value)) => expand_path(value, paths),
-        Some(value) => expand_path(&value.to_string(), paths),
+        Some(toml::Value::String(value)) => expand_path(value, paths, environment),
+        Some(value) => expand_path(&value.to_string(), paths, environment),
         None => default.to_path_buf(),
     }
 }
@@ -641,7 +654,11 @@ fn load_cesar(
     })
 }
 
-fn load_watcher(root: &toml::Table, paths: &DefaultPaths) -> Result<WatcherConfig, ConfigError> {
+fn load_watcher(
+    root: &toml::Table,
+    paths: &DefaultPaths,
+    environment: &Environment<'_>,
+) -> Result<WatcherConfig, ConfigError> {
     let raw = table(root, "watcher")?;
     let defaults = WatcherConfig {
         poll_interval: 60,
@@ -671,19 +688,32 @@ fn load_watcher(root: &toml::Table, paths: &DefaultPaths) -> Result<WatcherConfi
         headless: boolean(raw, "headless", defaults.headless)?,
         visible_on_sign: boolean(raw, "visible_on_sign", defaults.visible_on_sign)?,
         executable_path: optional_text(raw, "executable_path"),
-        profile_dir: path(raw, "profile_dir", &defaults.profile_dir, paths),
-        state_file: path(raw, "state_file", &defaults.state_file, paths),
-        http_cookies_file: path(raw, "http_cookies_file", &defaults.http_cookies_file, paths),
+        profile_dir: path(
+            raw,
+            "profile_dir",
+            &defaults.profile_dir,
+            paths,
+            environment,
+        ),
+        state_file: path(raw, "state_file", &defaults.state_file, paths, environment),
+        http_cookies_file: path(
+            raw,
+            "http_cookies_file",
+            &defaults.http_cookies_file,
+            paths,
+            environment,
+        ),
     })
 }
 
 fn load_signature(
     root: &toml::Table,
     paths: &DefaultPaths,
+    environment: &Environment<'_>,
 ) -> Result<SignatureConfig, ConfigError> {
     let raw = table(root, "signature")?;
     Ok(SignatureConfig {
-        file: path(raw, "file", &paths.signature_file, paths),
+        file: path(raw, "file", &paths.signature_file, paths, environment),
         padding_ratio: float(raw, "padding_ratio", 0.9)?,
     })
 }
@@ -800,8 +830,8 @@ pub fn load_config(
         .map_err(|error| ConfigError::new(format!("TOML invalide : {error}")))?;
     let config = Config {
         cesar: load_cesar(&root, require_password, environment, keyring)?,
-        watcher: load_watcher(&root, paths)?,
-        signature: load_signature(&root, paths)?,
+        watcher: load_watcher(&root, paths, environment)?,
+        signature: load_signature(&root, paths, environment)?,
         notifications: load_notifications(&root)?,
         selectors: load_selectors(&root)?,
         schedule: load_schedule(&root)?,
@@ -1036,6 +1066,21 @@ mod tests {
         load_config(text, &paths, "1.0.0-beta.4", &|_| None, &|_, _| None, true)
     }
 
+    fn load_with_env(
+        text: &str,
+        environment: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Config, ConfigError> {
+        let paths = DefaultPaths::placeholder();
+        load_config(
+            text,
+            &paths,
+            "1.0.0-beta.4",
+            environment,
+            &|_, _| None,
+            true,
+        )
+    }
+
     const MINIMAL: &str = "[cesar]\nbase_url = \"https://cesar.example.fr/\"\nusername = \"eleve\"\npassword = \"secret\"\n";
 
     #[test]
@@ -1054,6 +1099,35 @@ mod tests {
             "button.buttonPresent"
         );
         assert_eq!(config.updates.channel, "beta");
+    }
+
+    #[test]
+    fn developpe_les_variables_d_environnement_des_chemins() {
+        let text = "[cesar]\nbase_url = \"https://cesar.example.fr/\"\nusername = \"eleve\"\npassword = \"secret\"\n[watcher]\nprofile_dir = \"$DATA_DIR/profile\"\nstate_file = \"${STATE_DIR}/state.json\"\n";
+        let config = load_with_env(text, &|name| match name {
+            "DATA_DIR" => Some("/tmp/data".to_owned()),
+            "STATE_DIR" => Some("/tmp/state".to_owned()),
+            _ => None,
+        })
+        .expect("config");
+        assert_eq!(
+            config.watcher.profile_dir,
+            std::path::PathBuf::from("/tmp/data/profile")
+        );
+        assert_eq!(
+            config.watcher.state_file,
+            std::path::PathBuf::from("/tmp/state/state.json")
+        );
+    }
+
+    #[test]
+    fn conserve_une_variable_inconnue() {
+        let text = "[cesar]\nbase_url = \"https://cesar.example.fr/\"\nusername = \"eleve\"\npassword = \"secret\"\n[watcher]\nprofile_dir = \"$UNKNOWN/profile\"\n";
+        let config = load_with_env(text, &|_| None).expect("config");
+        assert_eq!(
+            config.watcher.profile_dir,
+            std::path::PathBuf::from("$UNKNOWN/profile")
+        );
     }
 
     #[test]
