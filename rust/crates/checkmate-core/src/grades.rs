@@ -28,6 +28,12 @@ pub const MAX_NOTIFICATION_LINES: usize = 5;
 pub const MAX_SEEN_KEYS: usize = 10_000;
 /// Nombre maximal de notes conservees dans l'historique du tableau de bord.
 pub const MAX_HISTORY: usize = 50;
+/// Taille maximale d'un libelle de note affiche.
+pub const MAX_LABEL_CHARS: usize = 160;
+/// Taille maximale d'une valeur de note affichee.
+pub const MAX_VALUE_CHARS: usize = 40;
+/// Taille maximale du texte brut d'une ligne conservee.
+pub const MAX_ROW_CHARS: usize = 400;
 
 /// Ligne de note lue sur CESAR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,11 +170,15 @@ impl GradeSnapshot {
             .and_then(|value| value.get("initialized"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let history = value
+        let mut history: Vec<GradeHistoryEntry> = value
             .and_then(|value| value.get("history"))
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
+        if history.len() > MAX_HISTORY {
+            let excess = history.len() - MAX_HISTORY;
+            history.drain(0..excess);
+        }
         Self {
             seen,
             initialized,
@@ -359,11 +369,12 @@ fn collect_rows(
         } else {
             format!("{caption} — {first}")
         };
+        let key = digest(&normalize_key(&format!("{caption}|{row_text}")));
         items.push(GradeItem {
-            key: digest(&normalize_key(&format!("{caption}|{row_text}"))),
-            label,
-            value,
-            row: row_text,
+            key,
+            label: truncate_chars(&label, MAX_LABEL_CHARS),
+            value: truncate_chars(&value, MAX_VALUE_CHARS),
+            row: truncate_chars(&row_text, MAX_ROW_CHARS),
         });
     }
 }
@@ -559,6 +570,15 @@ fn normalize_key(value: &str) -> String {
     value.split_whitespace().collect()
 }
 
+fn truncate_chars(value: &str, max: usize) -> String {
+    let mut characters = value.chars();
+    let mut truncated = characters.by_ref().take(max).collect::<String>();
+    if characters.next().is_some() {
+        truncated.push('…');
+    }
+    truncated
+}
+
 fn find_tag(lowered: &str, tag: &str, from: usize, closing: bool) -> Option<usize> {
     let prefix = if closing { "</" } else { "<" };
     let needle = format!("{prefix}{tag}");
@@ -752,6 +772,20 @@ mod tests {
         let body = notification_body(&many);
         assert!(body.contains("7 nouvelles notes"));
         assert!(body.contains("... et 2 autres"));
+    }
+
+    #[test]
+    fn borne_les_textes_affiches() {
+        let long = "x".repeat(MAX_ROW_CHARS + 20);
+        let html = page(&format!(
+            "<table><caption>{long}</caption><tbody><tr><td>{long}</td><td>12/20</td></tr></tbody></table>"
+        ));
+        let parsed = parse_grades(&html).expect("notes");
+        let item = &parsed.items[0];
+        assert!(item.label.chars().count() <= MAX_LABEL_CHARS + 1);
+        assert!(item.label.ends_with('…'));
+        assert!(item.row.chars().count() <= MAX_ROW_CHARS + 1);
+        assert!(item.row.ends_with('…'));
     }
 
     #[test]
