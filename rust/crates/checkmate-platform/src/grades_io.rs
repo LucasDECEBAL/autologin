@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use checkmate_core::config::Config;
-use checkmate_core::grades::{self, GradeItem, GradeSnapshot};
+use checkmate_core::grades::{self, GradeSnapshot};
 use time::macros::format_description;
 
 use crate::cesar_http::CesarHttp;
@@ -140,15 +140,7 @@ pub fn check(
     }
     logger.info(
         "notes",
-        &format!(
-            "{} nouvelle(s) note(s) : {}",
-            new_items.len(),
-            new_items
-                .iter()
-                .map(GradeItem::display)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+        &format!("{} nouvelle(s) note(s) detectee(s)", new_items.len()),
     );
     Ok(new_items.len())
 }
