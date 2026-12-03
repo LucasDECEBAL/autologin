@@ -11,7 +11,7 @@ use gpui::{
 
 use checkmate_core::actions::ActionKind;
 use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
-use checkmate_core::status::StatusSnapshot;
+use checkmate_core::status::{GradeHistoryView, StatusSnapshot};
 use checkmate_core::timefmt;
 
 use crate::app::CheckmateApp;
@@ -292,6 +292,7 @@ fn dashboard_ready(
     column = column
         .child(schedule_card(status, theme))
         .child(counters_card(status, theme))
+        .child(grades_card(status, theme))
         .child(events_card(status, theme))
         .child(actions_row(state, theme, cx))
         .child(channel_card(state, status, theme, cx));
@@ -361,6 +362,35 @@ fn counters_card(status: &StatusSnapshot, theme: &Theme) -> Div {
                         .map(|(label, value)| components::stat(theme, label, value.to_string())),
                 ),
         )
+}
+
+fn grades_card(status: &StatusSnapshot, theme: &Theme) -> Div {
+    let mut card =
+        components::card(theme).child(components::section_label(theme, "Dernieres notes"));
+    if status.grades_history.is_empty() {
+        return card.child(components::muted(
+            theme,
+            "Aucune note detectee pour le moment.".to_owned(),
+        ));
+    }
+    card = card.child(
+        div().flex().flex_col().gap(theme.spacing.xs).children(
+            status
+                .grades_history
+                .iter()
+                .rev()
+                .take(5)
+                .map(|entry| event_row(theme, &grade_row_label(entry), entry.value.clone())),
+        ),
+    );
+    card
+}
+
+fn grade_row_label(entry: &GradeHistoryView) -> String {
+    if entry.label.is_empty() {
+        return timefmt::date_time(&entry.at);
+    }
+    format!("{} - {}", timefmt::date_time(&entry.at), entry.label)
 }
 
 fn visible_error(status: &StatusSnapshot) -> Option<String> {
@@ -1314,8 +1344,8 @@ pub fn preview_points(points: &[SignaturePoint]) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::visible_error;
-    use checkmate_core::status::StatusSnapshot;
+    use super::{grade_row_label, visible_error};
+    use checkmate_core::status::{GradeHistoryView, StatusSnapshot};
 
     fn status(mode: &str, message: Option<&str>) -> StatusSnapshot {
         StatusSnapshot {
@@ -1323,6 +1353,23 @@ mod tests {
             last_error_message: message.map(str::to_owned),
             ..StatusSnapshot::default()
         }
+    }
+
+    #[test]
+    fn le_libelle_d_une_note_contient_la_date_et_le_cours() {
+        let entry = GradeHistoryView {
+            at: "2026-12-03T19:00:00".to_owned(),
+            label: "Maths".to_owned(),
+            value: "12/20".to_owned(),
+        };
+        let label = grade_row_label(&entry);
+        assert!(label.contains("03/12/2026"));
+        assert!(label.contains("Maths"));
+        let without_label = GradeHistoryView {
+            label: String::new(),
+            ..entry
+        };
+        assert_eq!(grade_row_label(&without_label), "03/12/2026 a 19:00");
     }
 
     #[test]
