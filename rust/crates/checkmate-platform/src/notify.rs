@@ -174,6 +174,56 @@ pub fn ask(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
     ask_dialog(title, body, timeout_seconds)
 }
 
+/// Joue un court son d'alerte si possible (best effort, silencieux en cas d'echec).
+pub fn play_sound() {
+    #[cfg(target_os = "linux")]
+    {
+        let candidates = [
+            "/usr/share/sounds/freedesktop/stereo/message.oga",
+            "/usr/share/sounds/freedesktop/stereo/bell.oga",
+            "/usr/share/sounds/gnome/default/alerts/glass.ogg",
+        ];
+        for path in candidates {
+            if std::path::Path::new(path).exists() {
+                let ok = std::process::Command::new("paplay")
+                    .arg(path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if ok {
+                    return;
+                }
+                // repli aplay
+                let _ = std::process::Command::new("aplay")
+                    .arg("-q")
+                    .arg(path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                return;
+            }
+        }
+        // repli : cloche terminale
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), b"\x07");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("afplay")
+            .arg("/System/Library/Sounds/Glass.aiff")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // pas d'implementation simple, on ignore
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
     use std::process::{Command, Stdio};
