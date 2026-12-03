@@ -241,7 +241,7 @@ impl GradeSnapshot {
     }
 
     /// Ajoute des notes a l'historique du tableau de bord.
-    pub fn remember_notified(&mut self, items: &[GradeItem], at: &str) {
+    pub fn remember(&mut self, items: &[GradeItem], at: &str) {
         for item in items {
             self.history.push(GradeHistoryEntry {
                 at: at.to_owned(),
@@ -1121,7 +1121,7 @@ mod tests {
         let mut snapshot = GradeSnapshot::default();
         assert!(!snapshot.is_initialized());
         snapshot.record(std::slice::from_ref(&item), 123.0);
-        snapshot.remember_notified(std::slice::from_ref(&item), "2026-12-03T19:00:00");
+        snapshot.remember(std::slice::from_ref(&item), "2026-12-03T19:00:00");
         let value = snapshot.to_value();
         let reloaded = GradeSnapshot::from_value(Some(&value));
         assert_eq!(snapshot, reloaded);
@@ -1157,7 +1157,7 @@ mod tests {
                 row: "10/20".to_owned(),
             });
         }
-        snapshot.remember_notified(&items, "2026-12-03T19:00:00");
+        snapshot.remember(&items, "2026-12-03T19:00:00");
         assert_eq!(snapshot.history().len(), MAX_HISTORY);
         assert_eq!(snapshot.history()[0].label, "Cours 7");
         assert_eq!(

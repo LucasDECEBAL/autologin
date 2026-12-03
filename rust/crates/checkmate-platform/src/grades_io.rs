@@ -108,9 +108,15 @@ pub fn check(
         .collect::<Vec<_>>();
     let stamp = now_iso();
     snapshot.record(&parsed.items, now());
-    let should_remember = !first_run || config.grades.notify_existing;
-    if should_remember && !new_items.is_empty() {
-        snapshot.remember_notified(&new_items, &stamp);
+    // Le premier passage (ou un ancien etat sans historique) remplit
+    // l'historique sans notifier. Les changements suivants notifient.
+    let to_remember = if new_items.is_empty() && snapshot.history().is_empty() {
+        &parsed.items
+    } else {
+        &new_items
+    };
+    if !to_remember.is_empty() {
+        snapshot.remember(to_remember, &stamp);
     }
     if let Err(error) = state.set_extra(STATE_KEY, snapshot.to_value()) {
         // Ne pas laisser l'instantane en memoire dans un etat que le disque n'a
