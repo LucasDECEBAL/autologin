@@ -79,13 +79,16 @@ pub fn parse_grades(html: &str) -> Result<ParsedGrades, String> {
     let (start, end) = component_bounds(html)
         .ok_or_else(|| "composant de notes CESAR absent de la reponse".to_owned())?;
     let region = &html[start..end];
-    let items = grade_items(region);
+    let (items, data_rows) = grade_items(region);
     let has_table = region.to_ascii_lowercase().contains("<table");
     let empty_message = if items.is_empty() {
         callout_text(region)
     } else {
         None
     };
+    if items.is_empty() && data_rows > 0 && empty_message.is_none() {
+        return Err("tableau de notes CESAR non reconnu".to_owned());
+    }
     if items.is_empty() && empty_message.is_none() && !has_table {
         return Err("aucune table de notes ni message vide dans la page CESAR".to_owned());
     }
@@ -302,9 +305,10 @@ fn component_bounds(html: &str) -> Option<(usize, usize)> {
     None
 }
 
-fn grade_items(region: &str) -> Vec<GradeItem> {
+fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
     let lowered = region.to_ascii_lowercase();
     let mut items = Vec::new();
+    let mut data_rows = 0;
     let mut table_cursor = 0;
     while let Some(table_start) = find_tag(&lowered, "table", table_cursor, false) {
         let Some(table_open) = opening_end(region, table_start) else {
@@ -317,12 +321,19 @@ fn grade_items(region: &str) -> Vec<GradeItem> {
         let table_lowered = &lowered[table_open..table_close];
         let caption = first_element_text(table, "caption").unwrap_or_default();
         let head_end = element_close(table, table_lowered, "thead").unwrap_or(0);
-        collect_rows(table, table_lowered, &caption, head_end, &mut items);
+        collect_rows(
+            table,
+            table_lowered,
+            &caption,
+            head_end,
+            &mut items,
+            &mut data_rows,
+        );
         table_cursor = table_close + "</table>".len();
     }
     let mut keys = BTreeSet::new();
     items.retain(|item| keys.insert(item.key.clone()));
-    items
+    (items, data_rows)
 }
 
 fn collect_rows(
@@ -331,6 +342,7 @@ fn collect_rows(
     caption: &str,
     head_end: usize,
     items: &mut Vec<GradeItem>,
+    data_rows: &mut usize,
 ) {
     let mut row_cursor = 0;
     while let Some(row_start) = find_tag(lowered, "tr", row_cursor, false) {
@@ -357,6 +369,7 @@ fn collect_rows(
         if texts.len() < 2 {
             continue;
         }
+        *data_rows += 1;
         let Some(value) = pick_value(&texts) else {
             continue;
         };
@@ -746,6 +759,24 @@ mod tests {
         assert_eq!(
             parse_grades(&empty),
             Err("aucune table de notes ni message vide dans la page CESAR".to_owned())
+        );
+        let unrecognized = page(
+            r"<table><tbody>
+                <tr><td>Évaluation</td><td>valeur illisible</td></tr>
+            </tbody></table>",
+        );
+        assert_eq!(
+            parse_grades(&unrecognized),
+            Err("tableau de notes CESAR non reconnu".to_owned())
+        );
+        let headers_only =
+            page(r"<table><thead><tr><th>Évaluation</th><th>Note</th></tr></thead></table>");
+        assert_eq!(
+            parse_grades(&headers_only)
+                .expect("tableau vide")
+                .items
+                .len(),
+            0
         );
     }
 
