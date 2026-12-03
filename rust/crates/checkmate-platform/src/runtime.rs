@@ -75,7 +75,7 @@ impl PrimitiveMoment {
         }
     }
 
-    fn iso(self) -> String {
+    pub fn iso(self) -> String {
         let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
         time::PrimitiveDateTime::new(self.date, self.time)
             .format(&pattern)
