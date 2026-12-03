@@ -35,6 +35,8 @@ ureq = { version = "3.5.2", features = ["json"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "display", "serde"] }
 fs2 = "=0.4.3"
 time = { version = "=0.3.55", features = ["formatting", "parsing", "macros", "local-offset"] }
+regex = "=1.13.2"
+url = "=2.5.9"
 # Trousseau systeme : Secret Service (zbus) sous Linux, Credential Manager sous
 # Windows, Keychain sous macOS. La feature `v1` garde l'API simple Entry.
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
