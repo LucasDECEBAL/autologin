@@ -67,6 +67,18 @@ icon = "dialog-information"
 # false = aucune notification ni confirmation (utile pour les tests).
 enabled = true
 
+[grades]
+# Veille des notes CESAR, independante du planning d'emargement.
+# Une note publiee pendant que l'ordinateur etait eteint est notifiee au
+# demarrage suivant, des que la session utilisateur est ouverte.
+enabled = true
+# Intervalle entre deux verifications, en secondes (minimum 60).
+poll_interval = 900
+# Page CESAR des notes.
+path = "/mes-notes"
+# true = notifier aussi les notes deja presentes au premier lancement.
+notify_existing = false
+
 # Les selecteurs par defaut correspondent au site actuel.
 # A ne modifier que si CESAR change de structure.
 # [selectors]

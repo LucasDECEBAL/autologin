@@ -226,8 +226,8 @@ Depuis T4, la boucle vit dans Rust :
 
 | Crate | Role |
 |---|---|
-| `checkmate-core` | planning, detection du calendrier, cle de signal, etat, decisions de boucle |
-| `checkmate-platform` | session HTTP CESAR, cookies, boucle, helper de signature, migration, API locale |
+| `checkmate-core` | planning, detection du calendrier, notes, cle de signal, etat, decisions de boucle |
+| `checkmate-platform` | session HTTP CESAR, cookies, veille des notes, boucle, helper de signature, migration, API locale |
 | `checkmate-cli` | commandes clap et codes de sortie |
 
 La session HTTP suit les redirections a la main pour voir chaque `Set-Cookie`,
@@ -243,6 +243,13 @@ comme `curl_cffi`. Les cookies restent dans `http-cookies.json`, en `600`.
 - publie l'instantane avant de suspendre, pour que `/api/status` ne renvoie
   jamais `null` pendant l'attente ;
 - detecte, deduplique, demande confirmation ou signe par le helper Python ;
+- verifie les notes CESAR (`/mes-notes`) a l'intervalle de `[grades]`, hors plage
+  et pendant l'attente du prochain creneau ;
+- compare les lignes de notes a l'instantane `grades` de `state.json`, notifie les
+  nouvelles et conserve les cles deja vues, y compris celles publiees pendant que
+  l'ordinateur etait eteint ;
+- initialise l'instantane sans notification au premier lancement, sauf si
+  `grades.notify_existing` est vrai ;
 - redemarre la session apres trois erreurs consecutives et s'arrete proprement
   sur SIGTERM et SIGINT ;
 - demarre `checkmate-ui --tray` apres l'API locale, le relance s'il s'arrete et

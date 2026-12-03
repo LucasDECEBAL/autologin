@@ -102,6 +102,46 @@ checkmate-ui autostart disable
 Si tu ne réponds pas dans les 3 minutes, rien n'est signé. La demande revient
 5 minutes plus tard.
 
+## Notifications de notes
+
+CheckMate peut aussi surveiller tes notes CESAR. Cette veille est indépendante
+des créneaux d'émargement : elle continue hors des heures de cours, pendant les
+vacances et pendant l'attente du prochain créneau.
+
+Par défaut, CheckMate vérifie la page des notes toutes les 15 minutes. Quand une
+note apparaît, une notification indique le cours et la valeur publiée.
+
+- Au premier lancement, les notes déjà présentes sont mémorisées sans
+  notification, pour ne pas envoyer tout l'historique d'un coup.
+- Si l'ordinateur était éteint, les notes publiées entre-temps sont comparées au
+  dernier état enregistré. Elles sont notifiées au démarrage suivant, dès que la
+  session utilisateur est ouverte.
+- Après une veille ou une hibernation, une vérification immédiate est lancée au
+  réveil.
+- Si le mode "Ne pas déranger" de Windows est actif, le toast peut rester dans le
+  centre de notifications jusqu'au déverrouillage.
+
+Les réglages sont dans `[grades]` :
+
+```toml
+[grades]
+# false = aucune veille des notes.
+enabled = true
+# Intervalle entre deux vérifications, en secondes (minimum 60).
+poll_interval = 900
+# Page CESAR des notes.
+path = "/mes-notes"
+# true = notifier aussi les notes présentes au premier lancement.
+notify_existing = false
+```
+
+Pour vérifier sans attendre :
+
+```bash
+checkmate grades list   # affiche les notes lues, sans modifier l'état
+checkmate grades check  # compare et notifie les nouvelles notes
+```
+
 ## Tableau de bord et icône
 
 Le raccourci "CheckMate" ouvre le tableau de bord : état de la surveillance,
