@@ -68,7 +68,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         &format!("CheckMate {} demarre", checkmate_core::VERSION),
     );
 
-    let stop = install_stop_flag();
+    let (stop, sigint) = install_stop_flag();
     let snapshot = Arc::new(Mutex::new(serde_json::Value::Null));
     #[allow(clippy::cast_possible_truncation)]
     let started_at = now() as i64;
@@ -159,7 +159,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             );
             sleep_seconds(engine::BLOCKED_POLL_SECONDS, &stop);
         }
-        return 0;
+        return stop_exit_code(sigint.load(Ordering::Relaxed));
     }
 
     if let Some(pause) = pause(&config, &state) {
@@ -192,7 +192,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             logger,
         );
         if stop.load(Ordering::Relaxed) {
-            return 0;
+            return stop_exit_code(sigint.load(Ordering::Relaxed));
         }
     }
 
@@ -204,7 +204,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     loop {
         if stop.load(Ordering::Relaxed) {
             logger.info("watcher", "arret demande");
-            return 0;
+            return stop_exit_code(sigint.load(Ordering::Relaxed));
         }
         // Une commande externe (`mark-signed`, `state`) ecrit un autre
         // StateStore : sans relecture, la boucle garde son instantane et ne
@@ -765,12 +765,26 @@ fn tray_binary() -> Option<PathBuf> {
     candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
-fn install_stop_flag() -> Arc<AtomicBool> {
-    let flag = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-        let _ = signal_hook::flag::register(signal, Arc::clone(&flag));
-    }
-    flag
+/// Code de sortie apres un arret demande par signal.
+///
+/// Parite avec Python : SIGINT (Ctrl+C) rend 130, SIGTERM (arret propre,
+/// notamment systemd) rend 0.
+pub fn stop_exit_code(sigint_received: bool) -> i32 {
+    if sigint_received { 130 } else { 0 }
+}
+
+/// Installe les gestionnaires de signaux d'arret.
+///
+/// Renvoie le drapeau d'arret combine et un drapeau indiquant qu'un SIGINT
+/// (Ctrl+C) a ete recu, pour distinguer le code de sortie 130 (parite
+/// Python) d'un arret propre sur SIGTERM (code 0).
+fn install_stop_flag() -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+    let stop = Arc::new(AtomicBool::new(false));
+    let sigint = Arc::new(AtomicBool::new(false));
+    let _ = signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&sigint));
+    let _ = signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&stop));
+    let _ = signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&stop));
+    (stop, sigint)
 }
 
 fn local_now() -> PrimitiveDateTime {
