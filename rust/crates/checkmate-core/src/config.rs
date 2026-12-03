@@ -764,6 +764,11 @@ fn validate_grades(grades: &GradesConfig) -> Result<(), ConfigError> {
     if !grades.path.starts_with('/') {
         return Err(ConfigError::new("[grades] path doit commencer par /"));
     }
+    if grades.path.starts_with("//") || grades.path.split('/').any(|part| part == "..") {
+        return Err(ConfigError::new(
+            "[grades] path ne doit pas commencer par // ni contenir ..",
+        ));
+    }
     Ok(())
 }
 
@@ -1166,6 +1171,8 @@ mod tests {
     fn refuse_une_veille_de_notes_invalide() {
         assert!(load(&format!("{MINIMAL}[grades]\npoll_interval = 5")).is_err());
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"mes-notes\"")).is_err());
+        assert!(load(&format!("{MINIMAL}[grades]\npath = \"/../admin\"")).is_err());
+        assert!(load(&format!("{MINIMAL}[grades]\npath = \"//admin\"")).is_err());
     }
 
     #[test]
