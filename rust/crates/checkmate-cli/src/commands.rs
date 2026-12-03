@@ -353,10 +353,17 @@ fn notes_command(args: &[String]) -> i32 {
     }
 }
 
+fn grades_arguments(args: &[String]) -> (&str, &[String]) {
+    (
+        args.first().map_or("check", String::as_str),
+        args.get(1..).unwrap_or(&[]),
+    )
+}
+
 fn grades_command(args: &[String]) -> i32 {
-    let action = args.first().map_or("check", String::as_str);
+    let (action, rest) = grades_arguments(args);
     let require_password = action != "history";
-    let config = match load_config(&args[1..], require_password) {
+    let config = match load_config(rest, require_password) {
         Ok(config) => config,
         Err(error) => return fail(&error),
     };
@@ -383,7 +390,7 @@ fn grades_command(args: &[String]) -> i32 {
             Err(error) => fail(&error),
         },
         "check" => {
-            let state_file = argument(&args[1..], "--state")
+            let state_file = argument(rest, "--state")
                 .map_or_else(|| config.watcher.state_file.clone(), PathBuf::from);
             let mut store = StateStore::open(state_file, config.watcher.dedupe_ttl);
             let logger = Logger::console_only(Level::Info);
@@ -396,7 +403,7 @@ fn grades_command(args: &[String]) -> i32 {
             }
         }
         "history" => {
-            let state_file = argument(&args[1..], "--state")
+            let state_file = argument(rest, "--state")
                 .map_or_else(|| config.watcher.state_file.clone(), PathBuf::from);
             let store = StateStore::open(state_file, config.watcher.dedupe_ttl);
             print_grade_history(store.extra("grades"));
@@ -549,7 +556,14 @@ fn fail(message: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::redact_grades;
+    use super::{grades_arguments, redact_grades};
+
+    #[test]
+    fn grades_sans_argument_ne_panique_pas() {
+        let (action, rest) = grades_arguments(&[]);
+        assert_eq!(action, "check");
+        assert!(rest.is_empty());
+    }
 
     #[test]
     fn state_show_masque_les_notes() {
