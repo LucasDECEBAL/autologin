@@ -1,0 +1,347 @@
+use std::path::PathBuf;
+
+use checkmate_core::actions::ActionRequest;
+use checkmate_core::config::Config;
+use checkmate_core::status::{ActionResult, StatusSnapshot};
+use checkmate_core::updates::{parse_version, select_latest};
+use checkmate_platform::config_io;
+use checkmate_platform::http::Http;
+use checkmate_platform::paths;
+use checkmate_platform::releases_io;
+use checkmate_platform::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
+use checkmate_platform::state_io::StateStore;
+
+use crate::client::{ApiError, Backend};
+use time::PrimitiveDateTime;
+
+/// Backend natif : lit l'etat directement depuis les fichiers (config + state),
+/// sans serveur HTTP local ni `runtime.json`.
+#[derive(Debug, Clone)]
+pub struct NativeBackend {
+    config_path: PathBuf,
+}
+
+impl NativeBackend {
+    #[must_use]
+    pub fn new(config_path: PathBuf) -> Self {
+        Self { config_path }
+    }
+
+    #[must_use]
+    pub fn discover() -> Self {
+        Self::new(paths::default_config_path())
+    }
+
+    fn load_config(&self) -> Result<Config, ApiError> {
+        match config_io::load_with(&self.config_path, false) {
+            Ok(config) => Ok(config),
+            Err(_) if !self.config_path.exists() => Ok(checkmate_core::config::default_config(
+                &paths::config_defaults(),
+                checkmate_core::VERSION,
+            )),
+            Err(error) => Err(ApiError::Setup(error.0)),
+        }
+    }
+
+    fn blocked_from_state(state: &StateStore) -> Option<Blocked> {
+        let tag = state.meta("required_blocked_tag")?;
+        Some(Blocked {
+            tag: tag.to_owned(),
+            reason: state
+                .meta("required_blocked_reason")
+                .unwrap_or("securite")
+                .to_owned(),
+            url: state.meta("required_blocked_url").unwrap_or("").to_owned(),
+            migration: state.meta("required_blocked_migration").map(str::to_owned),
+        })
+    }
+}
+
+impl Backend for NativeBackend {
+    fn status(&self) -> Result<StatusSnapshot, ApiError> {
+        let config = self.load_config()?;
+        let state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+        let started_at = state
+            .meta("started_at")
+            .and_then(|value| value.parse::<i64>().ok())
+            .unwrap_or(0);
+        let blocked = Self::blocked_from_state(&state);
+        let now = PrimitiveMoment::now();
+        let value = runtime::snapshot(&SnapshotInput {
+            config: &config,
+            state: &state,
+            config_path: &self.config_path,
+            started_at,
+            now,
+            blocked: blocked.as_ref(),
+        });
+        serde_json::from_value::<StatusSnapshot>(value)
+            .map_err(|error| ApiError::Decode(error.to_string()))
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError> {
+        let config = self.load_config()?;
+        match request.action {
+            "quit" | "stop" => {
+                let mut store =
+                    StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+                let _ = store.set_meta("stop_requested", "1");
+                store.save().map_err(|error| ApiError::Rejected {
+                    status: 500,
+                    message: format!("etat non enregistre : {error}"),
+                })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Arret demande.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "test-notification" => {
+                let notice =
+                    checkmate_platform::notify::Notice::new("CheckMate", "Notification de test.");
+                let outcome = checkmate_platform::notify::send(&notice);
+                if matches!(
+                    outcome,
+                    checkmate_platform::notify::NotifyOutcome::Unavailable(_)
+                ) {
+                    return Err(ApiError::Rejected {
+                        status: 500,
+                        message: "notification impossible sur ce systeme".to_owned(),
+                    });
+                }
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Notification de test envoyee.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "mark-signed" => {
+                let now = PrimitiveMoment::now();
+                let moment = PrimitiveDateTime::new(now.date, now.time);
+                let window = config.schedule.window_key(moment);
+                let mut store =
+                    StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+                store
+                    .mark_manual_signed(window.as_deref(), &now.iso())
+                    .map_err(|error| ApiError::Rejected {
+                        status: 500,
+                        message: format!("etat non enregistre : {error}"),
+                    })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Creneau marque signe a la main.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "configure" => {
+                let binary = checkmate_platform::ui_binary().ok_or_else(|| ApiError::Rejected {
+                    status: 500,
+                    message: "checkmate-ui introuvable".to_owned(),
+                })?;
+                std::process::Command::new(binary)
+                    .arg("--setup")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(|error| ApiError::Rejected {
+                        status: 500,
+                        message: format!("lancement de l'assistant impossible : {error}"),
+                    })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Assistant de configuration ouvert.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "open-logs" => {
+                let path = paths::default_log_file();
+                #[cfg(target_os = "linux")]
+                let program = "xdg-open";
+                #[cfg(target_os = "macos")]
+                let program = "open";
+                #[cfg(target_os = "windows")]
+                let program = "explorer";
+                #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+                let program = "true";
+                std::process::Command::new(program)
+                    .arg(&path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(|error| ApiError::Rejected {
+                        status: 500,
+                        message: format!("ouverture des logs impossible : {error}"),
+                    })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Dossier des logs ouvert.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "dismiss-release" => {
+                let version = checkmate_core::VERSION.to_owned();
+                let mut store =
+                    StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+                checkmate_platform::release_notes_io::dismiss(store.state_mut(), &version);
+                store.save().map_err(|error| ApiError::Rejected {
+                    status: 500,
+                    message: format!("etat non enregistre : {error}"),
+                })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Nouveautes fermees.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "set-channel" => {
+                let channel = request
+                    .channel
+                    .clone()
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| ApiError::Rejected {
+                        status: 400,
+                        message: "canal manquant".to_owned(),
+                    })?;
+                config_io::save_channel(&self.config_path, &channel).map_err(|error| {
+                    ApiError::Rejected {
+                        status: 500,
+                        message: error.0,
+                    }
+                })?;
+                Ok(ActionResult {
+                    ok: true,
+                    channel: Some(channel.clone()),
+                    message: Some(format!("Canal {channel} enregistre.")),
+                    ..Default::default()
+                })
+            }
+            "install-update" => {
+                let executable = std::env::current_exe().map_err(|error| ApiError::Rejected {
+                    status: 500,
+                    message: format!("binaire courant introuvable : {error}"),
+                })?;
+                let mut command = std::process::Command::new(executable);
+                command
+                    .args([
+                        "update",
+                        "now",
+                        "--yes",
+                        "--path",
+                        &self.config_path.display().to_string(),
+                    ])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    command.process_group(0);
+                }
+                command.spawn().map_err(|error| ApiError::Rejected {
+                    status: 500,
+                    message: format!("lancement de la mise a jour impossible : {error}"),
+                })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("Installation de la mise a jour lancee.".to_owned()),
+                    ..Default::default()
+                })
+            }
+            "check-update" => {
+                let channel = &config.updates.channel;
+                let client = Http::default_client();
+                let releases =
+                    releases_io::releases(&client, &paths::default_releases_cache_file()).map_err(
+                        |error| ApiError::Rejected {
+                            status: 502,
+                            message: format!("verification impossible : {error}"),
+                        },
+                    )?;
+                let current = parse_version(checkmate_core::VERSION).unwrap_or_default();
+                let Some(latest) = select_latest(&releases, channel) else {
+                    return Ok(ActionResult {
+                        ok: true,
+                        available: Some(false),
+                        channel: Some(channel.clone()),
+                        message: Some(format!("CheckMate {} est a jour.", checkmate_core::VERSION)),
+                        ..Default::default()
+                    });
+                };
+                if latest.version <= current {
+                    return Ok(ActionResult {
+                        ok: true,
+                        available: Some(false),
+                        channel: Some(channel.clone()),
+                        message: Some(format!("CheckMate {} est a jour.", checkmate_core::VERSION)),
+                        ..Default::default()
+                    });
+                }
+                Ok(ActionResult {
+                    ok: true,
+                    available: Some(true),
+                    channel: Some(channel.clone()),
+                    version: Some(latest.version_text()),
+                    url: Some(latest.url.clone()),
+                    teaser: latest.teaser.clone(),
+                    message: Some(format!("Mise a jour disponible : {}", latest.tag)),
+                })
+            }
+            _ => Err(ApiError::Rejected {
+                status: 400,
+                message: "action inconnue".to_owned(),
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("checkmate-native-backend-{name}"));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("dossier");
+        path
+    }
+
+    #[test]
+    fn lit_l_etat_sans_runtime_json() {
+        let root = temp_dir("status");
+        let state_path = root.join("state.json");
+        let config_path = root.join("config.toml");
+        fs::write(
+            &state_path,
+            r#"{"signals":{},"windows":{},"window_reasons":{},"meta":{"started_at":"1700000000"}}"#,
+        )
+        .expect("etat");
+        let config_text = format!(
+            r#"
+[cesar]
+base_url = "https://cesar.example"
+username = "demo"
+password = "secret"
+
+[watcher]
+state_file = "{}"
+dedupe_ttl = 86400
+auto_sign = false
+
+[schedule]
+enabled = true
+days = ["mon"]
+windows = ["08:00-09:00"]
+"#,
+            state_path.display()
+        );
+        fs::write(&config_path, config_text).expect("config");
+        let backend = NativeBackend::new(config_path.clone());
+        let status = backend.status().expect("statut natif");
+        assert!(!status.started_at.is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+}
