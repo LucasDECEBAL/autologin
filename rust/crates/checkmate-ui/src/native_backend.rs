@@ -14,6 +14,23 @@ use checkmate_platform::state_io::StateStore;
 use crate::client::{ApiError, Backend};
 use time::PrimitiveDateTime;
 
+fn checkmate_cli_binary() -> PathBuf {
+    let name = if cfg!(windows) {
+        "checkmate.exe"
+    } else {
+        "checkmate"
+    };
+    if let Ok(current) = std::env::current_exe()
+        && let Some(parent) = current.parent()
+    {
+        let sibling = parent.join(name);
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    PathBuf::from(name)
+}
+
 /// Backend natif : lit l'etat directement depuis les fichiers (config + state),
 /// sans serveur HTTP local ni `runtime.json`.
 #[derive(Debug, Clone)]
@@ -219,11 +236,7 @@ impl Backend for NativeBackend {
                 })
             }
             "install-update" => {
-                let executable = std::env::current_exe().map_err(|error| ApiError::Rejected {
-                    status: 500,
-                    message: format!("binaire courant introuvable : {error}"),
-                })?;
-                let mut command = std::process::Command::new(executable);
+                let mut command = std::process::Command::new(checkmate_cli_binary());
                 command
                     .args([
                         "update",

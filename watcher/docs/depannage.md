@@ -116,6 +116,13 @@ menu des applications. Les logs se trouvent dans
 `~/.local/state/checkmate-watcher/log/checkmate-watcher.log` sous Linux, et dans
 `%LOCALAPPDATA%\checkmate-watcher\logs` sous Windows.
 
+Pour revenir à la version précédente, réinstalle à la main l'archive ou
+l'installeur de la release voulue depuis la page des releases GitHub.
+CheckMate ne rétrograde jamais automatiquement. Si les données ont été migrées
+vers le format 1.0, utilise `checkmate migrate --rollback` après avoir arrêté
+l'application, puis réinstalle la version 0.7.x. Le retour arrière ne défait ni
+une présence déjà enregistrée par CESAR, ni un état écrit après la sauvegarde.
+
 ## CheckMate demande une mise à jour obligatoire
 
 Un bandeau rouge « Mise à jour obligatoire » signifie qu'une version minimale a

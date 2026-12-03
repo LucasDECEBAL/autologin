@@ -316,13 +316,83 @@ pub fn update_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use checkmate_core::updates::{Asset, Release, parse_version};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!(
+            "checkmate-update-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        directory
+    }
+
+    fn release(tag: &str, prerelease: bool) -> Release {
+        Release {
+            tag: tag.to_owned(),
+            version: parse_version(tag).expect("version"),
+            url: format!("https://example.com/{tag}"),
+            name: tag.to_owned(),
+            prerelease,
+            downloads: 0,
+            assets: Vec::new(),
+            migration_reason: None,
+            required_reason: None,
+            markers_declared: false,
+            teaser: None,
+        }
+    }
+
+    fn serve_routes(routes: Vec<(String, Vec<u8>)>) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("ecoute locale");
+        let address = listener.local_addr().expect("adresse locale");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_thread = Arc::clone(&hits);
+        std::thread::spawn(move || {
+            for _ in 0..routes.len() {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = [0_u8; 4096];
+                let size = stream.read(&mut request).unwrap_or(0);
+                let request_text = String::from_utf8_lossy(&request[..size]);
+                let path = request_text
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                let payload = routes
+                    .iter()
+                    .find(|(route, _)| route == path)
+                    .map_or_else(|| b"missing".to_vec(), |(_, body)| body.clone());
+                let status = if routes.iter().any(|(route, _)| route == path) {
+                    "200 OK"
+                } else {
+                    "404 Not Found"
+                };
+                let header = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&payload);
+                hits_thread.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        (format!("http://{address}"), hits)
+    }
 
     #[test]
     fn verifie_les_sommes() {
-        let directory =
-            std::env::temp_dir().join(format!("checkmate-update-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).expect("dossier");
+        let directory = temp_dir("sha");
         let path = directory.join("paquet.bin");
         fs::write(&path, b"contenu").expect("ecriture");
         let digest = hex(&Sha256::digest(b"contenu"));
@@ -345,5 +415,143 @@ mod tests {
         );
         assert!(script.contains("'/tmp/a b/archive.tar.gz'"));
         assert!(script.contains("systemctl --user start checkmate-watcher.service"));
+    }
+
+    #[test]
+    fn telecharge_et_verifie_le_sha256() {
+        let directory = temp_dir("dl");
+        let archive_name = "CheckMate-linux-1.0.0.tar.gz";
+        let archive_body = b"archive-test".to_vec();
+        let digest = hex(&Sha256::digest(&archive_body));
+        let checksums = format!("{digest}  {archive_name}\n");
+        let (base, _hits) = serve_routes(vec![
+            (format!("/{CHECKSUMS_NAME}"), checksums.into_bytes()),
+            (format!("/{archive_name}"), archive_body.clone()),
+        ]);
+        let mut item = release("watcher-v1.0.0", false);
+        item.assets = vec![
+            Asset {
+                name: archive_name.to_owned(),
+                url: format!("{base}/{archive_name}"),
+                size: archive_body.len() as u64,
+            },
+            Asset {
+                name: CHECKSUMS_NAME.to_owned(),
+                url: format!("{base}/{CHECKSUMS_NAME}"),
+                size: 0,
+            },
+        ];
+        let path = download_update(&Http::default_client(), &item, &directory, "linux")
+            .expect("telechargement");
+        assert_eq!(fs::read(&path).expect("lecture"), archive_body);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn refuse_un_sha256_invalide() {
+        let directory = temp_dir("badsha");
+        let archive_name = "CheckMate-linux-1.0.0.tar.gz";
+        let archive_body = b"archive-test".to_vec();
+        let checksums = format!("{}  {archive_name}\n", "0".repeat(64));
+        let (base, _hits) = serve_routes(vec![
+            (format!("/{CHECKSUMS_NAME}"), checksums.into_bytes()),
+            (format!("/{archive_name}"), archive_body),
+        ]);
+        let mut item = release("watcher-v1.0.0", false);
+        item.assets = vec![
+            Asset {
+                name: archive_name.to_owned(),
+                url: format!("{base}/{archive_name}"),
+                size: 0,
+            },
+            Asset {
+                name: CHECKSUMS_NAME.to_owned(),
+                url: format!("{base}/{CHECKSUMS_NAME}"),
+                size: 0,
+            },
+        ];
+        let error = download_update(&Http::default_client(), &item, &directory, "linux")
+            .expect_err("somme invalide");
+        assert!(error.0.contains("SHA256 invalide"));
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn refuse_une_somme_absente() {
+        let directory = temp_dir("nosum");
+        let archive_name = "CheckMate-linux-1.0.0.tar.gz";
+        let (base, _hits) = serve_routes(vec![
+            (format!("/{CHECKSUMS_NAME}"), b"".to_vec()),
+            (format!("/{archive_name}"), b"archive-test".to_vec()),
+        ]);
+        let mut item = release("watcher-v1.0.0", false);
+        item.assets = vec![
+            Asset {
+                name: archive_name.to_owned(),
+                url: format!("{base}/{archive_name}"),
+                size: 0,
+            },
+            Asset {
+                name: CHECKSUMS_NAME.to_owned(),
+                url: format!("{base}/{CHECKSUMS_NAME}"),
+                size: 0,
+            },
+        ];
+        let error = download_update(&Http::default_client(), &item, &directory, "linux")
+            .expect_err("somme absente");
+        assert!(error.0.contains("somme absente"));
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn echec_reseau_retourne_une_erreur_sans_paniquer() {
+        let directory = temp_dir("netfail");
+        let mut item = release("watcher-v1.0.0", false);
+        item.assets = vec![
+            Asset {
+                name: "CheckMate-linux-1.0.0.tar.gz".to_owned(),
+                url: "http://127.0.0.1:9/absent.tar.gz".to_owned(),
+                size: 0,
+            },
+            Asset {
+                name: CHECKSUMS_NAME.to_owned(),
+                url: "http://127.0.0.1:9/SHA256SUMS.txt".to_owned(),
+                size: 0,
+            },
+        ];
+        let error = download_update(&Http::default_client(), &item, &directory, "linux")
+            .expect_err("reseau indisponible");
+        assert_ne!(error.0, "");
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn telecharge_une_beta_avec_sha256() {
+        let directory = temp_dir("beta");
+        let archive_name = "CheckMate-linux-1.0.0-beta.14.tar.gz";
+        let archive_body = b"beta-archive".to_vec();
+        let digest = hex(&Sha256::digest(&archive_body));
+        let checksums = format!("{digest}  {archive_name}\n");
+        let (base, _hits) = serve_routes(vec![
+            (format!("/{CHECKSUMS_NAME}"), checksums.into_bytes()),
+            (format!("/{archive_name}"), archive_body.clone()),
+        ]);
+        let mut item = release("watcher-v1.0.0-beta.14", true);
+        item.assets = vec![
+            Asset {
+                name: archive_name.to_owned(),
+                url: format!("{base}/{archive_name}"),
+                size: archive_body.len() as u64,
+            },
+            Asset {
+                name: CHECKSUMS_NAME.to_owned(),
+                url: format!("{base}/{CHECKSUMS_NAME}"),
+                size: 0,
+            },
+        ];
+        let path = download_update(&Http::default_client(), &item, &directory, "linux")
+            .expect("telechargement beta");
+        assert_eq!(fs::read(&path).expect("lecture"), archive_body);
+        let _ = fs::remove_dir_all(&directory);
     }
 }
