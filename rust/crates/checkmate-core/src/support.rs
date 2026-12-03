@@ -19,11 +19,15 @@ pub const ARCHIVE_DIAGNOSTICS: &str = "diagnostics/";
 /// Marqueur de redaction.
 pub const REDACTED: &str = "[ligne masquee]";
 
-/// Vrai si la ligne contient un marqueur de secret.
+/// Vrai si la ligne contient un secret ou une donnee personnelle.
+///
+/// Le journal `notes` ne contient que des compteurs, mais les anciennes
+/// versions ont pu y ecrire des libelles ou des valeurs. Le paquet de support
+/// masque donc toute ligne de ce journal par precaution.
 #[must_use]
 pub fn contains_secret(line: &str) -> bool {
     let lowered = line.to_lowercase();
-    ["password", "passwd", "mot de passe"]
+    ["password", "passwd", "mot de passe", "notes:"]
         .iter()
         .any(|marker| lowered.contains(marker))
 }
@@ -64,11 +68,13 @@ mod tests {
 
     #[test]
     fn masque_les_lignes_sensibles() {
-        let text = "demarrage\npassword=secret\nmot de passe: autre\nsurveillance";
+        let text = "demarrage\npassword=secret\nmot de passe: autre\nINFO notes: Maths 12/20\nsurveillance";
         let redacted = redact(text);
         assert!(redacted.contains("[ligne masquee]"));
         assert!(!redacted.contains("secret"));
         assert!(!redacted.contains("autre"));
+        assert!(!redacted.contains("Maths"));
+        assert!(!redacted.contains("12/20"));
         assert!(redacted.contains("surveillance"));
     }
 
