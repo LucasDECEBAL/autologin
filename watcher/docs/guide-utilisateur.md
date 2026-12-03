@@ -67,7 +67,8 @@ checkmate-ui autostart disable
 
 1. **Mise en route** : ce que fait CheckMate et ce qui reste sur l'ordinateur.
 2. **Connexion CESAR** : identifiant et mot de passe, avec un test de connexion
-   réel dans un navigateur invisible.
+   réel dans un navigateur invisible. Le mot de passe peut être collé avec
+   Ctrl+V et affiché ou masqué avec le bouton œil.
 3. **Signature** : dessin à la souris ou au doigt. Tu peux aussi importer une
    signature déjà existante au format JSON (liste de points x/y) via le bouton
    "Importer le JSON".
