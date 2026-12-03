@@ -8,6 +8,7 @@
 - [Note de mise à jour](note-mise-a-jour.md) : marche à suivre pour les installations existantes.
 - [Mentions légales](mentions-legales.md) : usage, responsabilité, licence.
 - [Notices de tiers](../../NOTICE.md) : attribution du protocole de détection CESAR.
+- [Tailles et démarrage comparés](mesures-1.0.md) : mesures 1.0 Rust face à 0.7 Python.
 - [Tester avec une capture CESAR](../../emulator/docs/tester-sans-cesar.md) : rejouer un parcours reel en local.
 - [Validation Windows](windows-validation.md)
 - [Test sur compte réel](test-compte-reel.md) : procédure de validation de la signature CDP sur le vrai CESAR.
