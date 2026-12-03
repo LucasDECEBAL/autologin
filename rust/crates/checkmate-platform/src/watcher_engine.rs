@@ -176,7 +176,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             ),
         );
         if options.once {
-            maybe_check_grades(
+            let _ = maybe_check_grades(
                 &config,
                 &mut state,
                 &mut session,
@@ -206,6 +206,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             &mut session,
             &mut grade_monitor,
             options.dry_run,
+            &snapshot,
+            &options.config_path,
+            started_at,
         );
         if stop.load(Ordering::Relaxed) {
             return stop_exit_code(sigint.load(Ordering::Relaxed));
@@ -256,17 +259,29 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 &mut session,
                 &mut grade_monitor,
                 options.dry_run,
+                &snapshot,
+                &options.config_path,
+                started_at,
             );
             continue;
         }
-        maybe_check_grades(
+        if maybe_check_grades(
             &config,
             &mut state,
             &mut session,
             &mut grade_monitor,
             logger,
             options.dry_run,
-        );
+        ) {
+            publish(
+                &snapshot,
+                &config,
+                &state,
+                &options.config_path,
+                started_at,
+                None,
+            );
+        }
         if session.is_none() {
             match CesarHttp::open(&config) {
                 Ok(opened) => session = Some(opened),
@@ -629,12 +644,13 @@ fn maybe_check_grades(
     monitor: &mut grades_io::Monitor,
     logger: &Logger,
     dry_run: bool,
-) {
+) -> bool {
     if dry_run || !config.grades.enabled || !monitor.due() {
-        return;
+        return false;
     }
     let _ = grades_io::check(config, state, session, logger);
     monitor.defer();
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -648,6 +664,9 @@ fn wait_for_new_window(
     session: &mut Option<CesarHttp>,
     grades: &mut grades_io::Monitor,
     dry_run: bool,
+    snapshot: &Mutex<serde_json::Value>,
+    config_path: &std::path::Path,
+    started_at: i64,
 ) {
     let mut tray = tray;
     loop {
@@ -655,7 +674,9 @@ fn wait_for_new_window(
             return;
         }
         let _ = state.reload();
-        maybe_check_grades(config, state, session, grades, logger, dry_run);
+        if maybe_check_grades(config, state, session, grades, logger, dry_run) {
+            publish(snapshot, config, state, config_path, started_at, None);
+        }
         let now = local_now();
         let schedule = &config.schedule;
         let changed = match current_key {
