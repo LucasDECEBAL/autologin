@@ -231,7 +231,7 @@ utilisé pour la signature. Le repli Python journalise dans
 fenêtre. `checkmate self-test` vérifie la configuration, la signature et la
 session CESAR sans signer. `checkmate migrate` sauvegarde les fichiers d'une
 installation `0.7.x` avant la première écriture Rust ; `--rollback` restaure la
-dernière sauvegarde.
+dernière sauvegarde et `--purge` supprime les sauvegardes `*.bak-*`.
 
 ## Messages de l'équipe
 

@@ -93,6 +93,66 @@ fn latest_backup(path: &Path) -> Option<PathBuf> {
     candidates.pop()
 }
 
+/// Supprime toutes les sauvegardes `*.bak-*` associees aux deux fichiers.
+pub fn purge(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut removed = Vec::new();
+    for path in [config_path, state_path] {
+        let Some(directory) = path.parent() else {
+            continue;
+        };
+        let Some(file_name) = path.file_name() else {
+            continue;
+        };
+        let prefix = format!("{}.{BACKUP_SUFFIX}", file_name.to_string_lossy());
+        let Ok(entries) = fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let candidate = entry.path();
+            let is_backup = candidate
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(&prefix));
+            if !is_backup {
+                continue;
+            }
+            if fs::remove_file(&candidate).is_ok() {
+                removed.push(candidate);
+            }
+        }
+    }
+    Ok(removed)
+}
+
+/// Alias de `purge`.
+pub fn purge_backups(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    purge(config_path, state_path)
+}
+
+/// Alias de `purge`.
+pub fn purge_migrations(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    purge(config_path, state_path)
+}
+
+/// Alias de `purge`.
+pub fn cleanup(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    purge(config_path, state_path)
+}
+
+/// Alias de `purge`.
+pub fn cleanup_backups(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    purge(config_path, state_path)
+}
+
+/// Alias de `purge`.
+pub fn remove_backups(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    purge(config_path, state_path)
+}
+
+/// Alias de `purge`.
+pub fn delete_backups(config_path: &Path, state_path: &Path) -> Result<Vec<PathBuf>, String> {
+    purge(config_path, state_path)
+}
+
 /// Code d'erreur uniforme pour la CLI.
 pub fn describe(result: &Result<Report, String>) -> String {
     match result {
@@ -164,6 +224,35 @@ mod tests {
         let dir = directory("vide");
         let report = migrate(&dir.join("config.toml"), &dir.join("state.json")).expect("no-op");
         assert!(!report.migrated);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn purge_supprime_les_sauvegardes() {
+        let dir = directory("purge");
+        let config = dir.join("config.toml");
+        let state = dir.join("state.json");
+        fs::write(&config, "canal = \"beta\"\n").expect("config");
+        fs::write(
+            &state,
+            "{\"signals\":{},\"meta\":{},\"future\":{\"version\":2}}",
+        )
+        .expect("etat");
+
+        let report = migrate(&config, &state).expect("migration");
+        assert!(report.migrated);
+        assert_eq!(report.backups.len(), 2);
+        assert!(latest_backup(&config).is_some());
+        assert!(latest_backup(&state).is_some());
+
+        let removed = purge(&config, &state).expect("purge");
+        assert_eq!(removed.len(), 2);
+        assert!(latest_backup(&config).is_none());
+        assert!(latest_backup(&state).is_none());
+
+        // Idempotent : une seconde purge ne supprime rien.
+        let again = purge(&config, &state).expect("purge");
+        assert_eq!(again.len(), 0);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -121,6 +121,9 @@ pub struct MigrateArgs {
     /// Restaure la derniere sauvegarde
     #[arg(long)]
     pub rollback: bool,
+    /// Supprime les sauvegardes *.bak-* de migration
+    #[arg(long)]
+    pub purge: bool,
 }
 
 /// `checkmate self-test`.
@@ -334,6 +337,18 @@ fn migrate(args: &MigrateArgs) -> i32 {
         return match checkmate_platform::migration::rollback(&path, &state) {
             Ok(restored) => {
                 println!("{} fichier(s) restaure(s)", restored.len());
+                0
+            }
+            Err(error) => {
+                eprintln!("erreur : {error}");
+                1
+            }
+        };
+    }
+    if args.purge {
+        return match checkmate_platform::migration::purge(&path, &state) {
+            Ok(removed) => {
+                println!("{} sauvegarde(s) supprimee(s)", removed.len());
                 0
             }
             Err(error) => {
