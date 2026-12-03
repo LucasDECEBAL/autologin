@@ -58,7 +58,13 @@ enabled = false
 | Signature | `signature.json` | points du tracé, pas une image |
 | Session CESAR | profil Chromium local et `http-cookies.json` | cookies du navigateur et de la detection HTTP, permissions `600` pour le fichier HTTP |
 | Planning et état | configuration et `state.json` | créneaux et émargements traités |
-| Logs | dossier de logs | horodatés, sans mot de passe |
+| Notes CESAR et historique | `state.json` | libellés et valeurs des notes détectées, permissions `600` sous Linux |
+| Logs | dossier de logs | horodatés, sans mot de passe ni note |
+
+Les notes restent sur l'ordinateur. La notification peut afficher le cours et la
+note sur l'écran verrouillé ou dans le centre de notifications : désactive les
+notifications ou l'aperçu de l'écran verrouillé si ton écran peut être vu par
+quelqu'un d'autre.
 
 Les chemins exacts s'affichent avec :
 

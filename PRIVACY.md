@@ -40,7 +40,13 @@ identifier stays on the computer; deleting the data directory removes it.
 - Signature points, in `signature.json`
 - CESAR session cookies, in a local Chromium profile
 - Class schedule and processed attendance state
-- Rotating logs, without passwords
+- Detected CESAR grades and their history, in `state.json` (private file on
+  Linux)
+- Rotating logs, without passwords or grades
+
+Grade notifications can show the course and grade on the lock screen or in the
+notification center. Disable notifications or lock-screen previews when the
+screen may be seen by someone else.
 
 ## Network
 
