@@ -27,7 +27,7 @@ active, et vers les messages diffuses si `[broadcast]` reste active.
 
 | Module | Role |
 |--------|------|
-| `cli.py` | point d'entree `checkmate-watcher` : commandes `run`, `setup`, `status`, `capture`, `self-test`, `update`, `support-bundle`, etc. |
+| `cli.py` | point d'entree `checkmate-watcher` : commandes `run`, `setup`, `status`, `self-test`, `update`, `support-bundle`, etc. |
 | `watcher.py` | boucle de surveillance `run_loop`, orchestration des decisions et des signatures |
 | `cesar.py` | `CesarSession` : navigation Playwright allégée, connexion, detection de l'emargement, trace de la signature |
 | `http_session.py` | `HttpCesarSession` : login CSRF/CVEC, detection HTTP, cookie partage et signature a la demande |
