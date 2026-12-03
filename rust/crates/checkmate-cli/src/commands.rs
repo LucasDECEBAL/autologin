@@ -11,12 +11,12 @@ use checkmate_core::config::{self, Config};
 use checkmate_core::policy::{self, UpdatePolicy};
 use checkmate_core::updates;
 use checkmate_platform::http::Http;
-use checkmate_platform::logging::Logger;
+use checkmate_platform::logging::{Level, Logger};
 use checkmate_platform::state_io::StateStore;
 use checkmate_platform::watcher_engine;
 use checkmate_platform::{
-    analytics_io, broadcast_io, config_io, credentials, paths, release_notes_io, releases_io,
-    selectors_io, support_io, update_io,
+    analytics_io, broadcast_io, config_io, credentials, grades_io, paths, release_notes_io,
+    releases_io, selectors_io, support_io, update_io,
 };
 
 /// Code de sortie quand une mise a jour obligatoire bloque `run --once`.
@@ -93,6 +93,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("run") => run_command(&args[1..]),
         Some("release-channel") => release_channel_command(&args[1..]),
         Some("notes") => notes_command(&args[1..]),
+        Some("grades") => grades_command(&args[1..]),
         Some("analytics") => analytics_command(&args[1..]),
         Some("broadcast") => broadcast_command(&args[1..]),
         Some("selectors") => selectors_command(&args[1..]),
@@ -118,6 +119,7 @@ fn usage() {
     println!("  run [--once] [--dry-run] [--auto]");
     println!("  release-channel <tag>");
     println!("  notes [--celebrate|--dismiss <version>]");
+    println!("  grades check|list");
     println!("  analytics <evenement>");
     println!("  broadcast [--notify]");
     println!("  selectors [fetch]");
@@ -329,6 +331,51 @@ fn notes_command(args: &[String]) -> i32 {
             0
         }
         Err(error) => fail(&error.to_string()),
+    }
+}
+
+fn grades_command(args: &[String]) -> i32 {
+    let Ok(config) = load_config(&args[1..], true) else {
+        return 1;
+    };
+    let action = args.first().map_or("check", String::as_str);
+    let mut session = None;
+    match action {
+        "list" => match grades_io::fetch_page(&config, &mut session) {
+            Ok(page) => match checkmate_core::grades::parse_grades(&page) {
+                Ok(parsed) => {
+                    if parsed.items.is_empty() {
+                        match parsed.empty_message {
+                            Some(message) => println!("aucune note publiee : {message}"),
+                            None => println!("aucune note publiee"),
+                        }
+                    } else {
+                        println!("{} note(s) :", parsed.items.len());
+                        for item in parsed.items {
+                            println!("{}", item.display());
+                        }
+                    }
+                    0
+                }
+                Err(error) => fail(&error),
+            },
+            Err(error) => fail(&error),
+        },
+        "check" => {
+            let mut store = StateStore::open(state_path(&args[1..]), config.watcher.dedupe_ttl);
+            let logger = Logger::console_only(Level::Info);
+            match grades_io::check(&config, &mut store, &mut session, &logger) {
+                Ok(count) => {
+                    println!("{count} nouvelle(s) note(s)");
+                    0
+                }
+                Err(error) => fail(&error),
+            }
+        }
+        _ => {
+            eprintln!("usage : checkmate grades check|list");
+            2
+        }
     }
 }
 

@@ -104,6 +104,8 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "detections": input.state.counter("stats.detections"),
         "signed": input.state.counter("stats.signed"),
         "errors": input.state.counter("stats.errors"),
+        "grades_checks": input.state.counter("stats.grades_checks"),
+        "grades_new": input.state.counter("stats.grades_new"),
     });
     let days: Vec<&str> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         .into_iter()
@@ -131,6 +133,8 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "counters": counters,
         "last_signed_at": input.state.meta("last_signed_at"),
         "last_detection_at": input.state.meta("last_detection_at"),
+        "last_grade_at": input.state.meta("last_grade_at"),
+        "last_grades_check_at": input.state.meta("last_grades_check_at"),
         "last_error_at": input.state.meta("last_error_at"),
         "last_error_kind": input.state.meta("last_error_kind"),
         "last_error_message": input.state.meta("last_error_message"),

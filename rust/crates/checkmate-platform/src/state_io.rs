@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use checkmate_core::state::State;
+use serde_json::Value;
 
 /// Etat persistant adosse a un fichier.
 #[derive(Debug)]
@@ -94,6 +95,18 @@ impl StateStore {
     /// Ecrit une metadonnee et sauvegarde.
     pub fn set_meta(&mut self, key: &str, value: impl Into<String>) -> io::Result<()> {
         self.state.set_meta(key, value);
+        self.save()
+    }
+
+    /// Valeur JSON hors format historique.
+    #[must_use]
+    pub fn extra(&self, key: &str) -> Option<&Value> {
+        self.state.extra(key)
+    }
+
+    /// Ecrit une valeur JSON hors format historique et sauvegarde.
+    pub fn set_extra(&mut self, key: &str, value: Value) -> io::Result<()> {
+        self.state.set_extra(key, value);
         self.save()
     }
 

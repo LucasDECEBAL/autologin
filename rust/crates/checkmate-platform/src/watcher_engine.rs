@@ -21,6 +21,7 @@ use time::macros::format_description;
 
 use crate::cesar_http::CesarHttp;
 use crate::config_io;
+use crate::grades_io;
 use crate::instance::{self, Acquisition};
 use crate::logging::Logger;
 use crate::migration;
@@ -162,6 +163,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         return stop_exit_code(sigint.load(Ordering::Relaxed));
     }
 
+    let mut session: Option<CesarHttp> = None;
+    let mut grade_monitor = grades_io::Monitor::new(&config);
+
     if let Some(pause) = pause(&config, &state) {
         logger.info(
             "watcher",
@@ -172,6 +176,14 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             ),
         );
         if options.once {
+            maybe_check_grades(
+                &config,
+                &mut state,
+                &mut session,
+                &mut grade_monitor,
+                logger,
+                options.dry_run,
+            );
             return 0;
         }
         // Sans cet instantane, `/api/status` repond `null` pendant toute
@@ -190,13 +202,16 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             &stop,
             tray.as_mut(),
             logger,
+            &mut state,
+            &mut session,
+            &mut grade_monitor,
+            options.dry_run,
         );
         if stop.load(Ordering::Relaxed) {
             return stop_exit_code(sigint.load(Ordering::Relaxed));
         }
     }
 
-    let mut session: Option<CesarHttp> = None;
     let mut consecutive_errors: u32 = 0;
     let mut cooldowns: BTreeMap<String, f64> = BTreeMap::new();
     let mut heartbeat_at = Instant::now() + Duration::from_secs_f64(engine::HEARTBEAT_SECONDS);
@@ -237,9 +252,21 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 &stop,
                 tray.as_mut(),
                 logger,
+                &mut state,
+                &mut session,
+                &mut grade_monitor,
+                options.dry_run,
             );
             continue;
         }
+        maybe_check_grades(
+            &config,
+            &mut state,
+            &mut session,
+            &mut grade_monitor,
+            logger,
+            options.dry_run,
+        );
         if session.is_none() {
             match CesarHttp::open(&config) {
                 Ok(opened) => session = Some(opened),
@@ -595,18 +622,40 @@ fn pause(config: &Config, state: &StateStore) -> Option<engine::Pause> {
     )
 }
 
+fn maybe_check_grades(
+    config: &Config,
+    state: &mut StateStore,
+    session: &mut Option<CesarHttp>,
+    monitor: &mut grades_io::Monitor,
+    logger: &Logger,
+    dry_run: bool,
+) {
+    if dry_run || !config.grades.enabled || !monitor.due() {
+        return;
+    }
+    let _ = grades_io::check(config, state, session, logger);
+    monitor.defer();
+}
+
+#[allow(clippy::too_many_arguments)]
 fn wait_for_new_window(
     config: &Config,
     current_key: Option<&str>,
     stop: &AtomicBool,
     tray: Option<&mut TrayGuard>,
     logger: &Logger,
+    state: &mut StateStore,
+    session: &mut Option<CesarHttp>,
+    grades: &mut grades_io::Monitor,
+    dry_run: bool,
 ) {
     let mut tray = tray;
     loop {
         if stop.load(Ordering::Relaxed) {
             return;
         }
+        let _ = state.reload();
+        maybe_check_grades(config, state, session, grades, logger, dry_run);
         let now = local_now();
         let schedule = &config.schedule;
         let changed = match current_key {

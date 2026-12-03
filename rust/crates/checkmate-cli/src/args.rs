@@ -19,7 +19,7 @@ use crate::commands;
     name = "checkmate",
     version = env!("CARGO_PKG_VERSION"),
     about = "Surveillance et signature des emargements CESAR",
-    after_help = "Commandes de service : config, state, update, release-channel, notes, analytics, broadcast, selectors, support-bundle, credentials.",
+    after_help = "Commandes de service : config, state, update, release-channel, notes, grades, analytics, broadcast, selectors, support-bundle, credentials.",
     allow_external_subcommands = true,
     disable_help_subcommand = true,
     disable_help_flag = true,
@@ -237,8 +237,16 @@ fn status(args: &StatusArgs) -> i32 {
         store.counter("stats.signed"),
         store.counter("stats.errors"),
     );
+    println!(
+        "notes : {} verification(s), {} nouvelle(s)",
+        store.counter("stats.grades_checks"),
+        store.counter("stats.grades_new"),
+    );
     if let Some(value) = store.meta("last_signed_at") {
         println!("derniere signature : {value}");
+    }
+    if let Some(value) = store.meta("last_grade_at") {
+        println!("derniere note : {value}");
     }
     if let Some(value) = store.meta("last_error_message") {
         println!("derniere erreur : {value}");
