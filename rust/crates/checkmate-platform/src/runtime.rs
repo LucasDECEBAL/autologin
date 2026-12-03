@@ -107,6 +107,13 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "grades_checks": input.state.counter("stats.grades_checks"),
         "grades_new": input.state.counter("stats.grades_new"),
     });
+    let grades_history = input
+        .state
+        .extra("grades")
+        .and_then(|value| value.get("history"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let days: Vec<&str> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         .into_iter()
         .filter(|name| {
@@ -133,6 +140,7 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "counters": counters,
         "last_signed_at": input.state.meta("last_signed_at"),
         "last_detection_at": input.state.meta("last_detection_at"),
+        "grades_history": grades_history,
         "last_grade_at": input.state.meta("last_grade_at"),
         "last_grades_check_at": input.state.meta("last_grades_check_at"),
         "last_error_at": input.state.meta("last_error_at"),
@@ -658,6 +666,42 @@ mod tests {
 
         drop(service);
         assert!(!path.exists());
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn l_instantane_expose_l_historique_des_notes() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-grades-runtime-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        let config = checkmate_core::config::default_config(
+            &checkmate_core::config::DefaultPaths::placeholder(),
+            checkmate_core::VERSION,
+        );
+        let mut store = StateStore::open(directory.join("state.json"), config.watcher.dedupe_ttl);
+        store
+            .set_extra(
+                "grades",
+                json!({
+                    "history": [{
+                        "at": "2026-12-03T19:00:00",
+                        "label": "Maths",
+                        "value": "12/20"
+                    }]
+                }),
+            )
+            .expect("historique");
+        let value = snapshot(&SnapshotInput {
+            config: &config,
+            state: &store,
+            config_path: &directory.join("config.toml"),
+            started_at: 0,
+            now: PrimitiveMoment::now(),
+            blocked: None,
+        });
+        assert_eq!(value["grades_history"][0]["label"], "Maths");
+        assert_eq!(value["grades_history"][0]["value"], "12/20");
         let _ = fs::remove_dir_all(&directory);
     }
 
