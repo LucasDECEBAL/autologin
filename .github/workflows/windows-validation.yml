@@ -157,11 +157,12 @@ jobs:
       - name: Notification Windows
         shell: pwsh
         run: |
-          & ".\dist\CheckMate\checkmate-ui.exe" notify --title CheckMate --body "Validation Windows"
-          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) {
-            throw "notification native echouee ($LASTEXITCODE)"
+          $ui = Start-Process -FilePath ".\dist\CheckMate\checkmate-ui.exe" `
+            -ArgumentList "notify", "--title", "CheckMate", "--body", "Validation Windows" -Wait -PassThru
+          if ($ui.ExitCode -ne 0 -and $ui.ExitCode -ne 3) {
+            throw "notification native echouee ($($ui.ExitCode))"
           }
-          Write-Host "notification native : code $LASTEXITCODE"
+          Write-Host "notification native : code $($ui.ExitCode)"
 
       - name: Trousseau Windows
         shell: pwsh
