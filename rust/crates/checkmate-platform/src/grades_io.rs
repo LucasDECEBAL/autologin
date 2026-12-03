@@ -102,9 +102,14 @@ pub fn check(
         .into_iter()
         .cloned()
         .collect::<Vec<_>>();
+    let stamp = now_iso();
     snapshot.record(&parsed.items, now());
+    let should_remember = !first_run || config.grades.notify_existing;
+    if should_remember && !new_items.is_empty() {
+        snapshot.remember_notified(&new_items, &stamp);
+    }
     let _ = state.set_extra(STATE_KEY, snapshot.to_value());
-    let _ = state.set_meta("last_grades_check_at", now_iso());
+    let _ = state.set_meta("last_grades_check_at", stamp.clone());
     if first_run && !config.grades.notify_existing {
         logger.info(
             "notes",
@@ -124,7 +129,7 @@ pub fn check(
     }
     let count = i64::try_from(new_items.len()).unwrap_or(i64::MAX);
     let _ = state.increment("stats.grades_new", count);
-    let _ = state.set_meta("last_grade_at", now_iso());
+    let _ = state.set_meta("last_grade_at", stamp);
     if config.notifications.enabled {
         let notice = Notice::new(
             grades::notification_title(new_items.len()),
