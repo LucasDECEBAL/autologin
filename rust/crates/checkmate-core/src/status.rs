@@ -44,6 +44,8 @@ pub struct StatusSnapshot {
     #[serde(default)]
     pub last_error_message: Option<String>,
     #[serde(default)]
+    pub grades_history: Vec<GradeHistoryView>,
+    #[serde(default)]
     pub restart_required: bool,
     #[serde(default)]
     pub blocked: Option<UpdateNotice>,
@@ -116,6 +118,17 @@ impl CountersView {
             ("Erreurs", self.errors),
         ]
     }
+}
+
+/// Note affichee dans l'historique du tableau de bord.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct GradeHistoryView {
+    #[serde(default)]
+    pub at: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub value: String,
 }
 
 /// Mise a jour obligatoire ou migration annoncee.
@@ -257,6 +270,15 @@ mod tests {
         assert_eq!(status.schedule.days, ["mon", "tue", "wed", "thu", "fri"]);
         assert!(status.next_window.is_some());
         assert!(status.release_note.is_some());
+    }
+
+    #[test]
+    fn lit_l_historique_des_notes() {
+        let raw = r#"{"mode":"active","grades_history":[{"at":"2026-12-03T19:00:00","label":"Maths","value":"12/20"}]}"#;
+        let status: StatusSnapshot = serde_json::from_str(raw).unwrap();
+        assert_eq!(status.grades_history.len(), 1);
+        assert_eq!(status.grades_history[0].label, "Maths");
+        assert_eq!(status.grades_history[0].value, "12/20");
     }
 
     #[test]
