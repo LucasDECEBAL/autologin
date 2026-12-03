@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use checkmate_core::config::Config;
 use checkmate_platform::state_io::StateStore;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use serde_json::Value;
 
 use crate::commands;
 
@@ -247,6 +248,23 @@ fn status(args: &StatusArgs) -> i32 {
     }
     if let Some(value) = store.meta("last_grade_at") {
         println!("derniere note : {value}");
+    }
+    if let Some(history) = store
+        .extra("grades")
+        .and_then(|value| value.get("history"))
+        .and_then(Value::as_array)
+    {
+        for entry in history.iter().rev().take(5) {
+            let at = entry.get("at").and_then(Value::as_str).unwrap_or("");
+            let label = entry.get("label").and_then(Value::as_str).unwrap_or("");
+            let value = entry.get("value").and_then(Value::as_str).unwrap_or("");
+            println!(
+                "note {} - {} : {}",
+                checkmate_core::timefmt::date_time(at),
+                label,
+                value
+            );
+        }
     }
     if let Some(value) = store.meta("last_error_message") {
         println!("derniere erreur : {value}");
