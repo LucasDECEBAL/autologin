@@ -72,7 +72,6 @@ def available() -> bool:
     return locate() is not None
 
 
-
 def _ensure_graphical_env() -> None:
     """Recupere DISPLAY/WAYLAND_DISPLAY manquants depuis systemd --user."""
     if os.environ.get("DISPLAY") and os.environ.get("WAYLAND_DISPLAY"):
