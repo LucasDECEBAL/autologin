@@ -362,7 +362,9 @@ fn grades_command(args: &[String]) -> i32 {
             Err(error) => fail(&error),
         },
         "check" => {
-            let mut store = StateStore::open(state_path(&args[1..]), config.watcher.dedupe_ttl);
+            let state_file = argument(&args[1..], "--state")
+                .map_or_else(|| config.watcher.state_file.clone(), PathBuf::from);
+            let mut store = StateStore::open(state_file, config.watcher.dedupe_ttl);
             let logger = Logger::console_only(Level::Info);
             match grades_io::check(&config, &mut store, &mut session, &logger) {
                 Ok(count) => {
