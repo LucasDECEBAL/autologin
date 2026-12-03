@@ -373,10 +373,11 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
         if remaining <= 0 {
             notify(
                 config,
-                "Emargement en attente",
-                "Pas de reponse. Une nouvelle demande sera faite plus tard.",
-                NoticeUrgency::Normal,
+                "Emargement rate !",
+                "Aucune reponse dans le delai : l'emargement a ete manque.",
+                NoticeUrgency::Critical,
             );
+            notify::play_sound();
             return AnswerDecision::NoAnswer;
         }
         let answer = notify::ask(
@@ -391,10 +392,11 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
                 if Instant::now() >= deadline {
                     notify(
                         config,
-                        "Emargement en attente",
-                        "Pas de reponse. Une nouvelle demande sera faite plus tard.",
-                        NoticeUrgency::Normal,
+                        "Emargement rate !",
+                        "Aucune reponse dans le delai : l'emargement a ete manque.",
+                        NoticeUrgency::Critical,
                     );
+                    notify::play_sound();
                     return AnswerDecision::NoAnswer;
                 }
                 notify::play_sound();
@@ -440,12 +442,6 @@ fn handle_decision(
             cooldowns.insert(
                 key.to_owned(),
                 engine::cooldown_until(now(), config.watcher.prompt_retry),
-            );
-            notify(
-                config,
-                "Emargement en attente",
-                "Pas de reponse. Une nouvelle demande sera faite plus tard.",
-                NoticeUrgency::Normal,
             );
         }
     }
