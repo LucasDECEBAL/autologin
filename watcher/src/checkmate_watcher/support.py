@@ -23,7 +23,9 @@ MAX_DIAGNOSTIC_BYTES = 5_000_000
 
 def _contains_secret(line: str) -> bool:
     lowered = line.lower()
-    markers = ("password", "passwd", "mot de passe")
+    # Le journal `notes` ne contient que des compteurs, mais les anciennes
+    # versions ont pu y écrire des notes. On masque toute la ligne.
+    markers = ("password", "passwd", "mot de passe", "notes:")
     return any(marker in lowered for marker in markers)
 
 

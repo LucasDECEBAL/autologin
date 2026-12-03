@@ -19,7 +19,12 @@ def _config_avec_compte(config: Config, tmp_path: Path) -> Config:
 
 def _ecrire_log_avec_secret(tmp_path: Path, monkeypatch) -> Path:
     log_file = tmp_path / "checkmate.log"
-    contenu = "demarrage\npassword=secret-du-compte\nsurveillance active\n"
+    contenu = (
+        "demarrage\n"
+        "password=secret-du-compte\n"
+        "INFO notes: Maths 12/20\n"
+        "surveillance active\n"
+    )
     log_file.write_text(contenu, encoding="utf-8")
     monkeypatch.setattr(paths, "default_log_file", lambda: log_file)
     return log_file
@@ -51,6 +56,8 @@ def _verifier_archive(names: list[str], content: str) -> None:
     assert "config-sans-secrets.toml" in names
     assert "logs.txt" in names
     assert "secret-du-compte" not in content
+    assert "Maths" not in content
+    assert "12/20" not in content
     assert "ligne masquee" in content
     assert "version:" in content
 
