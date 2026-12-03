@@ -320,11 +320,18 @@ fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
         let table = &region[table_open..table_close];
         let table_lowered = &lowered[table_open..table_close];
         let caption = first_element_text(table, "caption").unwrap_or_default();
+        let context = if caption.is_empty() {
+            nearest_heading(region, &lowered, table_start)
+                .or_else(|| nearest_class_text(region, &lowered, "accordion-header", table_start))
+                .unwrap_or_default()
+        } else {
+            caption
+        };
         let head_end = element_close(table, table_lowered, "thead").unwrap_or(0);
         collect_rows(
             table,
             table_lowered,
-            &caption,
+            &context,
             head_end,
             &mut items,
             &mut data_rows,
@@ -334,6 +341,70 @@ fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
     let mut keys = BTreeSet::new();
     items.retain(|item| keys.insert(item.key.clone()));
     (items, data_rows)
+}
+
+fn nearest_heading(region: &str, lowered: &str, before: usize) -> Option<String> {
+    let mut best: Option<(usize, String)> = None;
+    for tag in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+        let mut cursor = 0;
+        while let Some(start) = find_tag(lowered, tag, cursor, false) {
+            if start >= before {
+                break;
+            }
+            let Some(open) = opening_end(region, start) else {
+                break;
+            };
+            let Some(close) = find_tag(lowered, tag, open, true) else {
+                break;
+            };
+            let text = text_content(&region[open..close]);
+            if !text.is_empty() && best.as_ref().is_none_or(|(position, _)| start > *position) {
+                best = Some((start, text));
+            }
+            cursor = close + tag.len() + 3;
+        }
+    }
+    best.map(|(_, text)| text)
+}
+
+fn nearest_class_text(region: &str, lowered: &str, class: &str, before: usize) -> Option<String> {
+    let mut best: Option<(usize, String)> = None;
+    let mut cursor = 0;
+    while let Some(offset) = lowered[cursor..].find(class) {
+        let at = cursor + offset;
+        if at >= before {
+            break;
+        }
+        let Some(tag_start) = region[..at].rfind('<') else {
+            break;
+        };
+        if region[tag_start..at].contains('>') {
+            cursor = at + class.len();
+            continue;
+        }
+        let Some(open_end) = opening_end(region, tag_start) else {
+            break;
+        };
+        let element = html::elements(&region[tag_start..open_end])
+            .into_iter()
+            .next();
+        let matches = element
+            .as_ref()
+            .and_then(|element| element.attributes.get("class"))
+            .is_some_and(|value| value.split_whitespace().any(|item| item == class));
+        if !matches {
+            cursor = at + class.len();
+            continue;
+        }
+        let name = element?.tag;
+        let close = matching_close(lowered, &name, open_end)?;
+        let text = text_content(&region[open_end..close]);
+        if !text.is_empty() && best.as_ref().is_none_or(|(position, _)| at > *position) {
+            best = Some((at, text));
+        }
+        cursor = close + name.len() + 3;
+    }
+    best.map(|(_, text)| text)
 }
 
 fn grade_column(table: &str, lowered: &str) -> Option<usize> {
@@ -750,6 +821,32 @@ mod tests {
         let parsed = parse_grades(&html).expect("notes");
         assert_eq!(parsed.items.len(), 1);
         assert_eq!(parsed.items[0].value, "14");
+    }
+
+    #[test]
+    fn distingue_les_tables_sans_caption_par_le_titre() {
+        let html = page(
+            r"<h3>Maths</h3>
+            <table><tbody><tr><td>Oral</td><td>10/20</td></tr></tbody></table>
+            <h3>Français</h3>
+            <table><tbody><tr><td>Oral</td><td>10/20</td></tr></tbody></table>",
+        );
+        let parsed = parse_grades(&html).expect("notes");
+        assert_eq!(parsed.items.len(), 2);
+        assert_ne!(parsed.items[0].key, parsed.items[1].key);
+        assert_eq!(parsed.items[0].label, "Maths — Oral");
+        assert_eq!(parsed.items[1].label, "Français — Oral");
+    }
+
+    #[test]
+    fn lit_un_titre_d_accordion_sans_caption() {
+        let html = page(
+            r#"<div class="accordion-header"><button>Histoire</button></div>
+            <table><tbody><tr><td>Oral</td><td>10/20</td></tr></tbody></table>"#,
+        );
+        let parsed = parse_grades(&html).expect("notes");
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].label, "Histoire — Oral");
     }
 
     #[test]
