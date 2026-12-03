@@ -73,17 +73,8 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     let snapshot = Arc::new(Mutex::new(serde_json::Value::Null));
     #[allow(clippy::cast_possible_truncation)]
     let started_at = now() as i64;
-    let _runtime = if options.once {
-        None
-    } else {
-        let context = runtime::ActionContext {
-            config_path: options.config_path.clone(),
-            state_path: config.watcher.state_file.clone(),
-            config: config.clone(),
-            stop: Arc::clone(&stop),
-        };
-        runtime::RuntimeService::start(Arc::clone(&snapshot), context).ok()
-    };
+    let _ = state.set_meta("started_at", started_at.to_string());
+    let _ = state.save();
     // Publie avant de lancer l'icone : sinon elle interroge `/api/status` pendant
     // la recuperation des releases et recoit `null`.
     if !options.once {
@@ -121,6 +112,15 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             return 3;
         }
         let _ = state.set_meta("required_blocked_tag", required.tag.clone());
+        let _ = state.set_meta(
+            "required_blocked_reason",
+            required
+                .required_reason
+                .clone()
+                .unwrap_or_else(|| "securite".to_owned()),
+        );
+        let _ = state.set_meta("required_blocked_url", required.url.clone());
+        let _ = state.save();
         let blocked = Blocked {
             tag: required.tag.clone(),
             reason: required
@@ -228,6 +228,10 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         // StateStore : sans relecture, la boucle garde son instantane et ne
         // voit jamais le creneau marque.
         let _ = state.reload();
+        if state.meta("stop_requested") == Some("1") {
+            logger.info("watcher", "arret demande par l'interface");
+            stop.store(true, Ordering::Release);
+        }
         if let Some(guard) = tray.as_mut() {
             guard.ensure_alive(logger);
         }
