@@ -79,8 +79,11 @@ pub fn parse_grades(html: &str) -> Result<ParsedGrades, String> {
     let (start, end) = component_bounds(html)
         .ok_or_else(|| "composant de notes CESAR absent de la reponse".to_owned())?;
     let region = &html[start..end];
-    let (items, data_rows) = grade_items(region);
+    let (mut items, data_rows) = grade_items(region);
     let has_table = region.to_ascii_lowercase().contains("<table");
+    if items.is_empty() && data_rows == 0 {
+        items = average_items(region);
+    }
     let empty_message = if items.is_empty() {
         callout_text(region)
     } else {
@@ -352,6 +355,57 @@ fn grade_items(region: &str) -> (Vec<GradeItem>, usize) {
     let mut keys = BTreeSet::new();
     items.retain(|item| keys.insert(item.key.clone()));
     (items, data_rows)
+}
+
+fn average_items(region: &str) -> Vec<GradeItem> {
+    let lowered = region.to_ascii_lowercase();
+    let mut items = Vec::new();
+    let mut cursor = 0;
+    while let Some(offset) = lowered[cursor..].find("moyenne") {
+        let at = cursor + offset;
+        let advance = at + "moyenne".len();
+        let Some(span_start) = region[..at].rfind("<span") else {
+            cursor = advance;
+            continue;
+        };
+        let Some(span_open) = opening_end(region, span_start) else {
+            cursor = advance;
+            continue;
+        };
+        let Some(span_close) = matching_close(&lowered, "span", span_open) else {
+            cursor = advance;
+            continue;
+        };
+        cursor = (span_close + "</span>".len()).max(advance);
+        let text = text_content(&region[span_open..span_close]);
+        let lower = text.to_ascii_lowercase();
+        if !lower.starts_with("moyenne") || lower.starts_with("moyenne du groupe") {
+            continue;
+        }
+        let Some((_, raw_value)) = text.split_once(':') else {
+            continue;
+        };
+        let value = raw_value.trim();
+        if value.is_empty() || !value.chars().any(|character| character.is_ascii_digit()) {
+            continue;
+        }
+        let Some((_, label)) = nearest_heading(region, &lowered, span_start) else {
+            continue;
+        };
+        if label.trim().is_empty() {
+            continue;
+        }
+        let key = digest(&normalize_key(&format!("{label}|Moyenne|{value}")));
+        items.push(GradeItem {
+            key,
+            label: truncate_chars(&label, MAX_LABEL_CHARS),
+            value: truncate_chars(value, MAX_VALUE_CHARS),
+            row: truncate_chars(&format!("Moyenne : {value}"), MAX_ROW_CHARS),
+        });
+    }
+    let mut keys = BTreeSet::new();
+    items.retain(|item| keys.insert(item.key.clone()));
+    items
 }
 
 fn nearest_heading(region: &str, lowered: &str, before: usize) -> Option<(usize, String)> {
@@ -891,6 +945,48 @@ mod tests {
         let parsed = parse_grades(&html).expect("notes");
         assert_eq!(parsed.items.len(), 1);
         assert_eq!(parsed.items[0].label, "Histoire — Oral");
+    }
+
+    #[test]
+    fn lit_les_moyennes_des_cartes() {
+        let html = page(
+            r"<div>
+                <h5>UV1 - TRONC COMMUN</h5>
+                <div><span>Moyenne : <strong>15.42</strong></span></div>
+                <div><span>Coefficient : 3</span></div>
+                <div><span>Moyenne du groupe : 14.07</span></div>
+            </div>
+            <div>
+                <h5>UV2 - VIDE</h5>
+                <div><span>Moyenne :</span></div>
+            </div>",
+        );
+        let parsed = parse_grades(&html).expect("moyennes");
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].label, "UV1 - TRONC COMMUN");
+        assert_eq!(parsed.items[0].value, "15.42");
+        assert!(parsed.items[0].row.contains("Moyenne"));
+    }
+
+    #[test]
+    fn ignore_une_moyenne_hors_span_sans_boucler() {
+        let html = page(
+            r#"<p>Moyenne générale</p>
+            <h5>UV1</h5>
+            <span>Moyenne : 15.42</span>"#,
+        );
+        let parsed = parse_grades(&html).expect("moyennes");
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].value, "15.42");
+    }
+
+    #[test]
+    fn une_moyenne_qui_change_change_la_cle() {
+        let before = page(r#"<h5>UV1</h5><div><span>Moyenne : 15.42</span></div>"#);
+        let after = page(r#"<h5>UV1</h5><div><span>Moyenne : 16.10</span></div>"#);
+        let before = parse_grades(&before).expect("avant");
+        let after = parse_grades(&after).expect("apres");
+        assert_ne!(before.items[0].key, after.items[0].key);
     }
 
     #[test]
