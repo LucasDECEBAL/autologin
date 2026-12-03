@@ -108,7 +108,14 @@ pub fn check(
     if should_remember && !new_items.is_empty() {
         snapshot.remember_notified(&new_items, &stamp);
     }
-    let _ = state.set_extra(STATE_KEY, snapshot.to_value());
+    if let Err(error) = state.set_extra(STATE_KEY, snapshot.to_value()) {
+        // Ne pas laisser l'instantane en memoire dans un etat que le disque n'a
+        // pas accepte : le prochain cycle doit pouvoir rejouer la detection.
+        let _ = state.reload();
+        let _ = state.increment("stats.grades_errors", 1);
+        logger.warn("notes", &format!("etat non enregistre : {error}"));
+        return Err(format!("etat non enregistre : {error}"));
+    }
     let _ = state.set_meta("last_grades_check_at", stamp.clone());
     if first_run && !config.grades.notify_existing {
         logger.info(
