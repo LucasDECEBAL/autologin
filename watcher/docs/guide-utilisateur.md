@@ -286,7 +286,8 @@ Après une release stable majeure ou mineure, ou lors du passage d'une beta ou
 d'une release candidate à sa version stable, CheckMate ouvre le tableau de bord
 et affiche une fenêtre animée avec les nouveautés. Le résumé explique les
 changements en langage simple et présente les gains mesurés avec leur contexte.
-Les betas et les release candidates n'ouvrent pas cette fenêtre.
+Les betas n'ouvrent pas cette fenêtre. Une release candidate peut l'ouvrir pour
+annoncer une nouvelle version majeure.
 
 Le résumé est livré avec l'application, pas téléchargé depuis GitHub. Les simples
 correctifs n'ouvrent pas cette fenêtre. Une fois fermée, elle ne réapparaît pas au

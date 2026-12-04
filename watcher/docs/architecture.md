@@ -201,12 +201,13 @@ script shell sous Linux. Une migration est donc installée avant la cible finale
 Après redémarrage, elle sort de la fenêtre de mise à jour et l'étape suivante
 peut être proposée.
 
-`release_notes.json` compare la version précédente à la version courante. Seule
-une release stable majeure ou mineure, ou le passage d'une beta ou d'une release
-candidate à sa version stable, avec un résumé présent dans le fichier embarqué
-ouvre la fenêtre des nouveautés. La version lancée et la version fermée sont
-conservées dans `state.json`. Le champ `teaser` fournit un micro-résumé ajouté aux
-notes GitHub avec le marqueur `CHECKMATE-SUMMARY`.
+`release_notes.json` compare la version précédente à la version courante. Une
+release stable majeure ou mineure, une release candidate d'une nouvelle version
+majeure ou mineure, ou le passage d'une beta ou d'une release candidate à sa
+version stable, avec un résumé présent dans le fichier embarqué, ouvre la fenêtre
+des nouveautés. Les betas seules ne l'ouvrent pas. La version lancée et la
+version fermée sont conservées dans `state.json`. Le champ `teaser` fournit un
+micro-résumé ajouté aux notes GitHub avec le marqueur `CHECKMATE-SUMMARY`.
 
 Côté publication, `.github/release-markers.txt` porte les deux valeurs de la
 prochaine release. Le workflow refuse un marqueur absent ou vide. Un marqueur
