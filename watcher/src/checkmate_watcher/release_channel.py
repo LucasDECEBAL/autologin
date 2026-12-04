@@ -1,9 +1,10 @@
 """Determine le canal de publication a partir d'un tag de release.
 
 Le workflow de release s'appuie sur cette logique testable : un tag
-`watcher-vX.Y.Z-beta.N` part du canal beta, un tag `watcher-vX.Y.Z` du canal
-stable. Le suffixe ne remplace pas le booleen `prerelease` de l'API GitHub, qui
-reste la source de verite pour classer les releases deja publiees.
+`watcher-vX.Y.Z-beta.N` ou `watcher-vX.Y.Z-rc.N` part du canal beta, un tag
+`watcher-vX.Y.Z` du canal stable. Le suffixe ne remplace pas le booleen
+`prerelease` de l'API GitHub, qui reste la source de verite pour classer les
+releases deja publiees.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ EXPECTED_BRANCHES = {
 }
 
 TAG_PATTERN = re.compile(
-    r"^" + re.escape(TAG_PREFIX) + r"v\d+\.\d+\.\d+(?:-beta\.?\d+)?$"
+    r"^" + re.escape(TAG_PREFIX) + r"v\d+\.\d+\.\d+(?:-(?:beta|rc)\.?\d+)?$"
 )
 
 
@@ -42,7 +43,7 @@ class ReleaseChannel:
 def _version_from_tag(tag: str) -> Version:
     if not TAG_PATTERN.match(tag):
         raise ValueError(
-            f"tag de release attendu : {TAG_PREFIX}vX.Y.Z[-beta.N]"
+            f"tag de release attendu : {TAG_PREFIX}vX.Y.Z[-beta.N|-rc.N]"
         )
     version = parse_version(tag)
     if version is None:
@@ -56,7 +57,7 @@ def _family_from_version(version: Version) -> str:
 
 
 def _channel_from_version(version: Version) -> ReleaseChannel:
-    name = BETA_CHANNEL if version.is_beta else STABLE_CHANNEL
+    name = BETA_CHANNEL if version.is_prerelease else STABLE_CHANNEL
     return ReleaseChannel(
         name=name,
         expected_branch=EXPECTED_BRANCHES[name],
