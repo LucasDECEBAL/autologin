@@ -5,7 +5,7 @@ Document de référence pour l'issue [#216](https://github.com/MattiaPARRINELLO/
 ## Périmètre et méthode
 
 - **Référence 0.7.1** : ligne Python `0.7.x`, comparée au tag stable `watcher-v0.7.0` et aux derniers betas `watcher-v0.7.1-beta.1..3` (aucun tag stable `0.7.1` publié au moment de la rédaction ; le delta `0.7.0..0.7.1-beta.3` ne change pas la surface CLI publique, il porte surtout des correctifs natifs/autostart/CESAR).
-- **Cible 1.0** : binaires Rust `checkmate` et `checkmate-ui` sur la branche `beta` (HEAD `7a5a346` au moment de l'audit).
+- **Cible 1.0** : binaires Rust `checkmate` et `checkmate-ui` sur la branche `beta` (HEAD `0b34aae` au moment de l'audit).
 - **Preuves** : code source, docs utilisateur/architecture, tests Rust/Python, issues fermées. Les commandes citées ont été vérifiées dans l'arbre de travail, pas contre un vrai compte CESAR.
 - **Légende** : `[x]` parité atteinte ; `[~]` écart justifié/non bloquant ; `[ ]` écart bloquant.
 
