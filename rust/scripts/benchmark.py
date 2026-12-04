@@ -277,7 +277,14 @@ def main() -> int:
     binary = args.binary or build_binary()
     if not binary.is_file():
         raise SystemExit(f"binaire introuvable : {binary}")
-    budgets = json.loads(args.budgets.read_text(encoding="utf-8"))
+    budgets_path = args.budgets
+    if (
+        budgets_path == DEFAULT_BUDGETS
+        and sys.platform == "win32"
+        and (DEFAULT_BUDGETS.parent / "budgets-windows.json").is_file()
+    ):
+        budgets_path = DEFAULT_BUDGETS.parent / "budgets-windows.json"
+    budgets = json.loads(budgets_path.read_text(encoding="utf-8"))
     payload = report(binary, args.runs, budgets)
     args.json.parent.mkdir(parents=True, exist_ok=True)
     args.json.write_text(
