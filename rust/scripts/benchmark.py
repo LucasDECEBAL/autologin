@@ -79,7 +79,34 @@ def measure_startup(
         start = time.perf_counter()
         process = subprocess.Popen(command, stdout=DEV_NULL, stderr=DEV_NULL)
         if sys.platform == "win32":
+            handle = None
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                handle = kernel32.OpenProcess(0x0400 | 0x1000, False, process.pid)
+            except OSError:
+                handle = None
             code = process.wait()
+            if handle:
+                creation = wintypes.FILETIME()
+                exit_time = wintypes.FILETIME()
+                kernel = wintypes.FILETIME()
+                user = wintypes.FILETIME()
+                if kernel32.GetProcessTimes(
+                    handle,
+                    ctypes.byref(creation),
+                    ctypes.byref(exit_time),
+                    ctypes.byref(kernel),
+                    ctypes.byref(user),
+                ):
+                    cpu_ms = (
+                        (kernel.dwLowDateTime + (kernel.dwHighDateTime << 32))
+                        + (user.dwLowDateTime + (user.dwHighDateTime << 32))
+                    ) / 10000
+                    cpus.append(cpu_ms)
+                kernel32.CloseHandle(handle)
         else:
             _, status, usage = _wait(process)
             code = _exit_code(status)
