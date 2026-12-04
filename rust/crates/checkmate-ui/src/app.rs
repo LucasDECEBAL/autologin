@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Application, Context, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Render, Task, Window, WindowOptions,
+    Animation, AnimationExt, App, Application, Context, Entity, FocusHandle, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, Task, Window,
+    WindowOptions, ease_out_quint, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -95,12 +96,32 @@ impl CheckmateApp {
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, signature, last_sent) = cx
                 .background_executor()
-                .spawn(async move { backend.status() })
+                .spawn(async move {
+                    (
+                        backend.status(),
+                        backend.signature().ok(),
+                        backend.last_sent_signature(),
+                    )
+                })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                if app.apply_status(result) {
+                let redraw = app.apply_status(result);
+                let signature_changed = signature.is_some_and(|points| {
+                    if app.state.dashboard_signature == points {
+                        return false;
+                    }
+                    app.state.dashboard_signature = points;
+                    app.state.signature_animation_start = Some(std::time::Instant::now());
+                    true
+                });
+                let sent_changed = app.state.last_sent_signature != last_sent;
+                if sent_changed {
+                    app.state.last_sent_signature = last_sent;
+                }
+                app.maybe_check_updates(cx);
+                if redraw || signature_changed || sent_changed {
                     cx.notify();
                 }
             });
@@ -164,6 +185,7 @@ impl CheckmateApp {
             Effect::ImportSignature => self.import_signature(cx),
             Effect::SaveSchedule => self.save_schedule(cx),
             Effect::TestNotification => self.test_notification(cx),
+            Effect::GenerateSupportBundle => self.generate_support_bundle(cx),
             Effect::Finish => self.finish_setup(cx),
             Effect::ShowSignatureConfirmation => {
                 self.state.overlay = Some(Overlay::SignatureConfirmation);
@@ -201,6 +223,51 @@ impl CheckmateApp {
                         } else if kind == ActionKind::DismissRelease {
                             app.state.overlay = None;
                         }
+                    }
+                    Err(error) => app.state.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Verifie une seule fois les mises a jour quand une erreur apparait.
+    ///
+    /// Sans cela, l'archive de support serait proposee meme si une release
+    /// plus recente corrige deja l'incident.
+    fn maybe_check_updates(&mut self, cx: &mut Context<Self>) {
+        if self.state.update_checked {
+            return;
+        }
+        let has_error = matches!(
+            self.state.status,
+            Loadable::Ready(ref status) if status.mode == "error"
+        );
+        if !has_error {
+            return;
+        }
+        self.state.update_checked = true;
+        self.run_action(ActionKind::CheckUpdate, cx);
+    }
+
+    fn generate_support_bundle(&mut self, cx: &mut Context<Self>) {
+        let backend = self.backend.clone();
+        self.state.error = None;
+        self.state.message = Some("Preparation de l'archive de support...".to_owned());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { backend.support_bundle() })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                match result {
+                    Ok(path) => {
+                        app.state.message = Some(format!(
+                            "Archive de support : {}. Envoie-la par mail ou sur le Discord de CheckMate.",
+                            path.display()
+                        ));
                     }
                     Err(error) => app.state.error = Some(error.to_string()),
                 }
@@ -501,6 +568,14 @@ impl CheckmateApp {
         self.run_effect(Effect::OpenOnboarding, window, cx);
     }
 
+    /// Ouvre le panneau de parametres.
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.open_settings();
+        self.state.ensure_focus();
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
     /// Relance le chargement du tableau de bord.
     pub fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.drawing_signature = false;
@@ -518,6 +593,15 @@ impl CheckmateApp {
         let effect = self.state.handle_key(Key::Enter);
         self.state.ensure_focus();
         self.run_effect(effect, window, cx);
+    }
+
+    /// Active une cible de focus comme si Entree etait pressee.
+    pub fn activate_focus(&mut self, focus: FocusId, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.focus = focus;
+        let effect = self.state.handle_key(Key::Enter);
+        self.run_effect(effect, window, cx);
+        self.state.ensure_focus();
+        cx.notify();
     }
 
     /// Change de canal de mise a jour.
@@ -728,29 +812,41 @@ impl Render for CheckmateApp {
             }))
             .child(views::header(&self.state, theme, cx));
 
-        root = match self.state.overlay.clone() {
-            Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx)),
-            None => match self.state.screen {
-                Screen::Dashboard => root.child(views::dashboard(&self.state, theme, cx)),
-                Screen::Onboarding => root.child(views::onboarding(
-                    &self.state,
-                    theme,
-                    cx,
-                    views::SignatureHandlers {
-                        start: cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            this.start_signature(event, window, cx);
-                        }),
-                        draw: cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                            this.draw_signature(event, cx);
-                        }),
-                        end: cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                            this.end_signature(event, cx);
-                        }),
-                    },
-                )),
-            },
+        root = match self.state.screen {
+            Screen::Dashboard => {
+                let dashboard = views::dashboard(&self.state, theme, cx);
+                if motion.reduced {
+                    root.child(dashboard)
+                } else {
+                    root.child(dashboard.with_animation(
+                        "dashboard-enter",
+                        Animation::new(Duration::from_millis(420)).with_easing(ease_out_quint()),
+                        |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 18.0)),
+                    ))
+                }
+            }
+            Screen::Onboarding => root.child(views::onboarding(
+                &self.state,
+                theme,
+                cx,
+                views::SignatureHandlers {
+                    start: cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        this.start_signature(event, window, cx);
+                    }),
+                    draw: cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                        this.draw_signature(event, cx);
+                    }),
+                    end: cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                        this.end_signature(event, cx);
+                    }),
+                },
+            )),
         };
-        root.child(views::footer(&self.state, theme))
+        root = root.child(views::footer(&self.state, theme));
+        match self.state.overlay.clone() {
+            Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx)),
+            None => root,
+        }
     }
 }
 
@@ -794,10 +890,15 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
         instance,
         checkmate_platform::instance::Acquisition::Existing
     ) {
-        let _ = checkmate_platform::instance::request_focus();
+        if setup {
+            let _ = checkmate_platform::instance::request_setup();
+        } else {
+            let _ = checkmate_platform::instance::request_focus();
+        }
         return;
     }
     Application::new().run(move |cx: &mut App| {
+        let mut window_app: Option<Entity<CheckmateApp>> = None;
         let spec = checkmate_platform::DASHBOARD_WINDOW;
         let options = WindowOptions {
             app_id: Some(checkmate_platform::APP_ID.to_owned()),
@@ -825,36 +926,50 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             }
             let focus = app.read(cx).focus.clone();
             window.focus(&focus);
+            window_app = Some(app.clone());
             app
         });
         if let Err(error) = window {
             eprintln!("fenetre indisponible : {error}");
             cx.quit();
         }
-        if let checkmate_platform::instance::Acquisition::Primary(guard) = instance {
-            watch_instance(guard, cx);
+        if let checkmate_platform::instance::Acquisition::Primary(guard) = instance
+            && let Some(app) = window_app
+        {
+            watch_instance(guard, app, cx);
         }
         cx.on_window_closed(|cx| cx.quit()).detach();
         cx.activate(true);
     });
 }
 
-/// Ramene la fenetre au premier plan quand un second lancement le demande.
-fn watch_instance(guard: checkmate_platform::instance::InstanceGuard, cx: &mut App) {
+/// Repond aux demandes d'un second lancement : focus ou assistant.
+fn watch_instance(
+    guard: checkmate_platform::instance::InstanceGuard,
+    app: Entity<CheckmateApp>,
+    cx: &mut App,
+) {
+    use checkmate_platform::instance::InstanceRequest;
+
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor()
                 .timer(Duration::from_millis(250))
                 .await;
-            let requested = guard.take_focus_request();
-            if !requested {
+            let Some(request) = guard.take_request() else {
                 continue;
-            }
+            };
             let updated = cx.update(|cx| {
                 cx.activate(true);
-                if let Some(window) = cx.active_window() {
-                    let _ = window.update(cx, |_, window, _| window.activate_window());
-                }
+                let Some(window) = cx.active_window() else {
+                    return;
+                };
+                let _ = window.update(cx, |_, window, cx| {
+                    if request == InstanceRequest::Setup {
+                        app.update(cx, |app, cx| app.open_onboarding(window, cx));
+                    }
+                    window.activate_window();
+                });
             });
             if updated.is_err() {
                 break;
@@ -883,6 +998,7 @@ pub fn describe(state: &AppState) -> String {
         Some(Overlay::ReleaseNotes(_)) => "Nouveautes".to_owned(),
         Some(Overlay::SignatureConfirmation) => "Confirmation de signature".to_owned(),
         Some(Overlay::ConfirmAction { title, .. }) => title.clone(),
+        Some(Overlay::Settings) => "Parametres".to_owned(),
         None => match state.screen {
             Screen::Dashboard => "Tableau de bord".to_owned(),
             Screen::Onboarding => format!("Assistant : {}", state.step.title()),

@@ -27,7 +27,7 @@ impl std::error::Error for ImportError {}
 
 /// Taille maximale de l'apercu, en pixels logiques.
 pub const PREVIEW_WIDTH: f32 = 520.0;
-pub const PREVIEW_HEIGHT: f32 = 180.0;
+pub const PREVIEW_HEIGHT: f32 = 150.0;
 
 /// Centre et met a l'echelle le trace, comme `signature.fit_points`.
 pub fn fit_points(points: &[SignaturePoint], width: f32, height: f32) -> Vec<(f32, f32)> {

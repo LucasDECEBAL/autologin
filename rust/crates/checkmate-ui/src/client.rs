@@ -147,6 +147,27 @@ impl std::error::Error for ApiError {}
 pub trait Backend: Send + Sync + 'static {
     fn status(&self) -> Result<StatusSnapshot, ApiError>;
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError>;
+
+    /// Construit l'archive de support et rend son chemin.
+    fn support_bundle(&self) -> Result<PathBuf, ApiError> {
+        Err(ApiError::Rejected {
+            status: 0,
+            message: "archive de support indisponible".to_owned(),
+        })
+    }
+
+    /// Charge la signature enregistree pour l'apercu du tableau de bord.
+    fn signature(&self) -> Result<Vec<checkmate_core::setup::SignaturePoint>, ApiError> {
+        Err(ApiError::Rejected {
+            status: 0,
+            message: "signature indisponible".to_owned(),
+        })
+    }
+
+    /// Derniere signature reellement envoyee, lue dans les diagnostics.
+    fn last_sent_signature(&self) -> Option<(PathBuf, String)> {
+        None
+    }
 }
 
 /// Operations de l'assistant de configuration.

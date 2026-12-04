@@ -121,15 +121,15 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     draw(visual);
     assert!(visual.debug_bounds("dashboard").is_some());
     assert!(visual.debug_bounds("header").is_some());
-    let actions = view.read_with(&visual.cx, |app, _| app.state.dashboard_actions());
+    assert!(
+        visual.debug_bounds("header-settings").is_some(),
+        "bouton Parametres absent"
+    );
+    let actions = view.read_with(&visual.cx, |app, _| app.state.primary_actions());
     for action in actions {
         let selector = match action {
-            checkmate_core::actions::ActionKind::TestNotification => "action-test-notification",
             checkmate_core::actions::ActionKind::MarkSigned => "action-mark-signed",
-            checkmate_core::actions::ActionKind::CheckUpdate => "action-check-update",
-            checkmate_core::actions::ActionKind::OpenLogs => "action-open-logs",
-            checkmate_core::actions::ActionKind::Configure => "action-configure",
-            checkmate_core::actions::ActionKind::Quit => "action-quit",
+            checkmate_core::actions::ActionKind::InstallUpdate => "action-install-update",
             _ => continue,
         };
         assert!(
@@ -137,6 +137,31 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
             "bouton absent : {selector}"
         );
     }
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_settings();
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    for selector in [
+        "settings-reconfigure",
+        "settings-check-update",
+        "settings-test-notification",
+        "settings-open-logs",
+        "settings-support-bundle",
+        "settings-quit",
+    ] {
+        assert!(
+            visual.debug_bounds(selector).is_some(),
+            "bouton de parametres absent : {selector}"
+        );
+    }
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.overlay = None;
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
     view.update(&mut visual.cx, |app, _| snapshot(&app.state, "dashboard"));
 }
 
@@ -235,13 +260,8 @@ fn le_focus_se_deplace_au_clavier(cx: &mut TestAppContext) {
     visual.update(|window, _| window.focus(&focus));
     visual.simulate_keystrokes("tab");
     view.update(&mut visual.cx, |app, _| {
-        // Le statut de reference est « signed » : le marquage manuel est
-        // masque, donc Tab passe directement a la verification des mises a jour.
-        assert_eq!(
-            app.state.focus,
-            checkmate_ui::state::FocusId::DashboardAction(
-                checkmate_core::actions::ActionKind::CheckUpdate
-            )
-        );
+        // Le statut de reference est « signed » : aucune action de premier plan,
+        // donc Tab reste sur le bouton Parametres qui est la seule cible.
+        assert_eq!(app.state.focus, checkmate_ui::state::FocusId::OpenSettings);
     });
 }

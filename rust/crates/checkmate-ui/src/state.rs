@@ -28,6 +28,7 @@ pub enum Overlay {
         title: String,
         body: String,
     },
+    Settings,
 }
 
 /// Etat d'un chargement.
@@ -51,6 +52,14 @@ impl<T> Loadable<T> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FocusId {
     DashboardAction(ActionKind),
+    OpenSettings,
+    SettingsReconfigure,
+    SettingsCheckUpdate,
+    SettingsTestNotification,
+    SettingsOpenLogs,
+    SettingsSupportBundle,
+    SettingsQuit,
+    SupportProposal,
     Retry,
     Channel(String),
     Step(SetupStep),
@@ -102,6 +111,7 @@ pub enum Effect {
     ImportSignature,
     SaveSchedule,
     TestNotification,
+    GenerateSupportBundle,
     Finish,
     DismissRelease,
     OpenOnboarding,
@@ -179,6 +189,14 @@ pub struct AppState {
     pub channel_saved: Option<String>,
     /// Version proposee par la derniere verification, si une mise a jour existe.
     pub pending_update: Option<String>,
+    /// Vrai apres la premiere verification de mise a jour de la session.
+    pub update_checked: bool,
+    /// Signature enregistree, affichee en apercu sur le tableau de bord.
+    pub dashboard_signature: Vec<SignaturePoint>,
+    /// Debut du trace anime de la signature, quand elle vient d'etre chargee.
+    pub signature_animation_start: Option<std::time::Instant>,
+    /// Derniere signature envoyee, image du canvas et nom du diagnostic.
+    pub last_sent_signature: Option<(std::path::PathBuf, String)>,
 }
 
 impl Default for AppState {
@@ -190,17 +208,54 @@ impl Default for AppState {
             setup: None,
             step: SetupStep::Presentation,
             form: FormState::default(),
-            focus: FocusId::DashboardAction(ActionKind::TestNotification),
+            focus: FocusId::OpenSettings,
             busy: None,
             message: None,
             error: None,
             channel_saved: None,
             pending_update: None,
+            update_checked: false,
+            dashboard_signature: Vec::new(),
+            signature_animation_start: None,
+            last_sent_signature: None,
         }
     }
 }
 
 impl AppState {
+    /// Actions de premier plan : signature manuelle et mise a jour prete.
+    ///
+    /// Le reste (assistant, logs, test de notification, canal, quitter) vit
+    /// dans le panneau de parametres pour garder le tableau de bord lisible.
+    pub fn primary_actions(&self) -> Vec<ActionKind> {
+        let mut actions = Vec::new();
+        let slot_finished = self
+            .status
+            .ready()
+            .is_none_or(|status| matches!(status.mode.as_str(), "signed" | "absent" | "outside"));
+        if !slot_finished {
+            actions.push(ActionKind::MarkSigned);
+        }
+        if self.pending_update.is_some() {
+            actions.push(ActionKind::InstallUpdate);
+        }
+        actions
+    }
+
+    /// Vrai quand une erreur survient sur une version deja a jour.
+    ///
+    /// On ne propose l'archive de support que si aucune release plus recente
+    /// n'est disponible sur le canal courant : un incident deja corrige ne doit
+    /// pas generer de rapport.
+    pub fn should_offer_support(&self) -> bool {
+        self.pending_update.is_none()
+            && self.update_checked
+            && self
+                .status
+                .ready()
+                .is_some_and(|status| status.mode == "error")
+    }
+
     /// Actions visibles, avec l'installation quand une mise a jour est prete.
     pub fn dashboard_actions(&self) -> Vec<ActionKind> {
         let mut actions = ActionKind::dashboard_actions().to_vec();
@@ -251,6 +306,7 @@ impl AppState {
                 Overlay::SignatureConfirmation | Overlay::ConfirmAction { .. } => {
                     vec![FocusId::DialogAccept, FocusId::DialogCancel]
                 }
+                Overlay::Settings => self.settings_focus(),
             };
         }
         match self.screen {
@@ -261,17 +317,31 @@ impl AppState {
 
     fn dashboard_focus(&self) -> Vec<FocusId> {
         let mut order: Vec<FocusId> = self
-            .dashboard_actions()
+            .primary_actions()
             .into_iter()
             .map(FocusId::DashboardAction)
             .collect();
         if self.status_is_failed() {
             order.insert(0, FocusId::Retry);
         }
+        if self.should_offer_support() {
+            order.push(FocusId::SupportProposal);
+        }
+        order.push(FocusId::OpenSettings);
+        order
+    }
+
+    fn settings_focus(&self) -> Vec<FocusId> {
+        let mut order = vec![FocusId::SettingsReconfigure, FocusId::SettingsCheckUpdate];
         if self.status.ready().is_some() {
             order.push(FocusId::Channel("stable".to_owned()));
             order.push(FocusId::Channel("beta".to_owned()));
         }
+        order.push(FocusId::SettingsTestNotification);
+        order.push(FocusId::SettingsOpenLogs);
+        order.push(FocusId::SettingsSupportBundle);
+        order.push(FocusId::SettingsQuit);
+        order.push(FocusId::DialogCancel);
         order
     }
 
@@ -436,10 +506,17 @@ impl AppState {
                     self.overlay = None;
                     Effect::CloseOverlay
                 }
+                (Overlay::Settings, _) => self.activate_settings(),
             };
         }
         match self.focus.clone() {
             FocusId::DashboardAction(action) => self.dashboard_action(action),
+            FocusId::OpenSettings => {
+                self.overlay = Some(Overlay::Settings);
+                self.reset_focus();
+                Effect::None
+            }
+            FocusId::SupportProposal => Effect::GenerateSupportBundle,
             FocusId::Retry => Effect::Refresh,
             FocusId::Channel(channel) => Effect::SetChannel(channel),
             FocusId::Back => {
@@ -471,11 +548,48 @@ impl AppState {
                 }
             }
             FocusId::ImportSignature => Effect::ImportSignature,
-            FocusId::Step(_)
+            FocusId::SettingsReconfigure
+            | FocusId::SettingsCheckUpdate
+            | FocusId::SettingsTestNotification
+            | FocusId::SettingsOpenLogs
+            | FocusId::SettingsSupportBundle
+            | FocusId::SettingsQuit
+            | FocusId::Step(_)
             | FocusId::Field(_)
             | FocusId::Window(_)
             | FocusId::DialogAccept
             | FocusId::DialogCancel => Effect::None,
+        }
+    }
+
+    fn activate_settings(&mut self) -> Effect {
+        match self.focus.clone() {
+            FocusId::SettingsReconfigure => {
+                self.overlay = None;
+                Effect::OpenOnboarding
+            }
+            FocusId::SettingsCheckUpdate => {
+                self.overlay = None;
+                Effect::Run(ActionKind::CheckUpdate)
+            }
+            FocusId::SettingsTestNotification => {
+                self.overlay = None;
+                Effect::Run(ActionKind::TestNotification)
+            }
+            FocusId::SettingsOpenLogs => {
+                self.overlay = None;
+                Effect::Run(ActionKind::OpenLogs)
+            }
+            FocusId::SettingsSupportBundle => {
+                self.overlay = None;
+                Effect::GenerateSupportBundle
+            }
+            FocusId::SettingsQuit => self.dashboard_action(ActionKind::Quit),
+            FocusId::Channel(channel) => Effect::SetChannel(channel),
+            _ => {
+                self.overlay = None;
+                Effect::CloseOverlay
+            }
         }
     }
 
@@ -515,7 +629,14 @@ impl AppState {
                 Effect::None
             }
             SetupStep::Credentials => Effect::TestLogin,
-            SetupStep::Signature => Effect::ShowSignatureConfirmation,
+            SetupStep::Signature => {
+                if self.form.has_signature() && crate::signature::is_usable(&self.form.signature) {
+                    Effect::ShowSignatureConfirmation
+                } else {
+                    self.error = Some("Dessine ou importe d'abord une signature.".to_owned());
+                    Effect::None
+                }
+            }
             SetupStep::Schedule => Effect::SaveSchedule,
             SetupStep::Finish => Effect::Finish,
         }
@@ -542,6 +663,12 @@ impl AppState {
         self.screen = Screen::Onboarding;
         self.step = SetupStep::Presentation;
         self.overlay = None;
+        self.reset_focus();
+    }
+
+    /// Ouvre le panneau de parametres.
+    pub fn open_settings(&mut self) {
+        self.overlay = Some(Overlay::Settings);
         self.reset_focus();
     }
 
@@ -576,22 +703,24 @@ mod tests {
     #[test]
     fn le_focus_suit_l_ordre_de_tabulation() {
         let mut state = AppState::default();
-        assert_eq!(
-            state.focus,
-            FocusId::DashboardAction(ActionKind::TestNotification)
-        );
+        state.status = Loadable::Ready(checkmate_core::status::StatusSnapshot {
+            mode: "active".to_owned(),
+            ..Default::default()
+        });
+        state.pending_update = Some("1.0.0-beta.21".to_owned());
+        state.focus = FocusId::DashboardAction(ActionKind::MarkSigned);
         state.handle_key(Key::Tab);
         assert_eq!(
             state.focus,
-            FocusId::DashboardAction(ActionKind::MarkSigned)
+            FocusId::DashboardAction(ActionKind::InstallUpdate)
         );
+        state.handle_key(Key::Tab);
+        assert_eq!(state.focus, FocusId::OpenSettings);
         state.handle_key(Key::BackTab);
         assert_eq!(
             state.focus,
-            FocusId::DashboardAction(ActionKind::TestNotification)
+            FocusId::DashboardAction(ActionKind::InstallUpdate)
         );
-        state.handle_key(Key::BackTab);
-        assert_eq!(state.focus, FocusId::DashboardAction(ActionKind::Quit));
     }
 
     #[test]
@@ -731,10 +860,7 @@ mod tests {
         let mut state = AppState::default();
         state.focus = FocusId::DialogAccept;
         state.ensure_focus();
-        assert_eq!(
-            state.focus,
-            FocusId::DashboardAction(ActionKind::TestNotification)
-        );
+        assert_eq!(state.focus, FocusId::OpenSettings);
     }
 
     #[test]

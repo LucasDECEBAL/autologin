@@ -96,6 +96,44 @@ impl Backend for NativeBackend {
             .map_err(|error| ApiError::Decode(error.to_string()))
     }
 
+    fn last_sent_signature(&self) -> Option<(PathBuf, String)> {
+        let entries = std::fs::read_dir(paths::default_diagnostics_dir()).ok()?;
+        let mut folders: Vec<_> = entries
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("signature-")
+            })
+            .collect();
+        folders.sort_by_key(std::fs::DirEntry::file_name);
+        let latest = folders.last()?;
+        let canvas = latest.path().join("canvas.png");
+        canvas
+            .is_file()
+            .then(|| (canvas, latest.file_name().to_string_lossy().into_owned()))
+    }
+
+    fn signature(&self) -> Result<Vec<checkmate_core::setup::SignaturePoint>, ApiError> {
+        let config = self.load_config()?;
+        checkmate_core::signature::load(&config.signature.file).map_err(|error| {
+            ApiError::Rejected {
+                status: 404,
+                message: error.to_string(),
+            }
+        })
+    }
+
+    fn support_bundle(&self) -> Result<PathBuf, ApiError> {
+        let config = self.load_config()?;
+        checkmate_platform::support_io::build_support_bundle(&config, &self.config_path, None, None)
+            .map_err(|message| ApiError::Rejected {
+                status: 500,
+                message,
+            })
+    }
+
     #[allow(clippy::too_many_lines)]
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError> {
         let config = self.load_config()?;
