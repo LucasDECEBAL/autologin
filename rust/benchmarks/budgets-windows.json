@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "description": "Budgets de performance de la 1.0 sur Windows. Le demarrage a froid inclut le chargement des DLL et l'analyse antivirus ; le budget est donc plus large que sur Linux.",
+  "budgets": [
+    {"metric": "cli_startup_ms", "aggregate": "p95", "max": 5000, "required": true},
+    {"metric": "rss_peak_mib", "aggregate": "max", "max": 30, "required": true},
+    {"metric": "binary_mib", "aggregate": "max", "max": 30, "required": true},
+    {"metric": "ui_startup_ms", "aggregate": "p95", "max": 5000, "required": false},
+    {"metric": "rss_ui_mib", "aggregate": "max", "max": 120, "required": false},
+    {"metric": "cpu_idle_percent", "aggregate": "max", "max": 0.2, "required": false},
+    {"metric": "detection_p95_ms", "aggregate": "p95", "max": 400, "required": false}
+  ]
+}
