@@ -151,7 +151,13 @@ human validation that did not happen.
 Release tags use the `watcher-v` prefix:
 
 - beta: `watcher-v0.6.0-beta.1`, then `watcher-v0.6.0-beta.2`
+- release candidate: `watcher-v1.0.0-rc.1`, then `watcher-v1.0.0-rc.2`
 - stable: `watcher-v0.6.0`
+
+A beta sorts before its stable version (`0.6.0-beta.1 < 0.6.0`); a release
+candidate sits between them (`0.6.0-beta.2 < 0.6.0-rc.1 < 0.6.0`). Both suffixes
+share the beta channel, are published as prereleases, and are built from
+`beta`.
 
 ### Temporary dual publication for 0.x and 1.0
 
@@ -207,7 +213,8 @@ Release checklist:
    summary shown before installation. A version without a summary does not open
    the what's-new popup. Betas never open this popup.
 4. Run the local checks.
-5. Tag `beta` for a beta, or `main` for a stable after beta stabilisation.
+5. Tag `beta` for a beta or release candidate, or `main` for a stable after beta
+   stabilisation.
 6. Follow the `Release` workflow and approve `release-manual` when requested.
 7. Verify the prerelease flag, Windows and Linux assets, and `SHA256SUMS.txt`.
 8. Test the published installation, then reset non-zero markers for the next

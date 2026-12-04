@@ -277,7 +277,8 @@ Points de vigilance :
   internes, mais elle ne doit jamais casser une configuration existante. La
   version `1.0.0` marque l'engagement de stabilite du format de configuration.
 - Une beta garde la version cible : `0.7.0-beta.1`, `0.7.0-beta.2`, puis
-  `0.7.0`. Les betas successives ne bougent pas le numero.
+  `0.7.0`. Les betas successives ne bougent pas le numero. Une release candidate
+  suit la meme regle : `1.0.0-rc.1`, `1.0.0-rc.2`, puis `1.0.0`.
 - Une correction urgente sur une version stable deja publiee reste un PATCH et
   ne saute pas de MINOR.
 - Le changement de version se fait dans un commit dedie
@@ -292,16 +293,19 @@ Points de vigilance :
 Un tag de release suit le prefixe `watcher-v` :
 
 - beta : `watcher-v0.6.0-beta.1`, puis `watcher-v0.6.0-beta.2`
+- release candidate : `watcher-v1.0.0-rc.1`, puis `watcher-v1.0.0-rc.2`
 - stable : `watcher-v0.6.0`
 
-Une beta est ordonnee avant sa version stable (`0.6.0-beta.1 < 0.6.0`) et deux
-betas successives sont ordonnees entre elles. Les anciens tags `watcher-v0.1.3`
-a `watcher-v0.6.0` restent lus comme des versions stables : le suffixe est
-optionnel.
+Une beta est ordonnee avant sa version stable (`0.6.0-beta.1 < 0.6.0`), une
+release candidate s'intercale entre les deux (`0.6.0-beta.2 < 0.6.0-rc.1 <
+0.6.0`), et deux suffixes successifs d'un meme etage sont ordonnes entre eux.
+Les anciens tags `watcher-v0.1.3` a `watcher-v0.6.0` restent lus comme des
+versions stables : le suffixe est optionnel.
 
-Le workflow de release refuse un tag beta construit depuis `main` et un tag
-stable construit depuis `beta`. Il publie `prerelease: true` pour un tag beta et
-`prerelease: false` pour un tag sans suffixe.
+Le workflow de release refuse un tag beta ou release candidate construit depuis
+`main` et un tag stable construit depuis `beta`. Il publie `prerelease: true`
+pour un tag beta ou release candidate et `prerelease: false` pour un tag sans
+suffixe. Les deux suffixes partagent le canal beta et la branche `beta`.
 
 Le booleen `prerelease` de l'API GitHub reste la source de verite pour classer
 une release deja publiee. Les releases historiques 0.1.x a 0.6.0 sont marquees
@@ -429,10 +433,10 @@ reste optionnel et utilise ses propres variables et secrets documentes dans
    `watcher/src/checkmate_watcher/release_notes.json` : titre, resume, gains
    mesures et explications accessibles. Le champ `teaser` contient le micro-resume
    affiche avant l'installation. Une version sans resume n'ouvre pas le popup de
-   nouveautes. Les betas n'ouvrent jamais ce popup.
+   nouveautes. Les betas et les release candidates n'ouvrent jamais ce popup.
 4. Verifier localement avec les commandes de la section « Verification locale ».
-5. Pour une beta, pousser `beta`, puis creer et pousser le tag
-   `watcher-vX.Y.Z-beta.N` depuis `beta`.
+5. Pour une beta ou une release candidate, pousser `beta`, puis creer et pousser
+   le tag `watcher-vX.Y.Z-beta.N` ou `watcher-vX.Y.Z-rc.N` depuis `beta`.
 6. Pour une stable, passer par la procedure de stabilisation ci-dessous, puis
    creer et pousser le tag `watcher-vX.Y.Z` depuis `main`.
 7. Suivre le workflow `Release`. Si un marqueur est non nul, approuver le

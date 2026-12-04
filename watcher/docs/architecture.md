@@ -163,9 +163,9 @@ local. En cas de besoin, la configuration reste éditable à la main dans
 ## Mises à jour
 
 `checkmate-core::updates` interroge les releases GitHub et filtre les candidates
-selon `updates.channel` (`stable` ou `beta`). Le canal explicite de la
-configuration reste prioritaire ; sans valeur explicite, il suit la version
-installée.
+selon `updates.channel` (`stable` ou `beta`). Le canal `beta` accepte les betas
+et les release candidates. Le canal explicite de la configuration reste
+prioritaire ; sans valeur explicite, il suit la version installée.
 
 Chaque release peut porter deux marqueurs dans son corps, ajoutés en tête par le
 workflow de release :
@@ -202,11 +202,11 @@ Après redémarrage, elle sort de la fenêtre de mise à jour et l'étape suivan
 peut être proposée.
 
 `release_notes.json` compare la version précédente à la version courante. Seule
-une release stable majeure ou mineure, ou le passage d'une beta à sa version
-stable, avec un résumé présent dans le fichier embarqué ouvre la fenêtre des
-nouveautés. La version lancée et la version fermée sont conservées dans
-`state.json`. Le champ `teaser` fournit un micro-résumé ajouté aux notes GitHub
-avec le marqueur `CHECKMATE-SUMMARY`.
+une release stable majeure ou mineure, ou le passage d'une beta ou d'une release
+candidate à sa version stable, avec un résumé présent dans le fichier embarqué
+ouvre la fenêtre des nouveautés. La version lancée et la version fermée sont
+conservées dans `state.json`. Le champ `teaser` fournit un micro-résumé ajouté aux
+notes GitHub avec le marqueur `CHECKMATE-SUMMARY`.
 
 Côté publication, `.github/release-markers.txt` porte les deux valeurs de la
 prochaine release. Le workflow refuse un marqueur absent ou vide. Un marqueur
