@@ -240,3 +240,7 @@ def test_save_updates_channel_refuse_un_canal_inconnu(tmp_path):
 def test_le_canal_par_defaut_suit_la_version(monkeypatch):
     monkeypatch.setattr(config_module, "__version__", "0.7.0-beta.1")
     assert config_module.UpdatesConfig().channel == "beta"
+    monkeypatch.setattr(config_module, "__version__", "1.0.0-rc.1")
+    assert config_module.UpdatesConfig().channel == "beta"
+    monkeypatch.setattr(config_module, "__version__", "1.0.0")
+    assert config_module.UpdatesConfig().channel == "stable"

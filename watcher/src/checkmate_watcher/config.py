@@ -142,7 +142,8 @@ class SignatureConfig:
 
 
 def _default_channel() -> str:
-    return BETA_CHANNEL if "-beta" in __version__ else STABLE_CHANNEL
+    prerelease = "-beta" in __version__ or "-rc" in __version__
+    return BETA_CHANNEL if prerelease else STABLE_CHANNEL
 
 
 @dataclass(frozen=True)
