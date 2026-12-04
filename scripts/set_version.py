@@ -37,11 +37,15 @@ CRATES = (
 
 
 def pep440(version: str) -> str:
-    """Convertit une version semver beta en forme normalisee PEP 440."""
+    """Convertit une version semver beta ou rc en forme normalisee PEP 440."""
     if "-beta." in version:
         return version.replace("-beta.", "b")
     if "-beta" in version:
         return version.replace("-beta", "b0")
+    if "-rc." in version:
+        return version.replace("-rc.", "rc")
+    if "-rc" in version:
+        return version.replace("-rc", "rc0")
     return version
 
 

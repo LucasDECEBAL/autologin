@@ -59,6 +59,11 @@ def test_pep440_normalise_les_betas():
     assert set_version.pep440("0.7.1") == "0.7.1"
 
 
+def test_pep440_normalise_les_release_candidates():
+    assert set_version.pep440("1.0.0-rc.1") == "1.0.0rc1"
+    assert set_version.pep440("1.0.0-rc") == "1.0.0rc0"
+
+
 def test_next_build_incremente_le_meme_jour():
     from datetime import UTC, datetime
 
