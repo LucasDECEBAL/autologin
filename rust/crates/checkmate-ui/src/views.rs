@@ -1750,6 +1750,27 @@ fn settings_card(
             &FocusId::SettingsCheckUpdate,
             ButtonKind::Secondary,
         ))
+        .when(state.busy == Some(ActionKind::CheckUpdate), |card| {
+            card.child(components::muted(
+                theme,
+                "Recherche d'une nouvelle version...",
+            ))
+        })
+        .when(
+            state.busy != Some(ActionKind::CheckUpdate),
+            |card| match state.message.clone() {
+                Some(message) => card.child(components::muted(theme, message)),
+                None => card,
+            },
+        )
+        .when_some(state.error.clone(), |card, error| {
+            card.child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(theme.error)
+                    .child(error),
+            )
+        })
         .child(components::divider(theme))
         .child(components::section_label(theme, "Avance"))
         .child(settings_row(

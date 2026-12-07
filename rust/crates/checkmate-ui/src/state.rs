@@ -614,10 +614,7 @@ impl AppState {
                 self.overlay = None;
                 Effect::OpenOnboarding
             }
-            FocusId::SettingsCheckUpdate => {
-                self.overlay = None;
-                Effect::Run(ActionKind::CheckUpdate)
-            }
+            FocusId::SettingsCheckUpdate => Effect::Run(ActionKind::CheckUpdate),
             FocusId::SettingsTestNotification => {
                 self.overlay = None;
                 Effect::Run(ActionKind::TestNotification)
