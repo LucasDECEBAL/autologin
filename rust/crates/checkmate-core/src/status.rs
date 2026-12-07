@@ -129,6 +129,8 @@ pub struct GradeHistoryView {
     pub label: String,
     #[serde(default)]
     pub value: String,
+    #[serde(default)]
+    pub category: String,
 }
 
 /// Mise a jour obligatoire ou migration annoncee.

@@ -645,10 +645,13 @@ fn grades_card(status: &StatusSnapshot, theme: &Theme) -> Div {
 }
 
 fn grade_row_label(entry: &GradeHistoryView) -> String {
-    if entry.label.is_empty() {
-        return timefmt::date_time(&entry.at);
+    let date = timefmt::date_time(&entry.at);
+    match (entry.category.is_empty(), entry.label.is_empty()) {
+        (false, false) => format!("{date} - {} - {}", entry.category, entry.label),
+        (false, true) => format!("{date} - {}", entry.category),
+        (true, false) => format!("{date} - {}", entry.label),
+        (true, true) => date,
     }
-    format!("{} - {}", timefmt::date_time(&entry.at), entry.label)
 }
 
 fn events_card(status: &StatusSnapshot, theme: &Theme) -> Div {
@@ -2027,15 +2030,17 @@ mod tests {
             at: "2026-12-03T19:00:00".to_owned(),
             label: "Maths".to_owned(),
             value: "12/20".to_owned(),
+            category: "2.28 PREPA CPI - PARIS".to_owned(),
         };
         let label = grade_row_label(&entry);
         assert!(label.contains("03/12/2026"));
+        assert!(label.contains("2.28 PREPA CPI - PARIS"));
         assert!(label.contains("Maths"));
         let without_label = GradeHistoryView {
             label: String::new(),
             ..entry
         };
-        assert_eq!(grade_row_label(&without_label), "03/12/2026 a 19:00");
+        assert!(grade_row_label(&without_label).contains("2.28 PREPA CPI - PARIS"));
     }
 
     #[test]

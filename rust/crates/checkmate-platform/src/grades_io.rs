@@ -265,7 +265,7 @@ pub fn check(
     let backfill = new_items.is_empty() && snapshot.history().is_empty();
     let to_remember = if backfill { &parsed.items } else { &new_items };
     if !to_remember.is_empty() {
-        snapshot.remember(to_remember, &stamp);
+        snapshot.remember(to_remember, &stamp, &parsed.category);
     }
     // Le remplissage initial, ou des notifications desactivees, ne doit pas
     // laisser une file d'attente qui serait envoyee plus tard.
@@ -351,7 +351,7 @@ fn send_pending(
     let notice = {
         let pending = snapshot.pending();
         Notice::new(
-            grades::notification_title(count),
+            grades::notification_title_entries(&pending),
             grades::notification_body_entries(&pending),
         )
         .with_urgency(NoticeUrgency::Normal)

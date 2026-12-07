@@ -71,6 +71,8 @@ pub struct ParsedGrades {
     pub items: Vec<GradeItem>,
     /// Message CESAR quand aucune note n'est publiee.
     pub empty_message: Option<String>,
+    /// Libelle de la categorie active (grade scale), si presente.
+    pub category: String,
 }
 
 /// Lit la page `/mes-notes`.
@@ -97,9 +99,14 @@ pub fn parse_grades(html: &str) -> Result<ParsedGrades, String> {
     if items.is_empty() && empty_message.is_none() && !has_table {
         return Err("aucune table de notes ni message vide dans la page CESAR".to_owned());
     }
+    let category = grade_scale_tabs(html)
+        .into_iter()
+        .find(|tab| tab.active)
+        .map_or_default(|tab| tab.label);
     Ok(ParsedGrades {
         items,
         empty_message,
+        category,
     })
 }
 
@@ -214,14 +221,92 @@ pub fn notification_body(items: &[GradeItem]) -> String {
     notification_body_lines(&displays)
 }
 
+/// Titre de notification pour des notes en attente.
+#[must_use]
+pub fn notification_title_entries(entries: &[&GradeHistoryEntry]) -> String {
+    if entries.len() == 1 {
+        let subject = entry_subject(entries[0]);
+        if subject != "Note" {
+            return format!("Nouvelle note — {}", truncate_chars(subject, 60));
+        }
+    }
+    notification_title(entries.len())
+}
+
 /// Corps de notification pour des notes deja presentes dans l'historique.
+///
+/// Le corps reprend la matiere, la note, la categorie CESAR et la date de
+/// detection. Il est plafonne a `MAX_NOTIFICATION_LINES` lignes de notes.
 #[must_use]
 pub fn notification_body_entries(entries: &[&GradeHistoryEntry]) -> String {
-    let displays = entries
+    if entries.is_empty() {
+        return String::new();
+    }
+    let categories = entries
         .iter()
-        .map(|entry| entry.display())
-        .collect::<Vec<_>>();
-    notification_body_lines(&displays)
+        .map(|entry| entry.category.trim())
+        .filter(|category| !category.is_empty())
+        .collect::<BTreeSet<_>>();
+    let common_category = if categories.len() == 1 {
+        categories.iter().next().copied()
+    } else {
+        None
+    };
+    let mut lines = Vec::new();
+    if entries.len() == 1 {
+        let entry = entries[0];
+        let subject = entry_subject(entry);
+        lines.push(subject.to_owned());
+        if !entry.value.trim().is_empty() {
+            lines.push(format!("Note : {}", entry.value.trim()));
+        }
+        if !entry.category.trim().is_empty() && subject != entry.category.trim() {
+            lines.push(format!("Catégorie : {}", entry.category.trim()));
+        }
+    } else {
+        if let Some(category) = common_category {
+            lines.push(format!("{} nouvelles notes — {category} :", entries.len()));
+        } else {
+            lines.push(format!("{} nouvelles notes :", entries.len()));
+        }
+        for entry in entries.iter().take(MAX_NOTIFICATION_LINES) {
+            let prefix = if common_category.is_some() || entry.category.trim().is_empty() {
+                String::new()
+            } else {
+                format!("[{}] ", entry.category.trim())
+            };
+            lines.push(format!(
+                "- {prefix}{} : {}",
+                entry_subject(entry),
+                entry.value.trim()
+            ));
+        }
+        let rest = entries.len().saturating_sub(MAX_NOTIFICATION_LINES);
+        if rest == 1 {
+            lines.push("- ... et 1 autre".to_owned());
+        } else if rest > 1 {
+            lines.push(format!("- ... et {rest} autres"));
+        }
+    }
+    if let Some(last) = entries.last() {
+        let at = crate::timefmt::date_time(&last.at).replace(" a ", " à ");
+        if !at.is_empty() {
+            lines.push(format!("Détectée le {at}"));
+        }
+    }
+    lines.push(String::new());
+    lines.push("Ouvre CESAR pour voir le détail.".to_owned());
+    lines.join("\n")
+}
+
+fn entry_subject(entry: &GradeHistoryEntry) -> &str {
+    if !entry.label.trim().is_empty() {
+        entry.label.trim()
+    } else if !entry.category.trim().is_empty() {
+        entry.category.trim()
+    } else {
+        "Note"
+    }
 }
 
 fn notification_body_lines(displays: &[String]) -> String {
@@ -265,26 +350,15 @@ pub struct GradeHistoryEntry {
     /// Valeur publiee.
     #[serde(default)]
     pub value: String,
+    /// Categorie CESAR (grade scale) au moment de la detection.
+    #[serde(default)]
+    pub category: String,
     /// Vrai si la notification a ete remise au bureau.
     ///
     /// Les entrees ecrites avant l'ajout de ce champ sont considerees comme
     /// notifiees pour ne pas renvoyer tout l'historique au premier demarrage.
     #[serde(default = "default_notified")]
     pub notified: bool,
-}
-
-impl GradeHistoryEntry {
-    /// Texte court utilise dans une notification de rattrapage.
-    #[must_use]
-    pub fn display(&self) -> String {
-        if self.value.is_empty() {
-            return self.label.clone();
-        }
-        if self.label.is_empty() {
-            return self.value.clone();
-        }
-        format!("{} : {}", self.label, self.value)
-    }
 }
 
 /// Notes deja vues, avec la date de premiere detection et l'historique.
@@ -379,12 +453,13 @@ impl GradeSnapshot {
     ///
     /// Les entrees restent en attente de notification tant qu'un envoi n'a pas
     /// reussi.
-    pub fn remember(&mut self, items: &[GradeItem], at: &str) {
+    pub fn remember(&mut self, items: &[GradeItem], at: &str, category: &str) {
         for item in items {
             self.history.push(GradeHistoryEntry {
                 at: at.to_owned(),
                 label: item.label.clone(),
                 value: item.value.clone(),
+                category: category.to_owned(),
                 notified: false,
             });
         }
@@ -1227,6 +1302,25 @@ mod tests {
     }
 
     #[test]
+    fn la_notification_detaille_matiere_note_categorie_et_date() {
+        let entry = GradeHistoryEntry {
+            at: "2026-12-07T15:30:00".to_owned(),
+            label: "UV1 - TRONC COMMUN / INFORMATIQUE".to_owned(),
+            value: "15.42".to_owned(),
+            category: "2.28 PREPA CPI - PARIS".to_owned(),
+            notified: false,
+        };
+        let refs = [&entry];
+        let title = notification_title_entries(&refs);
+        assert!(title.contains("UV1 - TRONC COMMUN / INFORMATIQUE"));
+        let body = notification_body_entries(&refs);
+        assert!(body.contains("UV1 - TRONC COMMUN / INFORMATIQUE"));
+        assert!(body.contains("Note : 15.42"));
+        assert!(body.contains("Catégorie : 2.28 PREPA CPI - PARIS"));
+        assert!(body.contains("Détectée le 07/12/2026"));
+    }
+
+    #[test]
     fn formatte_la_notification() {
         let item = GradeItem {
             key: "a".to_owned(),
@@ -1276,7 +1370,7 @@ mod tests {
         let mut snapshot = GradeSnapshot::default();
         assert!(!snapshot.is_initialized());
         snapshot.record(std::slice::from_ref(&item), 123.0);
-        snapshot.remember(std::slice::from_ref(&item), "2026-12-03T19:00:00");
+        snapshot.remember(std::slice::from_ref(&item), "2026-12-03T19:00:00", "");
         let value = snapshot.to_value();
         let reloaded = GradeSnapshot::from_value(Some(&value));
         assert_eq!(snapshot, reloaded);
@@ -1312,7 +1406,7 @@ mod tests {
                 row: "10/20".to_owned(),
             });
         }
-        snapshot.remember(&items, "2026-12-03T19:00:00");
+        snapshot.remember(&items, "2026-12-03T19:00:00", "");
         assert_eq!(snapshot.history().len(), MAX_HISTORY);
         assert_eq!(snapshot.history()[0].label, "Cours 7");
         assert_eq!(
@@ -1330,7 +1424,7 @@ mod tests {
             value: "12/20".to_owned(),
             row: "Maths 12/20".to_owned(),
         }];
-        snapshot.remember(&items, "2026-12-03T19:00:00");
+        snapshot.remember(&items, "2026-12-03T19:00:00", "");
         assert_eq!(snapshot.pending().len(), 1);
         snapshot.mark_notified();
         assert_eq!(snapshot.pending().len(), 0);
@@ -1395,19 +1489,25 @@ mod tests {
                 at: "2026-12-03T19:00:00".to_owned(),
                 label: "Maths".to_owned(),
                 value: "12/20".to_owned(),
+                category: "2.28 PREPA CPI - PARIS".to_owned(),
                 notified: false,
             },
             GradeHistoryEntry {
                 at: "2026-12-03T19:01:00".to_owned(),
                 label: String::new(),
                 value: "15/20".to_owned(),
+                category: "2.28 PREPA CPI - PARIS".to_owned(),
                 notified: false,
             },
         ];
         let refs = entries.iter().collect::<Vec<_>>();
         let body = notification_body_entries(&refs);
-        assert!(body.contains("2 nouvelles notes"));
+        assert!(body.contains("2 nouvelles notes — 2.28 PREPA CPI - PARIS"));
         assert!(body.contains("Maths : 12/20"));
+        assert!(body.contains("Détectée le 03/12/2026"));
+        let single = entries[0..1].iter().collect::<Vec<_>>();
+        let title = notification_title_entries(&single);
+        assert!(title.contains("Maths"));
         assert!(body.contains("15/20"));
     }
 }

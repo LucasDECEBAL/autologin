@@ -116,7 +116,8 @@ vacances et pendant l'attente du prochain créneau.
 
 Par défaut, CheckMate vérifie au début de chaque créneau, puis 2 heures plus
 tard. Hors créneau, il vérifie toutes les 3 heures. Quand une note apparaît,
-une notification indique le cours et la valeur publiée.
+une notification indique le cours, la note, la catégorie CESAR et la date de
+détection.
 
 - Après une erreur réseau ou une session CESAR expirée, la vérification suivante
   attend 5 minutes, puis 10, 20… sans dépasser 3 heures. Ces erreurs ne

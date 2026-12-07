@@ -430,11 +430,18 @@ fn print_grade_history(grades: Option<&Value>) {
     for entry in entries.iter().rev() {
         let at = entry.get("at").and_then(Value::as_str).unwrap_or("");
         let label = entry.get("label").and_then(Value::as_str).unwrap_or("");
+        let category = entry.get("category").and_then(Value::as_str).unwrap_or("");
         let value = entry.get("value").and_then(Value::as_str).unwrap_or("");
+        let subject = match (category.is_empty(), label.is_empty()) {
+            (false, false) => format!("{category} - {label}"),
+            (false, true) => category.to_owned(),
+            (true, false) => label.to_owned(),
+            (true, true) => String::new(),
+        };
         println!(
             "{} - {} : {}",
             checkmate_core::timefmt::date_time(at),
-            label,
+            subject,
             value
         );
     }

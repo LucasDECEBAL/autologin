@@ -128,6 +128,9 @@ watcher réessaie avec un backoff de 5 minutes à 1 heure et marque les entrées
 une fois l'envoi réussi. Les anciennes entrées sans ce champ sont considérées
 comme notifiées pour éviter de renvoyer tout l'historique.
 
+La notification reprend la matière (UV ou évaluation), la note, la catégorie
+CESAR et la date de détection. Le corps est plafonné à cinq lignes de notes.
+
 ## Signature CDP
 
 `checkmate-browser` télécharge et épingle une version de Chrome for Testing avec
