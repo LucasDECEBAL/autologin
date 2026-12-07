@@ -13,7 +13,7 @@ use gpui::{
 
 use checkmate_core::actions::ActionKind;
 use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
-use checkmate_core::status::{GradeHistoryView, StatusSnapshot};
+use checkmate_core::status::{GradeHistoryView, StatusSnapshot, Tone};
 use checkmate_core::timefmt;
 
 use crate::app::CheckmateApp;
@@ -323,8 +323,8 @@ fn dashboard_ready(
                 .child(div().flex_1().child(signature_card(state, theme)))
                 .child(div().w(px(300.0)).child(schedule_card(status, theme))),
         )
-        .child(counters_card(status, theme))
         .child(grades_card(status, theme))
+        .child(counters_card(status, theme))
         .child(events_card(status, theme));
     if state.should_offer_support() {
         column = column.child(support_proposal_card(state, theme, cx));
@@ -604,24 +604,43 @@ fn visible_error(status: &StatusSnapshot) -> Option<String> {
 }
 
 fn grades_card(status: &StatusSnapshot, theme: &Theme) -> Div {
-    let mut card =
-        components::card(theme).child(components::section_label(theme, "Dernieres notes"));
-    if status.grades_history.is_empty() {
+    let count = status.grades_history.len();
+    let mut card = components::card(theme).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(components::section_label(theme, "Dernieres notes"))
+            .child(components::badge(theme, count.to_string(), Tone::Active)),
+    );
+    let Some(latest) = status.grades_history.last() else {
         return card.child(components::muted(
             theme,
             "Aucune note detectee pour le moment.".to_owned(),
         ));
+    };
+    card = card.child(components::stat(
+        theme,
+        grade_row_label(latest),
+        latest.value.clone(),
+    ));
+    let previous = status
+        .grades_history
+        .iter()
+        .rev()
+        .skip(1)
+        .take(4)
+        .map(|entry| event_row(theme, &grade_row_label(entry), entry.value.clone()))
+        .collect::<Vec<_>>();
+    if !previous.is_empty() {
+        card = card.child(components::divider(theme)).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.spacing.xs)
+                .children(previous),
+        );
     }
-    card = card.child(
-        div().flex().flex_col().gap(theme.spacing.xs).children(
-            status
-                .grades_history
-                .iter()
-                .rev()
-                .take(5)
-                .map(|entry| event_row(theme, &grade_row_label(entry), entry.value.clone())),
-        ),
-    );
     card
 }
 
