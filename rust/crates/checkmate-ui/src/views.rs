@@ -1032,12 +1032,23 @@ where
             pad.child("Dessine ici")
         })
         .when(!trace.is_empty(), |pad| {
+            let imported = state.form.imported;
             pad.child(
                 gpui::canvas(
                     move |bounds, _, _| (bounds, trace.clone()),
                     move |_, (bounds, trace), window, _| {
-                        let offset = gpui::point(-bounds.origin.x, -bounds.origin.y);
-                        paint_trace(window, offset, &trace, color);
+                        if imported {
+                            let fitted = signature::fit_points(
+                                &trace,
+                                f32::from(bounds.size.width),
+                                f32::from(bounds.size.height),
+                            );
+                            paint_trace(window, bounds.origin, &fitted, color);
+                        } else {
+                            // Les points du dessin sont deja dans le repere de la
+                            // fenetre, celui de `paint_path`.
+                            paint_trace(window, gpui::point(px(0.0), px(0.0)), &trace, color);
+                        }
                     },
                 )
                 .absolute()
@@ -1139,12 +1150,17 @@ fn paint_trace(
             PointKind::End => {
                 if drawing {
                     path.line_to(position);
+                } else {
+                    path.move_to(position);
                 }
                 drawing = false;
             }
             PointKind::Move => {
                 if drawing {
                     path.line_to(position);
+                } else {
+                    path.move_to(position);
+                    drawing = true;
                 }
             }
         }

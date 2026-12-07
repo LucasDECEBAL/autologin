@@ -443,7 +443,15 @@ impl CheckmateApp {
             cx.notify();
             return;
         }
-        let points = match signature::points_from_path(std::path::Path::new(&path)) {
+        self.import_signature_path(std::path::Path::new(&path), cx);
+    }
+
+    /// Importe une signature depuis un chemin deja resolu.
+    ///
+    /// Le selecteur natif passe le chemin tel quel : pas de conversion en texte,
+    /// qui perdrait un nom finissant par un espace ou non UTF-8.
+    fn import_signature_path(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let points = match signature::points_from_path(path) {
             Ok(points) => points,
             Err(error) => {
                 self.state.error = Some(error.to_string());
@@ -452,6 +460,7 @@ impl CheckmateApp {
             }
         };
         self.state.form.signature.clone_from(&points);
+        self.state.form.imported = true;
         let payload = serde_json::json!({ "points": points });
         let backend = self.setup.clone();
         self.state.error = None;
@@ -672,7 +681,7 @@ impl CheckmateApp {
             };
             let _ = this.update(cx, |app, cx| {
                 app.state.form.import_path = path.display().to_string();
-                app.import_signature(cx);
+                app.import_signature_path(&path, cx);
             });
         })
         .detach();
@@ -681,6 +690,7 @@ impl CheckmateApp {
     /// Efface le trace courant.
     pub fn clear_signature(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.form.signature.clear();
+        self.state.form.imported = false;
         self.drawing_signature = false;
         self.set_focus(FocusId::SignatureClear, window, cx);
     }
@@ -766,6 +776,7 @@ impl CheckmateApp {
             return;
         }
         self.drawing_signature = true;
+        self.state.form.imported = false;
         self.state.form.signature.push(SignaturePoint {
             x: f32::from(event.position.x),
             y: f32::from(event.position.y),
