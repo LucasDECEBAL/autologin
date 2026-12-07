@@ -733,7 +733,7 @@ where
         SetupStep::Credentials => column.child(credentials(state, theme, cx)),
         SetupStep::Signature => column.child(signature_step(state, theme, cx, handlers)),
         SetupStep::Schedule => column.child(schedule_step(state, theme, cx)),
-        SetupStep::Finish => column.child(finish_step(state, theme)),
+        SetupStep::Finish => column.child(finish_step(state, theme, cx)),
     };
     div()
         .flex()
@@ -1195,6 +1195,7 @@ fn schedule_step(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>
                 .child(toggle(
                     state,
                     theme,
+                    cx,
                     &FocusId::Autostart,
                     state.form.autostart,
                 ))
@@ -1260,10 +1261,22 @@ fn window_field(
         )
 }
 
-fn toggle(state: &AppState, theme: &Theme, id: &FocusId, value: bool) -> gpui::Stateful<Div> {
+fn toggle(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    id: &FocusId,
+    value: bool,
+) -> gpui::Stateful<Div> {
     let focused = state.focus == *id;
+    let target = id.clone();
     div()
         .id("autostart-toggle")
+        .debug_selector(|| "autostart-toggle".to_owned())
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.activate_focus(target.clone(), window, cx);
+        }))
         .flex()
         .items_center()
         .justify_center()
@@ -1287,7 +1300,7 @@ fn toggle(state: &AppState, theme: &Theme, id: &FocusId, value: bool) -> gpui::S
         }))
 }
 
-fn finish_step(state: &AppState, theme: &Theme) -> Div {
+fn finish_step(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
     components::card(theme)
         .child(components::heading(theme, "Tout est pret"))
         .child(components::body(
@@ -1311,6 +1324,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
                 .child(toggle(
                     state,
                     theme,
+                    cx,
                     &FocusId::Autostart,
                     state.form.autostart,
                 )),

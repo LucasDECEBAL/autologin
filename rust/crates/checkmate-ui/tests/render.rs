@@ -282,3 +282,29 @@ fn le_focus_se_deplace_au_clavier(cx: &mut TestAppContext) {
         assert_eq!(app.state.focus, checkmate_ui::state::FocusId::OpenSettings);
     });
 }
+
+#[gpui::test]
+fn le_bouton_autostart_bascule_au_clic(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_onboarding();
+        app.state.setup = Some(Fake::setup());
+        app.state.form = FormState::from_setup(&Fake::setup());
+        app.state.step = SetupStep::Schedule;
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    let avant = view.read_with(&visual.cx, |app, _| app.state.form.autostart);
+    let bounds = visual
+        .debug_bounds("autostart-toggle")
+        .expect("bascule absente");
+    let centre = bounds.origin
+        + gpui::point(
+            bounds.size.width / 2.0,
+            bounds.size.height / 2.0,
+        );
+    visual.simulate_click(centre, Modifiers::default());
+    let apres = view.read_with(&visual.cx, |app, _| app.state.form.autostart);
+    assert_ne!(avant, apres, "le clic n'a pas bascule le demarrage automatique");
+}
