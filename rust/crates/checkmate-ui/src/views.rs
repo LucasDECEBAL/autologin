@@ -900,7 +900,8 @@ fn text_field(
     masked: bool,
 ) -> Div {
     let focused = state.focus == FocusId::Field(field.clone());
-    let display = if masked {
+    let hidden = masked && !state.show_password;
+    let display = if hidden {
         "*".repeat(value.chars().count())
     } else {
         value.to_owned()
@@ -926,6 +927,7 @@ fn text_field(
                 .px(theme.spacing.md)
                 .flex()
                 .items_center()
+                .gap(theme.spacing.sm)
                 .rounded(theme.radius_sm())
                 .border_1()
                 .border_color(if focused {
@@ -940,7 +942,32 @@ fn text_field(
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.set_focus(FocusId::Field(field.clone()), window, cx);
                 }))
-                .child(display),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .when(hidden, |text| text.font_family(theme.mono_family.clone()))
+                        .child(display),
+                )
+                .when(masked, |input| {
+                    input.child(
+                        div()
+                            .id("toggle-password")
+                            .cursor_pointer()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_muted)
+                            .hover(|style| style.text_color(theme.text))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.state.show_password = !this.state.show_password;
+                                cx.notify();
+                            }))
+                            .child(if state.show_password {
+                                "Masquer"
+                            } else {
+                                "Afficher"
+                            }),
+                    )
+                }),
         )
 }
 

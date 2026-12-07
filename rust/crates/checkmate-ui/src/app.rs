@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, App, Application, Context, Entity, FocusHandle, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, Task, Window,
-    WindowOptions, ease_out_quint, px,
+    Animation, AnimationExt, App, Application, ClipboardItem, Context, Entity, FocusHandle,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render,
+    Task, Window, WindowOptions, ease_out_quint, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -166,7 +166,21 @@ impl CheckmateApp {
     }
 
     fn apply_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let effect = self.state.handle_key(translate_key(event));
+        let key = match translate_key(event) {
+            Key::Copy => {
+                if let Some(text) = self.state.focused_text() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+                }
+                return;
+            }
+            Key::Paste(_) => Key::Paste(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .unwrap_or_default(),
+            ),
+            key => key,
+        };
+        let effect = self.state.handle_key(key);
         self.state.ensure_focus();
         cx.notify();
         self.run_effect(effect, window, cx);
@@ -775,6 +789,7 @@ fn finish_message(response: &SetupResult) -> String {
 
 fn translate_key(event: &KeyDownEvent) -> Key {
     let keystroke = &event.keystroke;
+    let command = keystroke.modifiers.control || keystroke.modifiers.platform;
     match keystroke.key.as_str() {
         "tab" => {
             if keystroke.modifiers.shift {
@@ -787,7 +802,9 @@ fn translate_key(event: &KeyDownEvent) -> Key {
         "space" => Key::Space,
         "escape" => Key::Escape,
         "backspace" => Key::Backspace,
-        _ if keystroke.modifiers.control || keystroke.modifiers.alt => Key::Char(String::new()),
+        "c" if command => Key::Copy,
+        "v" if command => Key::Paste(String::new()),
+        _ if command || keystroke.modifiers.alt => Key::Char(String::new()),
         _ => match &keystroke.key_char {
             Some(text) if !text.is_empty() => Key::Char(text.clone()),
             _ => Key::Char(keystroke.key.clone()),
@@ -1090,6 +1107,25 @@ mod tests {
         assert_eq!(
             super::translate_key(&key("e")),
             crate::state::Key::Char("e".to_owned())
+        );
+    }
+
+    #[test]
+    fn traduit_les_raccourcis_du_presse_papiers() {
+        let mut copying = key("c");
+        copying.keystroke.modifiers = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(super::translate_key(&copying), crate::state::Key::Copy);
+        let mut pasting = key("v");
+        pasting.keystroke.modifiers = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            super::translate_key(&pasting),
+            crate::state::Key::Paste(String::new())
         );
     }
 
