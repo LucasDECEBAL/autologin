@@ -321,20 +321,17 @@ fn engine_banners(
         banners.push(
             components::card(theme)
                 .debug_selector(|| "engine-starting".to_owned())
-                .child(components::body(theme, "Démarrage du moteur CheckMate..."))
+                .child(components::body(theme, "Démarrage de CheckMate..."))
                 .child(components::muted(
                     theme,
-                    "L'icône apparaîtra dès qu'il répondra.",
+                    "L'icône apparaîtra dès qu'il sera prêt.",
                 ))
                 .into_any_element(),
         );
     } else if !status.engine_running {
         banners.push(
             components::card(theme)
-                .child(components::body(
-                    theme,
-                    "Le moteur CheckMate n'est pas démarré.",
-                ))
+                .child(components::body(theme, "CheckMate ne répond pas."))
                 .child(
                     div().flex().justify_end().child(
                         components::button(
@@ -359,7 +356,7 @@ fn engine_banners(
             components::card(theme)
                 .child(components::body(
                     theme,
-                    "Configuration modifiée. Redémarre CheckMate pour appliquer les changements.",
+                    "La configuration a changé. Redémarre CheckMate pour l'appliquer.",
                 ))
                 .child(
                     div().flex().justify_end().child(
