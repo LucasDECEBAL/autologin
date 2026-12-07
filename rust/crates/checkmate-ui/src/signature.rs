@@ -1,7 +1,7 @@
 //! Signature : mise a l'echelle pour l'apercu et import PNG/JPG.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use checkmate_core::setup::{PointKind, SignaturePoint};
 
@@ -30,7 +30,7 @@ pub const PREVIEW_WIDTH: f32 = 520.0;
 pub const PREVIEW_HEIGHT: f32 = 150.0;
 
 /// Centre et met a l'echelle le trace, comme `signature.fit_points`.
-pub fn fit_points(points: &[SignaturePoint], width: f32, height: f32) -> Vec<(f32, f32)> {
+pub fn fit_points(points: &[SignaturePoint], width: f32, height: f32) -> Vec<SignaturePoint> {
     if points.is_empty() || width <= 0.0 || height <= 0.0 {
         return Vec::new();
     }
@@ -46,10 +46,10 @@ pub fn fit_points(points: &[SignaturePoint], width: f32, height: f32) -> Vec<(f3
     let offset_y = (height - box_height * scale) / 2.0;
     points
         .iter()
-        .map(|point| {
-            let x = offset_x + (point.x - min_x) * scale;
-            let y = offset_y + (point.y - min_y) * scale;
-            (x.clamp(0.0, width), y.clamp(0.0, height))
+        .map(|point| SignaturePoint {
+            x: (offset_x + (point.x - min_x) * scale).clamp(0.0, width),
+            y: (offset_y + (point.y - min_y) * scale).clamp(0.0, height),
+            kind: point.kind,
         })
         .collect()
 }
@@ -68,8 +68,18 @@ pub fn is_usable(points: &[SignaturePoint]) -> bool {
 
 /// Importe une image PNG ou JPG en points de signature.
 pub fn points_from_path(path: &Path) -> Result<Vec<SignaturePoint>, ImportError> {
-    let bytes = std::fs::read(path).map_err(|error| ImportError::Read(error.to_string()))?;
+    let path = expand_home(path);
+    let bytes = std::fs::read(&path).map_err(|error| ImportError::Read(error.to_string()))?;
     points_from_bytes(&bytes)
+}
+
+/// Developpe `~/` dans un chemin saisi a la main.
+fn expand_home(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix("~/") {
+        Some(rest) => checkmate_platform::paths::home().join(rest),
+        None => path.to_path_buf(),
+    }
 }
 
 /// Decode une image et convertit les pixels sombres en points.
@@ -114,8 +124,9 @@ pub fn points_from_bytes(bytes: &[u8]) -> Result<Vec<SignaturePoint>, ImportErro
 
 #[cfg(test)]
 mod tests {
-    use super::{fit_points, is_usable, points_from_bytes, points_from_path};
+    use super::{expand_home, fit_points, is_usable, points_from_bytes, points_from_path};
     use checkmate_core::setup::{PointKind, SignaturePoint};
+    use std::path::{Path, PathBuf};
 
     fn point(x: f32, y: f32) -> SignaturePoint {
         SignaturePoint {
@@ -130,10 +141,23 @@ mod tests {
         let points = vec![point(0.0, 0.0), point(100.0, 50.0)];
         let fitted = fit_points(&points, 520.0, 180.0);
         assert_eq!(fitted.len(), 2);
-        for (x, y) in fitted {
-            assert!((0.0..=520.0).contains(&x));
-            assert!((0.0..=180.0).contains(&y));
+        for point in fitted {
+            assert!((0.0..=520.0).contains(&point.x));
+            assert!((0.0..=180.0).contains(&point.y));
         }
+    }
+
+    #[test]
+    fn developpe_le_dossier_personnel() {
+        let home = checkmate_platform::paths::home();
+        assert_eq!(
+            expand_home(Path::new("~/photo.png")),
+            home.join("photo.png")
+        );
+        assert_eq!(
+            expand_home(Path::new("/tmp/photo.png")),
+            PathBuf::from("/tmp/photo.png")
+        );
     }
 
     #[test]
