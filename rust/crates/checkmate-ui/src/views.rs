@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    div, ease_out_quint, px, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, ease_out_quint, px,
 };
 
 use checkmate_core::actions::ActionKind;
-use checkmate_core::setup::{SetupStep, SignaturePoint, DAYS};
+use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
 use checkmate_core::status::StatusSnapshot;
 use checkmate_core::timefmt;
 
@@ -1437,27 +1437,23 @@ pub fn signing_overlay(theme: &Theme) -> AnyElement {
         .w(px(420.0))
         .items_center()
         .gap(theme.spacing.md)
-        .child(if theme.motion.reduced {
-            logo().size(px(64.0)).into_any_element()
-        } else {
-            logo()
-                .size(px(64.0))
-                .with_animation(
-                    "signing-logo",
-                    Animation::new(Duration::from_millis(1400)).repeat(),
-                    |element, delta| {
-                        let wave = (delta * std::f32::consts::PI).sin();
-                        element.opacity(0.55 + 0.45 * wave)
-                    },
-                )
-                .into_any_element()
-        })
+        .child(signing_mark(theme))
         .child(components::heading(theme, "Signature en cours"))
         .child(components::muted(
             theme,
             "CheckMate rejoue ta signature dans CESAR en arrière-plan. Ça prend quelques secondes.",
         ))
         .child(signing_bar(theme));
+    let card = if theme.motion.reduced {
+        card.into_any_element()
+    } else {
+        card.with_animation(
+            "signing-card",
+            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
+        )
+        .into_any_element()
+    };
     div()
         .debug_selector(|| "signing-overlay".to_owned())
         .absolute()
@@ -1470,6 +1466,57 @@ pub fn signing_overlay(theme: &Theme) -> AnyElement {
         .bg(gpui::rgba(0x0000_00AA))
         .child(card)
         .into_any_element()
+}
+
+/// Logo qui respire, entoure de points qui tournent.
+#[allow(clippy::cast_precision_loss)]
+fn signing_mark(theme: &Theme) -> Div {
+    const DOTS: u32 = 8;
+    const RADIUS: f32 = 40.0;
+    const BOX: f32 = 104.0;
+    const DOT: f32 = 5.0;
+    let pulse = logo().size(px(64.0)).with_animation(
+        "signing-logo",
+        Animation::new(Duration::from_millis(2200)).repeat(),
+        |element, delta| {
+            let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+            element.opacity(0.7 + 0.3 * wave)
+        },
+    );
+    let mark = div()
+        .relative()
+        .size(px(BOX))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(if theme.motion.reduced {
+            logo().size(px(64.0)).into_any_element()
+        } else {
+            pulse.into_any_element()
+        });
+    if theme.motion.reduced {
+        return mark;
+    }
+    mark.children((0..DOTS).map(|index| {
+        let angle = index as f32 * std::f32::consts::TAU / DOTS as f32;
+        let center = BOX / 2.0 - DOT / 2.0;
+        div()
+            .absolute()
+            .left(px(center + angle.cos() * RADIUS))
+            .top(px(center + angle.sin() * RADIUS))
+            .size(px(DOT))
+            .rounded(px(DOT / 2.0))
+            .bg(theme.accent)
+            .with_animation(
+                SharedString::from(format!("signing-dot-{index}")),
+                Animation::new(Duration::from_millis(1100)).repeat(),
+                move |element, delta| {
+                    let phase = (delta + index as f32 / DOTS as f32) % 1.0;
+                    let wave = (phase * std::f32::consts::TAU).sin().max(0.0);
+                    element.opacity(0.15 + 0.85 * wave)
+                },
+            )
+    }))
 }
 
 fn signing_bar(theme: &Theme) -> Div {
@@ -1485,13 +1532,16 @@ fn signing_bar(theme: &Theme) -> Div {
     track.child(
         div()
             .h_full()
-            .w(px(56.0))
             .rounded(px(2.0))
             .bg(theme.accent)
             .with_animation(
                 "signing-bar",
-                Animation::new(Duration::from_millis(1400)).repeat(),
-                |element, delta| element.ml(px(delta * (220.0 - 56.0))),
+                Animation::new(Duration::from_millis(1200)).repeat(),
+                |element, delta| {
+                    let sweep = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                    let width = 36.0 + 64.0 * sweep;
+                    element.w(px(width)).ml(px((220.0 - width) * delta))
+                },
             ),
     )
 }
