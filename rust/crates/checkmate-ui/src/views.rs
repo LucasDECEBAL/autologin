@@ -447,22 +447,26 @@ fn facts_row(status: &StatusSnapshot, theme: &Theme) -> Div {
                 .flex()
                 .flex_wrap()
                 .gap(theme.spacing.xl)
-                .child(detail(
-                    theme,
-                    "Derniere signature",
-                    status
-                        .last_signed_at
-                        .as_deref()
-                        .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
-                ))
-                .child(detail(
-                    theme,
-                    "Derniere detection",
-                    status
-                        .last_detection_at
-                        .as_deref()
-                        .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
-                )),
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere signature",
+                        status
+                            .last_signed_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                )
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere detection",
+                        status
+                            .last_detection_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                ),
         )
         .child(
             div()
