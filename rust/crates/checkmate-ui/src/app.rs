@@ -862,13 +862,15 @@ impl Render for CheckmateApp {
                 },
             )),
         };
-        root = root.child(views::footer(&self.state, theme));
         if self.state.is_signing() {
             root = root.child(views::signing_overlay(theme));
         }
         match self.state.overlay.clone() {
-            Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx)),
-            None => root,
+            Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx, false)),
+            None => match self.closing_overlay.clone() {
+                Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx, true)),
+                None => root,
+            },
         }
     }
 }
