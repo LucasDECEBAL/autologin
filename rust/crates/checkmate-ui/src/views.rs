@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, ease_out_quint, px,
+    div, ease_out_quint, px, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString,
 };
 
 use checkmate_core::actions::ActionKind;
-use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
+use checkmate_core::setup::{SetupStep, SignaturePoint, DAYS};
 use checkmate_core::status::StatusSnapshot;
 use checkmate_core::timefmt;
 
@@ -1455,7 +1455,7 @@ pub fn signing_overlay(theme: &Theme) -> AnyElement {
         .child(components::heading(theme, "Signature en cours"))
         .child(components::muted(
             theme,
-            "CheckMate rejoue ta signature dans CESAR. Ne ferme pas le navigateur.",
+            "CheckMate rejoue ta signature dans CESAR en arrière-plan. Ça prend quelques secondes.",
         ))
         .child(signing_bar(theme));
     div()
