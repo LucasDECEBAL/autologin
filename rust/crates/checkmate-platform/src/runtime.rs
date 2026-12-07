@@ -95,6 +95,11 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         |key| input.state.window_reason(key).map(str::to_owned),
     );
     let (mode, label) = status_label(situation.reason, input.state, input.now, input.blocked);
+    let (mode, label) = if signing_started(input.state, input.now) && mode != "blocked" {
+        ("signing", "Signature en cours")
+    } else {
+        (mode, label)
+    };
     let next_window = schedule.next_start(moment).map(|next| {
         let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
         next.format(&pattern).unwrap_or_default()
@@ -172,12 +177,25 @@ fn recent_error(state: &StateStore, now: PrimitiveMoment) -> bool {
     let Some(value) = state.meta("last_error_at") else {
         return false;
     };
-    let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
-    let Ok(stamp) = time::PrimitiveDateTime::parse(value, &pattern) else {
+    moment_age(value, now).is_some_and(|age| age < 600)
+}
+
+/// Duree maximale pendant laquelle une signature en cours est crue apres un
+/// arret brutal du moteur, qui n'aurait pas pu effacer le marqueur.
+const SIGNING_MAX_SECONDS: i64 = 900;
+
+fn signing_started(state: &StateStore, now: PrimitiveMoment) -> bool {
+    let Some(value) = state.meta("signing_started_at") else {
         return false;
     };
+    moment_age(value, now).is_some_and(|age| (0..SIGNING_MAX_SECONDS).contains(&age))
+}
+
+fn moment_age(value: &str, now: PrimitiveMoment) -> Option<i64> {
+    let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+    let stamp = time::PrimitiveDateTime::parse(value, &pattern).ok()?;
     let moment = time::PrimitiveDateTime::new(now.date, now.time);
-    (moment - stamp).whole_seconds() < 600
+    Some((moment - stamp).whole_seconds())
 }
 
 fn resolved(state: &StateStore) -> bool {
@@ -585,6 +603,31 @@ fn respond(stream: &mut TcpStream, status: u16, payload: &Value) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signale_une_signature_en_cours_recente() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-signing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        let mut state = StateStore::open(directory.join("state.json"), 3600);
+        let now = PrimitiveMoment::now();
+        let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+        let stamp = time::PrimitiveDateTime::new(now.date, now.time)
+            .format(&pattern)
+            .expect("horodatage");
+        state
+            .set_meta("signing_started_at", stamp)
+            .expect("marqueur");
+        assert!(signing_started(&state, now));
+        state.remove_meta("signing_started_at").expect("retrait");
+        assert!(!signing_started(&state, now));
+        state
+            .set_meta("signing_started_at", "2020-01-01T00:00:00")
+            .expect("marqueur ancien");
+        assert!(!signing_started(&state, now));
+        let _ = fs::remove_dir_all(&directory);
+    }
 
     #[test]
     fn le_jeton_change_a_chaque_lancement() {

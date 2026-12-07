@@ -97,6 +97,12 @@ impl StateStore {
         self.save()
     }
 
+    /// Efface une metadonnee et sauvegarde.
+    pub fn remove_meta(&mut self, key: &str) -> io::Result<()> {
+        self.state.remove_meta(key);
+        self.save()
+    }
+
     /// Compteur stocke dans `meta`.
     #[must_use]
     pub fn counter(&self, key: &str) -> i64 {

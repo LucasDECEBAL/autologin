@@ -150,6 +150,11 @@ impl State {
         self.meta.insert(key.to_owned(), value.into());
     }
 
+    /// Efface une metadonnee.
+    pub fn remove_meta(&mut self, key: &str) {
+        self.meta.remove(key);
+    }
+
     /// Compteur stocke dans `meta` sous forme de texte.
     #[must_use]
     pub fn counter(&self, key: &str) -> i64 {
