@@ -249,6 +249,13 @@ impl AppState {
         actions
     }
 
+    /// Vrai pendant que le moteur rejoue la signature.
+    pub fn is_signing(&self) -> bool {
+        self.status
+            .ready()
+            .is_some_and(|status| status.mode == "signing")
+    }
+
     /// Vrai quand une erreur survient sur une version deja a jour.
     ///
     /// On ne propose l'archive de support que si aucune release plus recente
@@ -642,7 +649,7 @@ impl AppState {
                          CheckMate ne redemandera plus pour ce creneau."
                             .to_owned()
                     }
-                    _ => "CheckMate redemarre apres l'installation.".to_owned(),
+                    _ => "CheckMate redémarre après l'installation.".to_owned(),
                 },
             });
             self.focus = FocusId::DialogCancel;
@@ -966,8 +973,8 @@ mod tests {
             state.overlay,
             Some(Overlay::ConfirmAction {
                 action: ActionKind::InstallUpdate,
-                title: "Installer la mise a jour ?".to_owned(),
-                body: "CheckMate redemarre apres l'installation.".to_owned(),
+                title: "Installer la mise à jour ?".to_owned(),
+                body: "CheckMate redémarre après l'installation.".to_owned(),
             })
         );
         assert_eq!(state.focus, FocusId::DialogCancel);

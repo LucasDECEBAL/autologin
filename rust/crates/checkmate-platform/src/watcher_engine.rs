@@ -460,7 +460,12 @@ fn sign(
     cookie: Option<String>,
     logger: &Logger,
 ) {
-    match sign_with_browser(config, cookie) {
+    // L'interface lit cet etat pendant que le navigateur signe, pour afficher
+    // la fenetre d'attente ; il est efface quel que soit le resultat.
+    let _ = state.set_meta("signing_started_at", now_iso());
+    let outcome = sign_with_browser(config, cookie);
+    let _ = state.remove_meta("signing_started_at");
+    match outcome {
         Ok(outcome) if outcome.signed() => {
             let _ = state.mark(key);
             let _ = state.increment("stats.signed", 1);

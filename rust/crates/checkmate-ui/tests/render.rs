@@ -166,6 +166,23 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn la_fenetre_d_attente_s_affiche_pendant_la_signature(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("signing-overlay").is_none());
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.status = Loadable::Ready(StatusSnapshot {
+            mode: "signing".to_owned(),
+            label: "Signature en cours".to_owned(),
+            ..StatusSnapshot::default()
+        });
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("signing-overlay").is_some());
+}
+
+#[gpui::test]
 fn chaque_etape_de_l_assistant_se_rend(cx: &mut TestAppContext) {
     let (view, visual) = harness(cx);
     view.update(&mut visual.cx, |app, cx| {

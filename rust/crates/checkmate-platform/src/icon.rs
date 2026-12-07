@@ -36,6 +36,8 @@ pub enum TrayMode {
     Blocked,
     /// Mise a jour disponible.
     Updating,
+    /// Signature en cours.
+    Signing,
 }
 
 impl TrayMode {
@@ -49,6 +51,7 @@ impl TrayMode {
             "error" => Self::Error,
             "blocked" => Self::Blocked,
             "updating" | "update" => Self::Updating,
+            "signing" => Self::Signing,
             _ => Self::Active,
         }
     }
@@ -60,6 +63,7 @@ impl TrayMode {
             Self::Signed => [31, 27, 22],
             Self::Absent => [107, 114, 128],
             Self::Error | Self::Blocked => [179, 38, 30],
+            Self::Signing => [108, 92, 231],
         }
     }
 
@@ -254,6 +258,7 @@ mod tests {
         assert_eq!(TrayMode::from_status("outside"), TrayMode::Outside);
         assert_eq!(TrayMode::from_status("signed"), TrayMode::Signed);
         assert_eq!(TrayMode::from_status("error"), TrayMode::Error);
+        assert_eq!(TrayMode::from_status("signing"), TrayMode::Signing);
         assert_eq!(TrayMode::from_status("inconnu"), TrayMode::Active);
         assert!(TrayMode::Error.needs_attention());
         assert!(!TrayMode::Active.needs_attention());

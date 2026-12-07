@@ -1431,6 +1431,113 @@ fn animate_modal_content(content: gpui::Stateful<Div>, theme: &Theme, slide: boo
         .into_any_element()
 }
 
+/// Fenetre d'attente pendant que le moteur rejoue la signature.
+pub fn signing_overlay(theme: &Theme) -> AnyElement {
+    let card = components::card(theme)
+        .w(px(420.0))
+        .items_center()
+        .gap(theme.spacing.md)
+        .child(signing_mark(theme))
+        .child(components::heading(theme, "Signature en cours"))
+        .child(components::muted(
+            theme,
+            "CheckMate rejoue ta signature dans CESAR en arrière-plan. Ça prend quelques secondes.",
+        ))
+        .child(signing_bar(theme));
+    let card = if theme.motion.reduced {
+        card.into_any_element()
+    } else {
+        card.with_animation(
+            "signing-card",
+            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
+        )
+        .into_any_element()
+    };
+    div()
+        .debug_selector(|| "signing-overlay".to_owned())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::rgba(0x0000_00AA))
+        .child(card)
+        .into_any_element()
+}
+
+/// Logo qui respire dans un halo, sans points.
+#[allow(clippy::cast_precision_loss)]
+fn signing_mark(theme: &Theme) -> Div {
+    const BOX: f32 = 104.0;
+    let mark = div()
+        .relative()
+        .size(px(BOX))
+        .flex()
+        .items_center()
+        .justify_center();
+    if theme.motion.reduced {
+        return mark.child(logo().size(px(64.0)));
+    }
+    let halo = div()
+        .absolute()
+        .rounded(px(20.0))
+        .bg(theme.accent)
+        .with_animation(
+            "signing-halo",
+            Animation::new(Duration::from_millis(2400)).repeat(),
+            move |element, delta| {
+                let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                let size = 64.0 + 30.0 * wave;
+                element
+                    .size(px(size))
+                    .top(px((BOX - size) / 2.0))
+                    .left(px((BOX - size) / 2.0))
+                    .opacity(0.10 + 0.22 * wave)
+            },
+        );
+    let picture = logo().size(px(64.0)).with_animation(
+        "signing-logo",
+        Animation::new(Duration::from_millis(2400)).repeat(),
+        |element, delta| {
+            let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+            element
+                .size(px(62.0 + 6.0 * wave))
+                .opacity(0.85 + 0.15 * wave)
+        },
+    );
+    mark.child(halo).child(picture)
+}
+
+fn signing_bar(theme: &Theme) -> Div {
+    let track = div()
+        .w(px(220.0))
+        .h(px(4.0))
+        .rounded(px(2.0))
+        .bg(theme.border)
+        .overflow_hidden();
+    if theme.motion.reduced {
+        return track;
+    }
+    track.child(
+        div()
+            .h_full()
+            .rounded(px(2.0))
+            .bg(theme.accent)
+            .with_animation(
+                "signing-bar",
+                Animation::new(Duration::from_millis(1200)).repeat(),
+                |element, delta| {
+                    let sweep = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                    let width = 36.0 + 64.0 * sweep;
+                    element.w(px(width)).ml(px((220.0 - width) * delta))
+                },
+            ),
+    )
+}
+
 fn modal_card(theme: &Theme) -> gpui::Stateful<Div> {
     components::card(theme)
         .w(px(560.0))
