@@ -48,7 +48,7 @@ struct CalendarSettings {
 /// Attributs du calendrier, avec les memes refus que `_parse_calendar`.
 pub fn calendar_attributes(html: &str) -> Result<BTreeMap<String, String>, String> {
     let attributes = html::calendar_attributes(html)
-        .ok_or_else(|| "calendrier CESAR absent de la reponse HTTP".to_owned())?;
+        .ok_or_else(|| "calendrier CESAR absent de la réponse HTTP".to_owned())?;
     let incomplete = ATTRIBUTES
         .iter()
         .any(|name| attributes.get(*name).is_none_or(String::is_empty));
@@ -340,7 +340,7 @@ mod tests {
     fn refuse_les_pages_inattendues() {
         assert_eq!(
             calendar_signal("<html></html>", date!(2026 - 11 - 16)),
-            Err("calendrier CESAR absent de la reponse HTTP".to_owned())
+            Err("calendrier CESAR absent de la réponse HTTP".to_owned())
         );
         let incomplete = page("[]", r#"{"uuid":"e"}"#, "60", "");
         assert_eq!(

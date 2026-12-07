@@ -96,7 +96,7 @@ pub async fn wait_visible(
         if Instant::now() >= deadline {
             let url = current_url(page).await;
             return Err(BrowserError::new(format!(
-                "element introuvable apres {} ms sur {url} : {}",
+                "élément introuvable après {} ms sur {url} : {}",
                 timeout.as_millis(),
                 selectors.join(" | ")
             )));
@@ -131,7 +131,7 @@ pub(crate) async fn wait_interactive(page: &Page, timeout: Duration) -> Result<(
         }
         if Instant::now() >= deadline {
             return Err(BrowserError::new(
-                "page CESAR toujours en chargement apres 45 s",
+                "page CESAR toujours en chargement après 45 s",
             ));
         }
         tokio::time::sleep(POLL_INTERVAL).await;
@@ -160,7 +160,7 @@ pub async fn set_session_cookie(
         .build()
         .map_err(|error| BrowserError::new(format!("cookie de session invalide : {error}")))?;
     page.set_cookie(cookie).await.map_err(|error| {
-        BrowserError::new(format!("injection du cookie de session refusee : {error}"))
+        BrowserError::new(format!("injection du cookie de session refusée : {error}"))
     })?;
     Ok(())
 }
@@ -187,7 +187,7 @@ pub async fn wait_url_not(
         }
         if Instant::now() >= deadline {
             return Err(BrowserError::new(format!(
-                "la connexion CESAR n'a pas quitte {fragment} apres {} s",
+                "la connexion CESAR n'a pas quitté {fragment} après {} s",
                 timeout.as_secs()
             )));
         }

@@ -147,12 +147,12 @@ fn add_diagnostics(
         );
         archive
             .start_file(name, options)
-            .map_err(|error| format!("entree de diagnostic impossible : {error}"))?;
+            .map_err(|error| format!("entrée de diagnostic impossible : {error}"))?;
         let bytes = fs::read(&path)
             .map_err(|error| format!("lecture de diagnostic impossible : {error}"))?;
         archive
             .write_all(&bytes)
-            .map_err(|error| format!("ecriture de diagnostic impossible : {error}"))?;
+            .map_err(|error| format!("écriture de diagnostic impossible : {error}"))?;
         total += metadata.len();
     }
     Ok(())

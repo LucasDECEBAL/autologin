@@ -96,7 +96,7 @@ pub fn save_channel(path: &Path, channel: &str) -> Result<Config, ConfigError> {
 
 #[allow(clippy::needless_pass_by_value)]
 fn io_error(error: std::io::Error) -> ConfigError {
-    ConfigError(format!("ecriture de la configuration impossible : {error}"))
+    ConfigError(format!("écriture de la configuration impossible : {error}"))
 }
 
 /// Verrou exclusif sur `<config>.lock`, relache a la destruction.
@@ -287,7 +287,7 @@ mod tests {
     fn save_channel_preserve_les_commentaires() {
         let dir = directory("channel-comments");
         let path = dir.join("config.toml");
-        let text = "# Configuration CheckMate\n[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"eleve\"\npassword = \"secret\"\n\n# Reglages de surveillance\n[watcher]\npoll_interval = 30 # intervalle court\n\n[updates]\nchannel = \"stable\" # canal par defaut\n";
+        let text = "# Configuration CheckMate\n[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"élève\"\npassword = \"secret\"\n\n# Reglages de surveillance\n[watcher]\npoll_interval = 30 # intervalle court\n\n[updates]\nchannel = \"stable\" # canal par défaut\n";
         fs::write(&path, text).expect("ecriture");
         let config = save_channel(&path, "beta").expect("canal");
         assert_eq!(config.updates.channel, "beta");
@@ -295,7 +295,7 @@ mod tests {
         assert!(saved.contains("# Configuration CheckMate"));
         assert!(saved.contains("# Reglages de surveillance"));
         assert!(saved.contains("# intervalle court"));
-        assert!(saved.contains("# canal par defaut"));
+        assert!(saved.contains("# canal par défaut"));
         assert!(saved.contains("channel = \"beta\""));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -304,13 +304,13 @@ mod tests {
     fn save_preserve_les_commentaires() {
         let dir = directory("save-comments");
         let path = dir.join("config.toml");
-        let text = "# Mon commentaire en tete\n[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"eleve\"\npassword = \"secret\"\n\n# Frequence de surveillance\n[watcher]\npoll_interval = 30 # rapide\n";
+        let text = "# Mon commentaire en tête\n[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"élève\"\npassword = \"secret\"\n\n# Frequence de surveillance\n[watcher]\npoll_interval = 30 # rapide\n";
         fs::write(&path, text).expect("ecriture");
         let mut config = load_with(&path, false).expect("lecture");
         config.watcher.poll_interval = 60;
         save(&path, &config, Some("secret"), None).expect("ecriture");
         let saved = fs::read_to_string(&path).expect("lecture");
-        assert!(saved.contains("# Mon commentaire en tete"));
+        assert!(saved.contains("# Mon commentaire en tête"));
         assert!(saved.contains("# Frequence de surveillance"));
         assert!(saved.contains("# rapide"));
         assert!(saved.contains("poll_interval = 60"));

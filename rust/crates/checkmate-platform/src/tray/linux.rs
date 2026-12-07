@@ -153,7 +153,7 @@ pub fn start(initial: TrayState, events: Sender<TrayEvent>) -> Result<TrayHandle
         Err(error) => {
             let _ = command_tx.send(Command::Shutdown);
             Err(TrayError::unavailable(format!(
-                "enregistrement D-Bus sans reponse : {error}"
+                "enregistrement D-Bus sans réponse : {error}"
             )))
         }
     }

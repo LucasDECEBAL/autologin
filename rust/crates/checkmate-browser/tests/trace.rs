@@ -123,7 +123,7 @@ async fn rejoue_les_points_et_mesure_l_encre() {
         .expect("clic");
     tokio::time::sleep(Duration::from_millis(200)).await;
     let ink = trace::diff(&canvas).await.expect("mesure").expect("encre");
-    assert!(ink.incomplete(), "un clic doit etre refuse : {ink:?}");
+    assert!(ink.incomplete(), "un clic doit être refusé : {ink:?}");
 
     session.close().await;
     let _ = std::fs::remove_dir_all(&directory);

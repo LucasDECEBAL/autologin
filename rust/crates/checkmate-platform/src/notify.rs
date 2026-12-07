@@ -156,7 +156,7 @@ fn build(notice: &Notice) -> Notification {
 
 fn unavailable(notice: &Notice, reason: &str) -> NotifyOutcome {
     crate::log::warn(&format!(
-        "service de notification indisponible ({reason}), repli sur une fenetre"
+        "service de notification indisponible ({reason}), repli sur une fenêtre"
     ));
     if show_dialog(&notice.title, &notice.body) {
         return NotifyOutcome::FallbackShown;
@@ -333,7 +333,7 @@ fn show_dialog(title: &str, body: &str) -> bool {
     use std::process::{Command, Stdio};
 
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        crate::log::warn("aucun affichage disponible pour la fenetre de confirmation");
+        crate::log::warn("aucun affichage disponible pour la fenêtre de confirmation");
         return false;
     }
     let attempts: [(&str, Vec<&str>); 3] = [

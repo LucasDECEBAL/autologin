@@ -162,7 +162,7 @@ impl Backend for NativeBackend {
                 ) {
                     return Err(ApiError::Rejected {
                         status: 500,
-                        message: "notification impossible sur ce systeme".to_owned(),
+                        message: "notification impossible sur ce système".to_owned(),
                     });
                 }
                 Ok(ActionResult {
@@ -185,7 +185,7 @@ impl Backend for NativeBackend {
                     })?;
                 Ok(ActionResult {
                     ok: true,
-                    message: Some("Creneau marque signe a la main.".to_owned()),
+                    message: Some("Créneau marqué signé à la main.".to_owned()),
                     ..Default::default()
                 })
             }
@@ -293,11 +293,11 @@ impl Backend for NativeBackend {
                 }
                 command.spawn().map_err(|error| ApiError::Rejected {
                     status: 500,
-                    message: format!("lancement de la mise a jour impossible : {error}"),
+                    message: format!("lancement de la mise à jour impossible : {error}"),
                 })?;
                 Ok(ActionResult {
                     ok: true,
-                    message: Some("Installation de la mise a jour lancee.".to_owned()),
+                    message: Some("Installation de la mise à jour lancée.".to_owned()),
                     ..Default::default()
                 })
             }
@@ -317,7 +317,7 @@ impl Backend for NativeBackend {
                         ok: true,
                         available: Some(false),
                         channel: Some(channel.clone()),
-                        message: Some(format!("CheckMate {} est a jour.", checkmate_core::VERSION)),
+                        message: Some(format!("CheckMate {} est à jour.", checkmate_core::VERSION)),
                         ..Default::default()
                     });
                 };
@@ -326,7 +326,7 @@ impl Backend for NativeBackend {
                         ok: true,
                         available: Some(false),
                         channel: Some(channel.clone()),
-                        message: Some(format!("CheckMate {} est a jour.", checkmate_core::VERSION)),
+                        message: Some(format!("CheckMate {} est à jour.", checkmate_core::VERSION)),
                         ..Default::default()
                     });
                 }

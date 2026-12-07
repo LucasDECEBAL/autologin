@@ -331,7 +331,7 @@ fn sequence(values: &[String], message: &str) -> Result<Vec<String>, ScheduleErr
 
 /// Lit et trie une liste de plages, en refusant les chevauchements.
 pub fn parse_windows(values: &[String]) -> Result<Vec<Window>, ScheduleError> {
-    let message = "windows doit etre une liste non vide de plages HH:MM-HH:MM";
+    let message = "windows doit être une liste non vide de plages HH:MM-HH:MM";
     let items = sequence(values, message)?;
     let mut windows = items
         .iter()
@@ -362,7 +362,7 @@ pub fn day_index(value: &str) -> u8 {
 
 /// Lit et trie une liste de jours.
 pub fn parse_days(values: &[String]) -> Result<Vec<u8>, ScheduleError> {
-    let items = sequence(values, "days doit etre une liste non vide de jours")?;
+    let items = sequence(values, "days doit être une liste non vide de jours")?;
     let mut days = Vec::new();
     for item in items {
         let index = day_index(&item);

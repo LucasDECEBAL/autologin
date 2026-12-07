@@ -269,7 +269,7 @@ mod tests {
             unescape_entities("a&amp;b&quot;c&#39;d&#x2F;e"),
             "a&b\"c'd/e"
         );
-        assert_eq!(unescape_entities("sans entite"), "sans entite");
+        assert_eq!(unescape_entities("sans entité"), "sans entité");
         assert_eq!(
             unescape_entities("inconnue &wat; garde"),
             "inconnue &wat; garde"

@@ -47,7 +47,7 @@ pub fn run(config_path: Option<PathBuf>) -> i32 {
                 failures += 1;
             }
             if failures >= MAX_FAILURES {
-                checkmate_platform::log::warn("moteur muet, arret de l'icone");
+                checkmate_platform::log::warn("moteur muet, arrêt de l'icone");
                 break;
             }
             next_poll = Instant::now() + Duration::from_secs(REFRESH_SECONDS);

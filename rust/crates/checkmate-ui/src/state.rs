@@ -630,12 +630,12 @@ impl AppState {
                 action,
                 title: match action {
                     ActionKind::Quit => "Quitter CheckMate ?".to_owned(),
-                    ActionKind::MarkSigned => "Marquer le creneau comme signe ?".to_owned(),
-                    _ => "Installer la mise a jour ?".to_owned(),
+                    ActionKind::MarkSigned => "Marquer le créneau comme signé ?".to_owned(),
+                    _ => "Installer la mise à jour ?".to_owned(),
                 },
                 body: match action {
                     ActionKind::Quit => {
-                        "La surveillance s'arrete jusqu'au prochain demarrage.".to_owned()
+                        "La surveillance s'arrete jusqu'au prochain démarrage.".to_owned()
                     }
                     ActionKind::MarkSigned => {
                         "A utiliser seulement si tu as deja signe sur CESAR. \

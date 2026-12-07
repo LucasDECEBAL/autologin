@@ -181,7 +181,7 @@ pub fn start(initial: TrayState, events: Sender<TrayEvent>) -> Result<TrayHandle
             Err(TrayError::unavailable(message))
         }
         Err(error) => Err(TrayError::unavailable(format!(
-            "zone de notification sans reponse : {error}"
+            "zone de notification sans réponse : {error}"
         ))),
     }
 }

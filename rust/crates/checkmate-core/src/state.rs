@@ -187,7 +187,7 @@ impl State {
     /// Marque un creneau termine, avec un motif valide.
     pub fn mark_window(&mut self, key: &str, now: f64, reason: &str) -> Result<(), String> {
         if !WINDOW_REASONS.contains(&reason) {
-            return Err("motif de creneau inconnu".to_owned());
+            return Err("motif de créneau inconnu".to_owned());
         }
         self.windows.insert(key.to_owned(), now);
         self.window_reasons

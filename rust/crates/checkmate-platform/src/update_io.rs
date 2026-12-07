@@ -53,12 +53,12 @@ pub fn download(client: &Http, url: &str, destination: &Path) -> Result<PathBuf,
     }
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)
-            .map_err(|error| UpdateError(format!("dossier de telechargement : {error}")))?;
+            .map_err(|error| UpdateError(format!("dossier de téléchargement : {error}")))?;
     }
     let mut file = fs::File::create(destination)
-        .map_err(|error| UpdateError(format!("ecriture du paquet impossible : {error}")))?;
+        .map_err(|error| UpdateError(format!("écriture du paquet impossible : {error}")))?;
     file.write_all(&body)
-        .map_err(|error| UpdateError(format!("ecriture du paquet impossible : {error}")))?;
+        .map_err(|error| UpdateError(format!("écriture du paquet impossible : {error}")))?;
     Ok(destination.to_path_buf())
 }
 
@@ -146,7 +146,7 @@ fn write_script(archive: &Path, cleanup: &Path) -> Result<PathBuf, UpdateError> 
         &path,
         linux_script(archive, cleanup, crate::autostart::UNIT_NAME),
     )
-    .map_err(|error| UpdateError(format!("ecriture du script impossible : {error}")))?;
+    .map_err(|error| UpdateError(format!("écriture du script impossible : {error}")))?;
     restrict_mode(&path, 0o700);
     Ok(path)
 }
@@ -210,7 +210,7 @@ fn spawn_systemd(script: &Path) -> bool {
         "--collect",
         "--quiet",
         &format!("--unit={unit}"),
-        "--description=Installation d'une mise a jour CheckMate",
+        "--description=Installation d'une mise à jour CheckMate",
         "--setenv=CHECKMATE_UPDATE_DETACHED=1",
         "/bin/bash",
         &script.to_string_lossy(),
@@ -258,21 +258,21 @@ fn install_windows(archive: &Path) -> Result<(), UpdateError> {
 #[cfg(not(target_os = "windows"))]
 fn install_windows(_archive: &Path) -> Result<(), UpdateError> {
     Err(UpdateError(
-        "mise a jour automatique indisponible sur ce systeme".to_owned(),
+        "mise à jour automatique indisponible sur ce système".to_owned(),
     ))
 }
 
 /// Lance l'installation en arriere-plan puis rend la main.
 pub fn install(archive: &Path, cleanup: Option<&Path>) -> Result<(), UpdateError> {
     if !archive.is_file() {
-        return Err(UpdateError("paquet de mise a jour introuvable".to_owned()));
+        return Err(UpdateError("paquet de mise à jour introuvable".to_owned()));
     }
     if cfg!(target_os = "windows") {
         return install_windows(archive);
     }
     if !cfg!(target_os = "linux") {
         return Err(UpdateError(
-            "mise a jour automatique indisponible sur ce systeme".to_owned(),
+            "mise à jour automatique indisponible sur ce système".to_owned(),
         ));
     }
     let cleanup = cleanup.unwrap_or(archive.parent().unwrap_or(archive));
@@ -293,7 +293,7 @@ pub fn prepare(
     let policy = update_policy(checkmate_core::VERSION, &config.updates.channel, &releases);
     let release = policy.install_target().cloned().ok_or_else(|| {
         UpdateError(format!(
-            "CheckMate {} est deja a jour",
+            "CheckMate {} est déjà à jour",
             checkmate_core::VERSION
         ))
     })?;

@@ -48,7 +48,7 @@ fn emulator(root: &Path, port: u16) -> Server {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("demarrage de l'emulateur");
+        .expect("démarrage de l'emulateur");
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {

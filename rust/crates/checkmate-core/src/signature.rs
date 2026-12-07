@@ -124,7 +124,7 @@ pub fn parse(value: &Value) -> Result<Vec<SignaturePoint>, SignatureError> {
         .or_else(|| value.get("points"))
         .unwrap_or(value)
         .as_array()
-        .ok_or_else(|| SignatureError("la signature doit etre une liste de points".to_owned()))?;
+        .ok_or_else(|| SignatureError("la signature doit être une liste de points".to_owned()))?;
     let points = list
         .iter()
         .map(parse_point)
@@ -147,7 +147,7 @@ fn coordinate(value: &Value, name: &str) -> Result<f32, SignatureError> {
     let raw = value
         .get(name)
         .and_then(Value::as_f64)
-        .ok_or_else(|| SignatureError("point sans coordonnees x/y numeriques".to_owned()))?;
+        .ok_or_else(|| SignatureError("point sans coordonnees x/y numériques".to_owned()))?;
     if !raw.is_finite() {
         return Err(SignatureError(
             "coordonnees non finies dans la signature".to_owned(),
@@ -180,7 +180,7 @@ fn require_extent(points: &[SignaturePoint]) -> Result<(), SignatureError> {
     let (width, height) = extent(points);
     if width.max(height) < MIN_EXTENT {
         return Err(SignatureError(
-            "la signature est un point : redessine-la en deplacant la souris".to_owned(),
+            "la signature est un point : redessine-la en déplaçant la souris".to_owned(),
         ));
     }
     Ok(())

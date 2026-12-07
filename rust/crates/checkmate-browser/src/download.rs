@@ -243,7 +243,7 @@ fn stream(
         written = 0;
     } else if status != 206 && !(status == 416 && offset > 0) {
         return Err(BrowserError::new(format!(
-            "telechargement Chromium {} refuse (HTTP {status}). Reessayer plus tard.",
+            "téléchargement Chromium {} refusé (HTTP {status}). Réessayer plus tard.",
             release.version
         )));
     }
