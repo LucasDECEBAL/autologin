@@ -30,6 +30,16 @@ pub struct SignatureHandlers<S, D, U> {
 }
 
 /// En-tete commun.
+/// Logo CheckMate embarque, partage avec le README et les installeurs.
+const LOGO_PNG: &[u8] = include_bytes!("../../../../watcher/assets/checkmate.png");
+
+fn logo() -> gpui::Img {
+    gpui::img(std::sync::Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Png,
+        LOGO_PNG.to_vec(),
+    )))
+}
+
 pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
     let version = state.status.ready().map_or_else(
         || checkmate_core::VERSION.to_owned(),
@@ -59,18 +69,7 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
                 .flex()
                 .items_center()
                 .gap(theme.spacing.md)
-                .child(
-                    div()
-                        .size(px(36.0))
-                        .rounded(theme.radius_sm())
-                        .bg(theme.accent)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(22.0))
-                        .text_color(theme.on_accent)
-                        .child("♟"),
-                )
+                .child(logo().size(px(36.0)))
                 .child(
                     div()
                         .flex()
