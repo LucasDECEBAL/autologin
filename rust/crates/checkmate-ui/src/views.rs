@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use checkmate_core::actions::ActionKind;
-use checkmate_core::setup::{DAYS, SetupStep, SignaturePoint};
+use checkmate_core::setup::{DAYS, PointKind, SetupStep, SignaturePoint};
 use checkmate_core::status::StatusSnapshot;
 use checkmate_core::timefmt;
 
@@ -1007,9 +1007,12 @@ where
     U: Fn(&MouseUpEvent, &mut gpui::Window, &mut App) + 'static,
 {
     let pad_focused = state.focus == FocusId::SignatureConfirm;
+    let trace = state.form.signature.clone();
+    let color = theme.accent;
     div()
         .id("signature-pad")
         .debug_selector(|| "signature-pad".to_owned())
+        .relative()
         .flex()
         .items_center()
         .justify_center()
@@ -1027,6 +1030,19 @@ where
         .text_size(px(13.0))
         .when(state.form.signature.is_empty(), |pad| {
             pad.child("Dessine ici")
+        })
+        .when(!trace.is_empty(), |pad| {
+            pad.child(
+                gpui::canvas(
+                    move |bounds, _, _| (bounds, trace.clone()),
+                    move |_, (bounds, trace), window, _| {
+                        let offset = gpui::point(-bounds.origin.x, -bounds.origin.y);
+                        paint_trace(window, offset, &trace, color);
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
         })
         .on_mouse_down(gpui::MouseButton::Left, handlers.start)
         .on_mouse_move(handlers.draw)
@@ -1072,6 +1088,18 @@ fn signature_tools(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateAp
                 this.import_signature_action(window, cx);
             })),
         )
+        .child(
+            components::button(
+                theme,
+                "signature-browse",
+                "Parcourir...",
+                ButtonKind::Secondary,
+                true,
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.browse_signature_action(cx);
+            })),
+        )
 }
 
 fn signature_buttons(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
@@ -1088,6 +1116,42 @@ fn signature_buttons(state: &AppState, theme: &Theme, cx: &mut Context<Checkmate
 
 fn signature_preview(state: &AppState, theme: &Theme) -> Div {
     trace_canvas(&state.form.signature, theme, "Aperçu de la signature", None)
+}
+
+/// Dessine un trace en respectant les leves de crayon (`Start`/`End`).
+fn paint_trace(
+    window: &mut gpui::Window,
+    offset: gpui::Point<gpui::Pixels>,
+    points: &[SignaturePoint],
+    color: gpui::Rgba,
+) {
+    let place =
+        |point: &SignaturePoint| gpui::point(px(point.x) + offset.x, px(point.y) + offset.y);
+    let mut path = gpui::PathBuilder::stroke(px(2.0));
+    let mut drawing = false;
+    for point in points {
+        let position = place(point);
+        match point.kind {
+            PointKind::Start => {
+                path.move_to(position);
+                drawing = true;
+            }
+            PointKind::End => {
+                if drawing {
+                    path.line_to(position);
+                }
+                drawing = false;
+            }
+            PointKind::Move => {
+                if drawing {
+                    path.line_to(position);
+                }
+            }
+        }
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
 }
 
 fn trace_canvas(
@@ -1131,20 +1195,7 @@ fn trace_canvas(
                             visible.max(1)
                         });
                         let points = &points[..visible.min(points.len())];
-                        let Some(first) = points.first() else {
-                            return;
-                        };
-                        let origin = bounds.origin;
-                        let place =
-                            |(x, y): (f32, f32)| gpui::point(origin.x + px(x), origin.y + px(y));
-                        let mut path = gpui::PathBuilder::stroke(px(2.0));
-                        path.move_to(place(*first));
-                        for point in &points[1..] {
-                            path.line_to(place(*point));
-                        }
-                        if let Ok(path) = path.build() {
-                            window.paint_path(path, color);
-                        }
+                        paint_trace(window, bounds.origin, points, color);
                     },
                 )
                 .absolute()
@@ -1957,6 +2008,9 @@ fn counters_line(status: &StatusSnapshot) -> String {
 /// Points utilises par les tests d'apercu.
 pub fn preview_points(points: &[SignaturePoint]) -> Vec<(f32, f32)> {
     signature::fit_points(points, signature::PREVIEW_WIDTH, signature::PREVIEW_HEIGHT)
+        .into_iter()
+        .map(|point| (point.x, point.y))
+        .collect()
 }
 
 #[cfg(test)]
