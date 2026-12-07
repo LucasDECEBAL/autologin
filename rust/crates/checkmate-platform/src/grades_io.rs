@@ -384,24 +384,51 @@ fn send_pending(
 }
 
 /// Lit la page des notes, en ouvrant la session CESAR si besoin.
+///
+/// Quand `[grades] grade_scale` est renseigne, la categorie correspondante est
+/// selectionnee via l'action Live `changeGradeScale` avant la lecture.
 pub fn fetch_page(config: &Config, session: &mut Option<CesarHttp>) -> Result<String, String> {
     if session.is_none() {
         *session = Some(CesarHttp::open(config).map_err(|error| error.0)?);
     }
-    let result = session
+    let page = {
+        let active = session
+            .as_mut()
+            .ok_or_else(|| "session CESAR indisponible".to_owned())?;
+        match active.grades(&config.grades.path) {
+            Ok(page) => page.body,
+            Err(error) => {
+                *session = None;
+                return Err(error.0);
+            }
+        }
+    };
+    let filter = config.grades.grade_scale.trim();
+    if filter.is_empty() {
+        return Ok(page);
+    }
+    let component = grades::grade_scale_component(&page)
+        .ok_or_else(|| "composant de notes CESAR absent".to_owned())?;
+    let needle = filter.to_uppercase();
+    let tab = component
+        .tabs
+        .iter()
+        .find(|tab| tab.label.to_uppercase().contains(&needle))
+        .ok_or_else(|| format!("categorie de notes « {filter} » introuvable sur CESAR"))?
+        .clone();
+    if tab.active {
+        return Ok(page);
+    }
+    let payload = grades::grade_scale_payload(&component.props, &tab.id)
+        .ok_or_else(|| "instantane de notes CESAR invalide".to_owned())?;
+    let active = session
         .as_mut()
-        .ok_or_else(|| "session CESAR indisponible".to_owned())
-        .and_then(|active| {
-            active
-                .grades(&config.grades.path)
-                .map(|page| page.body)
-                .map_err(|error| error.0)
-        });
-    match result {
-        Ok(body) => Ok(body),
+        .ok_or_else(|| "session CESAR indisponible".to_owned())?;
+    match active.change_grade_scale(&config.grades.path, &payload) {
+        Ok(response) => Ok(response.body),
         Err(error) => {
             *session = None;
-            Err(error)
+            Err(error.0)
         }
     }
 }

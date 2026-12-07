@@ -81,6 +81,9 @@ slot_interval = 7200
 outside_interval = 10800
 # Page CESAR personnelle des notes. Ne pas pointer vers une page de classe.
 path = "/mes-notes"
+# Categorie de notes a suivre (filtre sur le libelle de l'onglet CESAR).
+# Vide = categorie actuellement active sur CESAR. Exemple : "PARIS".
+grade_scale = ""
 # true = notifier aussi les notes deja presentes au premier lancement.
 notify_existing = false
 

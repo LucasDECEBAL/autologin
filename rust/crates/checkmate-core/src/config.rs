@@ -237,6 +237,7 @@ pub struct GradesConfig {
     pub outside_interval: i64,
     pub slot_interval: i64,
     pub path: String,
+    pub grade_scale: String,
     pub notify_existing: bool,
 }
 
@@ -334,6 +335,7 @@ pub fn default_config(paths: &DefaultPaths, version: &str) -> Config {
             outside_interval: 10_800,
             slot_interval: 7_200,
             path: crate::grades::DEFAULT_PATH.to_owned(),
+            grade_scale: String::new(),
             notify_existing: false,
         },
         selectors: Selectors::defaults(),
@@ -760,6 +762,7 @@ fn load_grades(root: &toml::Table) -> Result<GradesConfig, ConfigError> {
         path: text(raw, "path", crate::grades::DEFAULT_PATH)
             .trim()
             .to_owned(),
+        grade_scale: text(raw, "grade_scale", "").trim().to_owned(),
         notify_existing: boolean(raw, "notify_existing", false)?,
     })
 }
@@ -781,6 +784,11 @@ fn validate_grades(grades: &GradesConfig) -> Result<(), ConfigError> {
     if grades.path.starts_with("//") || grades.path.split('/').any(|part| part == "..") {
         return Err(ConfigError::new(
             "[grades] path ne doit pas commencer par // ni contenir ..",
+        ));
+    }
+    if grades.grade_scale.chars().count() > 80 || grades.grade_scale.contains(['\n', '\r']) {
+        return Err(ConfigError::new(
+            "[grades] grade_scale doit rester court et sur une ligne",
         ));
     }
     Ok(())
@@ -1064,6 +1072,10 @@ pub fn config_to_toml(
             ),
             ("path", toml::Value::String(config.grades.path.clone())),
             (
+                "grade_scale",
+                toml::Value::String(config.grades.grade_scale.clone()),
+            ),
+            (
                 "notify_existing",
                 toml::Value::Boolean(config.grades.notify_existing),
             ),
@@ -1300,6 +1312,7 @@ fn patch_grades(doc: &mut toml_edit::DocumentMut, config: &Config) {
     set_int(table, "outside_interval", config.grades.outside_interval);
     set_int(table, "slot_interval", config.grades.slot_interval);
     set_string(table, "path", &config.grades.path);
+    set_string(table, "grade_scale", &config.grades.grade_scale);
     set_bool(table, "notify_existing", config.grades.notify_existing);
     remove_key(table, "poll_interval");
 }
@@ -1399,6 +1412,7 @@ mod tests {
         assert_eq!(config.grades.outside_interval, 10_800);
         assert_eq!(config.grades.slot_interval, 7_200);
         assert_eq!(config.grades.path, "/mes-notes");
+        assert_eq!(config.grades.grade_scale, "");
         assert!(!config.grades.notify_existing);
     }
 
@@ -1410,6 +1424,13 @@ mod tests {
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"mes-notes\"")).is_err());
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"/../admin\"")).is_err());
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"//admin\"")).is_err());
+        assert!(
+            load(&format!(
+                "{MINIMAL}[grades]\ngrade_scale = \"{}...\"",
+                "x".repeat(90)
+            ))
+            .is_err()
+        );
     }
 
     #[test]
@@ -1504,6 +1525,7 @@ mod tests {
         config.grades.outside_interval = 3600;
         config.grades.slot_interval = 1800;
         config.grades.path = "/notes".to_owned();
+        config.grades.grade_scale = "PARIS".to_owned();
         config.grades.notify_existing = true;
         config.updates.channel = "beta".to_owned();
         let text = config_to_toml_string(&config, Some("secret"), None);

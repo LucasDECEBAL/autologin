@@ -101,6 +101,14 @@ l'émargement. Quand CESAR rend des tableaux, il extrait les lignes, la colonne
 accordéons, il lit les blocs `Moyenne :` associés au titre UV/matière, ignore
 `Moyenne du groupe` et les états vides « Aucune note pour cette matière ».
 
+Quand CESAR expose plusieurs catégories de notes (grade scales), les onglets
+Live sont lus dans la page. Si `[grades] grade_scale` est renseigné, CheckMate
+envoie l'action `changeGradeScale` au composant `StudentGradeScalesComponent`
+avec les propriétés et le checksum de la page, puis lit le fragment renvoyé.
+Sans ce réglage, seule la catégorie active est lue. Les propriétés Live
+contiennent l'identifiant étudiant et les notes : elles restent en mémoire et ne
+sont jamais journalisées.
+
 L'instantané `grades` de `state.json` conserve les clés déjà vues et les 50
 dernières notes détectées. L'historique est exposé à l'interface native et
 rempli au premier passage sans notification. Les textes stockés sont bornés et

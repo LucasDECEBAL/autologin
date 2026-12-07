@@ -101,6 +101,100 @@ pub fn parse_grades(html: &str) -> Result<ParsedGrades, String> {
     })
 }
 
+/// Onglet de categorie de notes (grade scale) rendu par CESAR.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GradeScaleTab {
+    /// Libelle affiche, par exemple `2.28 PREPA CPI - PARIS`.
+    pub label: String,
+    /// Identifiant transmis a l'action `changeGradeScale`.
+    pub id: String,
+    /// Vrai si l'onglet est celui actuellement affiche.
+    pub active: bool,
+}
+
+/// Composant de notes et ses categories.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GradeScaleComponent {
+    /// Proprietes Live du composant, necessaires pour changer de categorie.
+    pub props: serde_json::Value,
+    /// Categories proposees par CESAR.
+    pub tabs: Vec<GradeScaleTab>,
+}
+
+/// Lit les onglets de categorie et les proprietes du composant de notes.
+///
+/// Les proprietes contiennent des identifiants de session et des notes : elles
+/// restent en memoire et ne doivent jamais etre journalisees.
+#[must_use]
+pub fn grade_scale_component(html: &str) -> Option<GradeScaleComponent> {
+    let props = html::elements(html)
+        .into_iter()
+        .find(|element| {
+            element
+                .attributes
+                .get("data-live-name-value")
+                .is_some_and(|value| value.eq_ignore_ascii_case("StudentGradeScalesComponent"))
+        })?
+        .attributes
+        .get("data-live-props-value")?
+        .clone();
+    let props = serde_json::from_str(&props).ok()?;
+    Some(GradeScaleComponent {
+        props,
+        tabs: grade_scale_tabs(html),
+    })
+}
+
+/// Construit la charge utile JSON d'un changement de categorie.
+#[must_use]
+pub fn grade_scale_payload(props: &serde_json::Value, id: &str) -> Option<String> {
+    serde_json::to_string(&serde_json::json!({
+        "props": props,
+        "updated": {},
+        "args": { "id": id },
+    }))
+    .ok()
+}
+
+fn grade_scale_tabs(html: &str) -> Vec<GradeScaleTab> {
+    let lowered = html.to_ascii_lowercase();
+    let mut tabs = Vec::new();
+    let mut cursor = 0;
+    while let Some(start) = find_tag(&lowered, "button", cursor, false) {
+        let Some(open) = opening_end(html, start) else {
+            break;
+        };
+        let Some(element) = html::elements(&html[start..open]).into_iter().next() else {
+            cursor = open;
+            continue;
+        };
+        let Some(close) = find_tag(&lowered, "button", open, true) else {
+            break;
+        };
+        let is_tab = element
+            .attributes
+            .get("data-live-action-param")
+            .is_some_and(|value| value == "changeGradeScale");
+        if is_tab
+            && let Some(id) = element.attributes.get("data-live-id-param")
+            && !id.is_empty()
+        {
+            let label = text_content(&html[open..close]);
+            if !label.is_empty() {
+                let active = element.attributes.get("class").is_some_and(|classes| {
+                    classes.split_whitespace().any(|class| class == "active")
+                });
+                tabs.push(GradeScaleTab {
+                    label,
+                    id: id.clone(),
+                    active,
+                });
+            }
+        }
+        cursor = close + "</button>".len();
+    }
+    tabs
+}
 /// Titre de notification adapte au nombre de notes.
 #[must_use]
 pub fn notification_title(count: usize) -> String {
@@ -1255,6 +1349,41 @@ mod tests {
         });
         let snapshot = GradeSnapshot::from_value(Some(&value));
         assert_eq!(snapshot.pending().len(), 0);
+    }
+
+    #[test]
+    fn lit_les_categories_de_notes_et_la_categorie_active() {
+        let html = r#"<div class="nav">
+            <button type="button" class="nav-link active" data-action="live#action"
+                data-live-action-param="changeGradeScale" data-live-id-param="id-cpi">
+                2.28 PREPA CPI
+            </button>
+            <button type="button" class="nav-link" data-action="live#action"
+                data-live-action-param="changeGradeScale" data-live-id-param="id-paris">
+                2.28 PREPA CPI - PARIS
+            </button>
+        </div>
+        <div data-live-name-value="StudentGradeScalesComponent"
+            data-live-props-value="{&quot;@checksum&quot;:&quot;abc&quot;,&quot;gradeScales&quot;:[&quot;id-cpi&quot;,&quot;id-paris&quot;]}">
+        </div>"#;
+        let component = grade_scale_component(html).expect("composant");
+        assert_eq!(component.tabs.len(), 2);
+        assert_eq!(component.tabs[0].label, "2.28 PREPA CPI");
+        assert!(component.tabs[0].active);
+        assert_eq!(component.tabs[1].label, "2.28 PREPA CPI - PARIS");
+        assert!(!component.tabs[1].active);
+        assert_eq!(component.tabs[1].id, "id-paris");
+        let payload = grade_scale_payload(&component.props, "id-paris").expect("payload");
+        assert!(payload.contains("\"id\":\"id-paris\""));
+        assert!(payload.contains("\"@checksum\":\"abc\""));
+    }
+
+    #[test]
+    fn refuse_une_categorie_absente_du_composant() {
+        let html = r#"<div data-live-name-value="StudentGradeScalesComponent"
+            data-live-props-value="{&quot;@checksum&quot;:&quot;abc&quot;}"></div>"#;
+        let component = grade_scale_component(html).expect("composant");
+        assert_eq!(component.tabs.len(), 0);
     }
 
     #[test]

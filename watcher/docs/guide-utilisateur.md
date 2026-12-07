@@ -146,9 +146,17 @@ slot_interval = 7200
 outside_interval = 10800
 # Page CESAR personnelle des notes. Ne pas pointer vers une page de classe.
 path = "/mes-notes"
+# Catégorie de notes à suivre (filtre sur le libellé de l'onglet CESAR).
+# Vide = catégorie actuellement active. Exemple : "PARIS".
+grade_scale = ""
 # true = notifier aussi les notes présentes au premier lancement.
 notify_existing = false
 ```
+
+Quand CESAR propose plusieurs catégories de notes (par exemple deux campus),
+`grade_scale` permet de n'en suivre qu'une. CheckMate sélectionne l'onglet
+correspondant avant de lire les notes ; sans ce réglage, il lit l'onglet
+actuellement affiché.
 
 Pour vérifier sans attendre :
 

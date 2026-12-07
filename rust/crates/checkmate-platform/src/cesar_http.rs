@@ -186,6 +186,43 @@ impl CesarHttp {
         self.get_authenticated(url)
     }
 
+    /// Change la categorie de notes (grade scale) sur le composant Live.
+    ///
+    /// Le corps renvoye est le fragment HTML du composant pour la categorie
+    /// demandee. La charge utile contient les proprietes privees du composant :
+    /// elle ne doit jamais etre journalisee.
+    pub fn change_grade_scale(
+        &mut self,
+        path: &str,
+        payload: &str,
+    ) -> Result<Fetched, TransportError> {
+        let url = format!(
+            "{}/_components/StudentGradeScalesComponent/changeGradeScale",
+            self.base_url
+        );
+        let headers = [
+            (
+                "Accept".to_owned(),
+                "application/vnd.live-component+html".to_owned(),
+            ),
+            ("X-Requested-With".to_owned(), "XMLHttpRequest".to_owned()),
+            ("X-Live-Url".to_owned(), path.to_owned()),
+        ];
+        let fields = [("data".to_owned(), payload.to_owned())];
+        let response = self.follow(Method::Post, url.clone(), Some(&fields), &headers)?;
+        response.check()?;
+        if !login::is_login_path(path_of(&response.url), &self.login_path) {
+            return Ok(response);
+        }
+        self.login()?;
+        let retried = self.follow(Method::Post, url, Some(&fields), &headers)?;
+        retried.check()?;
+        if login::is_login_path(path_of(&retried.url), &self.login_path) {
+            return Err(TransportError(login::EXPIRED_SESSION.to_owned()));
+        }
+        Ok(retried)
+    }
+
     fn get_authenticated(&mut self, url: String) -> Result<Fetched, TransportError> {
         let response = self.follow(Method::Get, url.clone(), None, &[])?;
         response.check()?;
@@ -227,12 +264,14 @@ impl CesarHttp {
             let path = path_of(&current).to_owned();
             let secure = current.starts_with("https://");
             let cookie = self.jar.header(&host, &path, secure);
+            let accepts = headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("accept"));
             let mut response = if let (Method::Post, Some(fields)) = (method, form) {
-                let mut request = self
-                    .agent
-                    .post(&current)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", ACCEPT);
+                let mut request = self.agent.post(&current).header("User-Agent", USER_AGENT);
+                if !accepts {
+                    request = request.header("Accept", ACCEPT);
+                }
                 if let Some(cookie) = cookie {
                     request = request.header("Cookie", &cookie);
                 }
@@ -243,11 +282,10 @@ impl CesarHttp {
                     .send_form(fields.iter().map(|(name, value)| (name, value)))
                     .map_err(|error| transport_reason(&error))?
             } else {
-                let mut request = self
-                    .agent
-                    .get(&current)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", ACCEPT);
+                let mut request = self.agent.get(&current).header("User-Agent", USER_AGENT);
+                if !accepts {
+                    request = request.header("Accept", ACCEPT);
+                }
                 if let Some(cookie) = cookie {
                     request = request.header("Cookie", &cookie);
                 }
