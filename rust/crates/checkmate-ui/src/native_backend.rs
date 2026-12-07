@@ -307,8 +307,10 @@ impl Backend for NativeBackend {
                             .stdin(std::process::Stdio::null())
                             .stdout(std::process::Stdio::null())
                             .stderr(std::process::Stdio::null());
-                        use std::os::windows::process::CommandExt;
-                        command.creation_flags(0x0800_0000);
+                        {
+                            use std::os::windows::process::CommandExt;
+                            command.creation_flags(0x0800_0000);
+                        }
                         let _ = command.spawn();
                     });
                 }
