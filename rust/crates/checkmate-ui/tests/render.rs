@@ -299,12 +299,11 @@ fn le_bouton_autostart_bascule_au_clic(cx: &mut TestAppContext) {
     let bounds = visual
         .debug_bounds("autostart-toggle")
         .expect("bascule absente");
-    let centre = bounds.origin
-        + gpui::point(
-            bounds.size.width / 2.0,
-            bounds.size.height / 2.0,
-        );
+    let centre = bounds.origin + gpui::point(bounds.size.width / 2.0, bounds.size.height / 2.0);
     visual.simulate_click(centre, Modifiers::default());
     let apres = view.read_with(&visual.cx, |app, _| app.state.form.autostart);
-    assert_ne!(avant, apres, "le clic n'a pas bascule le demarrage automatique");
+    assert_ne!(
+        avant, apres,
+        "le clic n'a pas bascule le demarrage automatique"
+    );
 }
