@@ -923,8 +923,17 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
     Application::new().run(move |cx: &mut App| {
         let mut window_app: Option<Entity<CheckmateApp>> = None;
         let spec = checkmate_platform::DASHBOARD_WINDOW;
+        let title = if setup {
+            "CheckMate - configuration"
+        } else {
+            "CheckMate"
+        };
         let options = WindowOptions {
             app_id: Some(checkmate_platform::APP_ID.to_owned()),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(title.into()),
+                ..gpui::TitlebarOptions::default()
+            }),
             window_min_size: Some(gpui::Size {
                 width: gpui::px(to_f32(spec.min_width)),
                 height: gpui::px(to_f32(spec.min_height)),
@@ -932,11 +941,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             ..WindowOptions::default()
         };
         let window = cx.open_window(options, |window, cx| {
-            window.set_window_title(if setup {
-                "CheckMate - configuration"
-            } else {
-                "CheckMate"
-            });
+            window.set_window_title(title);
             let app = match config_path.clone() {
                 Some(path) => cx.new(|cx| {
                     CheckmateApp::with_backend(
