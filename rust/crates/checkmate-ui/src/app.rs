@@ -232,6 +232,9 @@ impl CheckmateApp {
                     Ok(response) => {
                         app.state.message = Some(response.display_message());
                         app.state.apply_action_result(kind, &response);
+                        if kind == ActionKind::CheckUpdate {
+                            app.state.propose_pending_update();
+                        }
                         if kind == ActionKind::Quit {
                             cx.quit();
                         } else if kind == ActionKind::DismissRelease {
