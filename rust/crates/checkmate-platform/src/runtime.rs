@@ -117,8 +117,17 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         .extra("grades")
         .and_then(|value| value.get("history"))
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+        .map_or_default(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    serde_json::from_value::<checkmate_core::status::GradeHistoryView>(
+                        entry.clone(),
+                    )
+                    .ok()
+                })
+                .collect::<Vec<_>>()
+        });
     let days: Vec<&str> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         .into_iter()
         .filter(|name| {
@@ -745,6 +754,7 @@ mod tests {
         });
         assert_eq!(value["grades_history"][0]["label"], "Maths");
         assert_eq!(value["grades_history"][0]["value"], "12/20");
+        assert!(value["grades_history"][0].get("notified").is_none());
         let _ = fs::remove_dir_all(&directory);
     }
 
