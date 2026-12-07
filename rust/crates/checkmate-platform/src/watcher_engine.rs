@@ -47,6 +47,12 @@ const SIGNATURE_TIMEOUT: Duration = Duration::from_mins(15);
 /// Il doit rester superieur a la duree normale d'un cycle de surveillance.
 const GRADES_RESUME_GAP_SECONDS: f64 = 300.0;
 
+/// Intervalle minimal entre deux notifications d'erreur de surveillance.
+///
+/// Les erreurs repetees restent journalisees et comptees, mais ne doivent pas
+/// produire une notification a chaque cycle.
+const ERROR_NOTIFY_COOLDOWN_SECONDS: f64 = 900.0;
+
 /// Point d'entree de la boucle. Rend le code de sortie du processus.
 #[allow(clippy::too_many_lines)]
 pub fn run(options: &Options, logger: &Logger) -> i32 {
@@ -735,7 +741,17 @@ fn fail(state: &mut StateStore, logger: &Logger, config: &Config, message: &str)
     let _ = state.increment("stats.errors", 1);
     record_error(state, message);
     logger.error("watcher", message);
-    notify(config, "Surveillance CESAR", message, NoticeUrgency::Normal);
+    let due = error_notification_due(state.meta("last_error_notify_at"), now());
+    if due {
+        notify(config, "Surveillance CESAR", message, NoticeUrgency::Normal);
+        let _ = state.set_meta("last_error_notify_at", now().to_string());
+    }
+}
+
+/// Vrai si une notification d'erreur peut etre envoyee sans boucle.
+fn error_notification_due(last: Option<&str>, now: f64) -> bool {
+    last.and_then(|value| value.parse::<f64>().ok())
+        .is_none_or(|at| now - at >= ERROR_NOTIFY_COOLDOWN_SECONDS)
 }
 
 fn record_error(state: &mut StateStore, message: &str) {
@@ -918,4 +934,24 @@ fn now_iso() -> String {
 fn format_moment(moment: PrimitiveDateTime) -> String {
     let pattern = format_description!("[day]/[month] [hour]:[minute]");
     moment.format(&pattern).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ERROR_NOTIFY_COOLDOWN_SECONDS, error_notification_due};
+
+    #[test]
+    fn les_erreurs_repetees_ne_notifient_pas_en_boucle() {
+        assert!(error_notification_due(None, 1_000.0));
+        assert!(error_notification_due(Some("invalide"), 1_000.0));
+        assert!(error_notification_due(Some("100"), 1_000.0));
+        assert!(!error_notification_due(
+            Some(&(1_000.0 - ERROR_NOTIFY_COOLDOWN_SECONDS + 1.0).to_string()),
+            1_000.0
+        ));
+        assert!(error_notification_due(
+            Some(&(1_000.0 - ERROR_NOTIFY_COOLDOWN_SECONDS).to_string()),
+            1_000.0
+        ));
+    }
 }

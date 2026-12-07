@@ -60,7 +60,7 @@ boucle toutes les poll_interval secondes
   |-- hors plage ou créneau terminé -> ferme la session et attend
   |-- ouvre la session HTTP CESAR si besoin
   |-- check() -> AttendanceSignal | None
-  |     erreur -> notification, compteur, nouvelle tentative au cycle suivant
+  |     erreur -> compteur, notification au plus toutes les 15 min, nouvelle tentative au cycle suivant
   |-- signal déjà traité (dedupe_ttl) -> ignorer
   |-- plan_signal() : dry-run, auto, ou confirmation utilisateur
   |     PRESENT -> sign
