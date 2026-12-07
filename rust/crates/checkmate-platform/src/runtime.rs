@@ -400,7 +400,7 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             let notice = notify::Notice::new("CheckMate", "Notification de test.");
             let outcome = notify::send(&notice);
             if matches!(outcome, notify::NotifyOutcome::Unavailable(_)) {
-                return Err((500, "notification impossible sur ce systeme".to_owned()));
+                return Err((500, "notification impossible sur ce système".to_owned()));
             }
             Ok(json!({
                 "status": "ok",
@@ -421,7 +421,7 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
                 "status": "ok",
                 "window": window,
                 "signed_at": now.iso(),
-                "message": "Creneau marque signe a la main."
+                "message": "Créneau marqué signé à la main."
             }))
         }
         "configure" => {
@@ -479,10 +479,10 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
             .map_err(|error| {
                 (
                     500,
-                    format!("lancement de la mise a jour impossible : {error}"),
+                    format!("lancement de la mise à jour impossible : {error}"),
                 )
             })?;
-            Ok(json!({"status": "ok", "message": "Installation de la mise a jour lancee."}))
+            Ok(json!({"status": "ok", "message": "Installation de la mise à jour lancée."}))
         }
         _ => Err((400, "action inconnue".to_owned())),
     }
@@ -500,7 +500,7 @@ fn check_update(context: &ActionContext) -> Result<Value, (u16, String)> {
             "status": "ok",
             "available": false,
             "channel": channel,
-            "message": format!("CheckMate {} est a jour.", checkmate_core::VERSION)
+            "message": format!("CheckMate {} est à jour.", checkmate_core::VERSION)
         }));
     };
     if latest.version <= current {
@@ -508,7 +508,7 @@ fn check_update(context: &ActionContext) -> Result<Value, (u16, String)> {
             "status": "ok",
             "available": false,
             "channel": channel,
-            "message": format!("CheckMate {} est a jour.", checkmate_core::VERSION)
+            "message": format!("CheckMate {} est à jour.", checkmate_core::VERSION)
         }));
     }
     Ok(json!({

@@ -228,7 +228,7 @@ impl ActionResult {
         match (&self.message, self.available) {
             (Some(message), _) if !message.is_empty() => message.clone(),
             (_, Some(true)) => "Mise a jour disponible.".to_owned(),
-            _ => "Action terminee.".to_owned(),
+            _ => "Action terminée.".to_owned(),
         }
     }
 }

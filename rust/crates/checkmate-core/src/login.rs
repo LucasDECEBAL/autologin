@@ -99,7 +99,7 @@ fn status_error(status: u16, retry_after: Option<&str>) -> String {
 /// Message quand CESAR renvoie encore le formulaire apres le POST.
 pub const REFUSED_LOGIN: &str = "identifiants CESAR refuses par le transport HTTP";
 /// Message quand l'etape CVEC ne se termine pas.
-pub const BLOCKED_CVEC: &str = "impossible de terminer l'etape CVEC";
+pub const BLOCKED_CVEC: &str = "impossible de terminer l'étape CVEC";
 /// Message quand le tableau de bord renvoie encore la connexion.
 pub const EXPIRED_SESSION: &str = "session HTTP CESAR expiree";
 

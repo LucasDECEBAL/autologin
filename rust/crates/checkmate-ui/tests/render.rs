@@ -153,7 +153,7 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     ] {
         assert!(
             visual.debug_bounds(selector).is_some(),
-            "bouton de parametres absent : {selector}"
+            "bouton de paramètres absent : {selector}"
         );
     }
     view.update(&mut visual.cx, |app, cx| {

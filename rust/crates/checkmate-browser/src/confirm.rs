@@ -87,7 +87,7 @@ pub async fn wait_confirmation(
         }
         if Instant::now() >= deadline {
             return Err(BrowserError::new(
-                "aucune confirmation affichee apres la signature",
+                "aucune confirmation affichée après la signature",
             ));
         }
     }

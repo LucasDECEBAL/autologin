@@ -242,7 +242,7 @@ async fn login(session: &BrowserSession, options: &SignOptions) -> Result<(), Br
         .map_err(|error| BrowserError::new(error.to_string()))?
         .click()
         .await
-        .map_err(|error| BrowserError::new(format!("bouton de connexion refuse : {error}")))?;
+        .map_err(|error| BrowserError::new(format!("bouton de connexion refusé : {error}")))?;
     session::wait_url_not(
         page,
         &options.config.cesar.login_path,
@@ -259,7 +259,7 @@ async fn fill(page: &Page, selector: &str, value: &str) -> Result<(), BrowserErr
     element
         .click()
         .await
-        .map_err(|error| BrowserError::new(format!("champ de connexion refuse : {error}")))?;
+        .map_err(|error| BrowserError::new(format!("champ de connexion refusé : {error}")))?;
     element
         .type_str(value)
         .await
@@ -305,7 +305,7 @@ async fn sign_canvas(
         .map_err(|error| BrowserError::new(error.to_string()))?
         .click()
         .await
-        .map_err(|error| BrowserError::new(format!("clic de confirmation refuse : {error}")))?;
+        .map_err(|error| BrowserError::new(format!("clic de confirmation refusé : {error}")))?;
     *after_confirmation = true;
     let confirmation = confirm::wait_confirmation(
         page,
@@ -382,7 +382,7 @@ async fn draw_checked(
     overlay::progress(page, 1.0).await?;
     if ink.is_none_or(|ink| ink.incomplete()) {
         return Err(BrowserError::new(
-            "la signature n'a pas ete prise par le canvas CESAR (trace reduit a un point ou a une ligne)",
+            "la signature n'a pas été prise par le canvas CESAR (trace réduit à un point ou à une ligne)",
         ));
     }
     Ok(())

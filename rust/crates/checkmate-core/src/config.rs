@@ -345,7 +345,7 @@ fn table<'a>(root: &'a toml::Table, name: &str) -> Result<&'a toml::Table, Confi
         None => Ok(empty_table()),
         Some(toml::Value::Table(table)) => Ok(table),
         Some(_) => Err(ConfigError::new(format!(
-            "[{name}] doit etre une table TOML"
+            "[{name}] doit être une table TOML"
         ))),
     }
 }
@@ -373,8 +373,8 @@ fn integer(table: &toml::Table, key: &str, default: i64) -> Result<i64, ConfigEr
         Some(toml::Value::String(value)) => value
             .trim()
             .parse::<i64>()
-            .map_err(|_| ConfigError::new(format!("[{key}] doit etre un entier"))),
-        Some(_) => Err(ConfigError::new(format!("[{key}] doit etre un entier"))),
+            .map_err(|_| ConfigError::new(format!("[{key}] doit être un entier"))),
+        Some(_) => Err(ConfigError::new(format!("[{key}] doit être un entier"))),
     }
 }
 
@@ -387,7 +387,7 @@ fn boolean(table: &toml::Table, key: &str, default: bool) -> Result<bool, Config
             value.trim().to_lowercase().as_str(),
             "" | "0" | "false" | "non" | "off"
         )),
-        Some(_) => Err(ConfigError::new(format!("[{key}] doit etre un booleen"))),
+        Some(_) => Err(ConfigError::new(format!("[{key}] doit être un booléen"))),
     }
 }
 
@@ -416,8 +416,8 @@ fn float(table: &toml::Table, key: &str, default: f64) -> Result<f64, ConfigErro
         Some(toml::Value::String(value)) => value
             .trim()
             .parse::<f64>()
-            .map_err(|_| ConfigError::new(format!("[{key}] doit etre un nombre"))),
-        Some(_) => Err(ConfigError::new(format!("[{key}] doit etre un nombre"))),
+            .map_err(|_| ConfigError::new(format!("[{key}] doit être un nombre"))),
+        Some(_) => Err(ConfigError::new(format!("[{key}] doit être un nombre"))),
     }
 }
 
@@ -550,13 +550,13 @@ fn selector_list(key: &str, raw: Option<&toml::Value>) -> Result<Vec<String>, Co
             .collect::<Vec<_>>(),
         Some(_) => {
             return Err(ConfigError::new(format!(
-                "selecteurs.{key} doit etre une liste de selecteurs CSS non vides"
+                "selecteurs.{key} doit être une liste de selecteurs CSS non vides"
             )));
         }
     };
     if values.is_empty() || values.iter().any(|item| item.trim().is_empty()) {
         return Err(ConfigError::new(format!(
-            "selecteurs.{key} doit etre une liste de selecteurs CSS non vides"
+            "selecteurs.{key} doit être une liste de selecteurs CSS non vides"
         )));
     }
     Ok(values
@@ -789,17 +789,17 @@ fn validate_watcher(watcher: &WatcherConfig) -> Result<(), ConfigError> {
     }
     if watcher.poll_interval < 10 {
         return Err(ConfigError::new(
-            "[watcher] poll_interval doit etre >= 10 secondes",
+            "[watcher] poll_interval doit être >= 10 secondes",
         ));
     }
     if watcher.confirm_timeout < 10 {
         return Err(ConfigError::new(
-            "[watcher] confirm_timeout doit etre >= 10 secondes",
+            "[watcher] confirm_timeout doit être >= 10 secondes",
         ));
     }
     if watcher.prompt_retry < 30 {
         return Err(ConfigError::new(
-            "[watcher] prompt_retry doit etre >= 30 secondes",
+            "[watcher] prompt_retry doit être >= 30 secondes",
         ));
     }
     Ok(())
@@ -1051,7 +1051,7 @@ pub fn set_updates_channel(root: &mut toml::Table, channel: &str) -> Result<(), 
         .entry("updates".to_owned())
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     let toml::Value::Table(table) = value else {
-        return Err(ConfigError::new("[updates] doit etre une table TOML"));
+        return Err(ConfigError::new("[updates] doit être une table TOML"));
     };
     table.insert("channel".to_owned(), toml::Value::String(channel));
     Ok(())
@@ -1077,7 +1077,7 @@ fn ensure_table<'a>(
     }
     doc[name]
         .as_table_mut()
-        .ok_or_else(|| ConfigError::new(format!("[{name}] doit etre une table TOML")))
+        .ok_or_else(|| ConfigError::new(format!("[{name}] doit être une table TOML")))
 }
 
 fn set_string(table: &mut toml_edit::Table, key: &str, value: &str) {
@@ -1409,13 +1409,13 @@ mod tests {
 
     #[test]
     fn patch_document_preserve_les_commentaires() {
-        let text = "# En-tete\n[cesar]\nbase_url = \"https://cesar.example.fr/\"\nusername = \"eleve\"\npassword = \"secret\"\n\n# Surveillance\n[watcher]\npoll_interval = 30 # personnalise\n";
+        let text = "# En-tête\n[cesar]\nbase_url = \"https://cesar.example.fr/\"\nusername = \"élève\"\npassword = \"secret\"\n\n# Surveillance\n[watcher]\npoll_interval = 30 # personnalise\n";
         let mut doc = text.parse::<toml_edit::DocumentMut>().expect("toml");
         let mut config = load(text).expect("config");
         config.watcher.poll_interval = 60;
         patch_toml_document(&mut doc, &config, Some("secret"), None);
         let saved = doc.to_string();
-        assert!(saved.contains("# En-tete"));
+        assert!(saved.contains("# En-tête"));
         assert!(saved.contains("# Surveillance"));
         assert!(saved.contains("# personnalise"));
         assert!(saved.contains("poll_interval = 60"));

@@ -328,7 +328,7 @@ impl CheckmateApp {
                         app.state.form = crate::state::FormState::from_setup(&setup);
                         if setup.has_signature {
                             app.state.message =
-                                Some("Une signature est deja enregistree.".to_owned());
+                                Some("Une signature est déjà enregistrée.".to_owned());
                         }
                         app.state.setup = Some(setup);
                         app.state.ensure_focus();
@@ -775,13 +775,13 @@ fn to_f32(value: u32) -> f32 {
 fn finish_message(response: &SetupResult) -> String {
     match response.autostart.as_deref() {
         Some("installed") => {
-            "Configuration terminee. Le demarrage automatique est actif.".to_owned()
+            "Configuration terminée. Le démarrage automatique est actif.".to_owned()
         }
         Some("failed") => {
-            "Configuration terminee, mais le demarrage automatique a echoue.".to_owned()
+            "Configuration terminée, mais le démarrage automatique à échoué.".to_owned()
         }
         Some("disabled") => {
-            "Configuration terminee. Le demarrage automatique est desactive.".to_owned()
+            "Configuration terminée. Le démarrage automatique est désactivé.".to_owned()
         }
         _ => response.message.clone(),
     }
@@ -947,7 +947,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             app
         });
         if let Err(error) = window {
-            eprintln!("fenetre indisponible : {error}");
+            eprintln!("fenêtre indisponible : {error}");
             cx.quit();
         }
         if let checkmate_platform::instance::Acquisition::Primary(guard) = instance

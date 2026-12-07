@@ -18,7 +18,7 @@ use crate::commands;
 #[command(
     name = "checkmate",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Surveillance et signature des emargements CESAR",
+    about = "Surveillance et signature des émargements CESAR",
     after_help = "Commandes de service : config, state, update, release-channel, notes, analytics, broadcast, selectors, support-bundle, credentials.",
     allow_external_subcommands = true,
     disable_help_subcommand = true,
@@ -308,7 +308,7 @@ fn mark_signed(args: &MarkSignedArgs) -> i32 {
     match store.mark_manual_signed(window.as_deref(), &now_iso()) {
         Ok(()) => {
             println!(
-                "creneau marque signe a la main : {}",
+                "créneau marqué signé à la main : {}",
                 window.as_deref().unwrap_or("aucun creneau")
             );
             0
@@ -367,7 +367,7 @@ fn migrate(args: &MigrateArgs) -> i32 {
 
 fn setup(args: &SetupArgs) -> i32 {
     let Some(binary) = checkmate_platform::ui_binary() else {
-        eprintln!("checkmate-ui introuvable a cote de l'executable.");
+        eprintln!("checkmate-ui introuvable à cote de l'executable.");
         return 1;
     };
     let mut command = std::process::Command::new(binary);

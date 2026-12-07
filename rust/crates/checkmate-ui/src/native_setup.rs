@@ -26,13 +26,13 @@ use crate::client::{ApiError, SetupBackend};
 
 const MAX_TEXT: usize = 300;
 const AUTOSTART_DISABLED: &str =
-    "Configuration enregistree. Le demarrage automatique est desactive.";
+    "Configuration enregistrée. Le démarrage automatique est désactivé.";
 const AUTOSTART_FAILED: &str = "Configuration enregistree, mais le demarrage automatique a echoue. \
      Tu peux lancer CheckMate depuis le menu Demarrer.";
 const AUTOSTART_WINDOWS: &str = "Configuration enregistree. Le demarrage automatique prendra effet a la \
      prochaine ouverture de session. Tu peux aussi lancer CheckMate depuis le \
      menu Demarrer.";
-const AUTOSTART_INSTALLED: &str = "Configuration enregistree et service redemarre.";
+const AUTOSTART_INSTALLED: &str = "Configuration enregistrée et service redémarré.";
 
 /// Backend de l'assistant, adosse au fichier de configuration local.
 #[derive(Debug, Clone)]
@@ -112,7 +112,7 @@ impl NativeSetup {
         config.cesar.password = String::new();
         self.persist(&config)?;
         Ok(result(match target {
-            StoreTarget::Keyring => "Identifiants enregistres dans le trousseau du systeme.",
+            StoreTarget::Keyring => "Identifiants enregistres dans le trousseau du système.",
             StoreTarget::Fallback => "Identifiants enregistres dans un fichier prive.",
         }))
     }
@@ -138,7 +138,7 @@ impl NativeSetup {
         let value = serde_json::to_value(payload)
             .map_err(|error| ApiError::Setup(format!("signature invalide : {error}")))?;
         let points = parse_points(&value)?;
-        self.store_signature(&points, "enregistree")
+        self.store_signature(&points, "enregistrée")
     }
 
     #[allow(clippy::needless_pass_by_value)]
@@ -185,7 +185,7 @@ impl NativeSetup {
                 Ok(result("Notification envoyee."))
             }
             NotifyOutcome::Unavailable(_) => Err(ApiError::Setup(
-                "notification impossible sur ce systeme".to_owned(),
+                "notification impossible sur ce système".to_owned(),
             )),
         }
     }
@@ -418,7 +418,7 @@ mod tests {
     fn enregistre_la_signature_au_format_python() {
         let (backend, root) = setup("signature");
         let message = backend.save_signature(&points()).expect("signature");
-        assert!(message.message.contains("Signature enregistree (2 points)"));
+        assert!(message.message.contains("Signature enregistrée (2 points)"));
         let state = backend.setup_state().expect("etat");
         assert!(state.has_signature);
         let _ = std::fs::remove_dir_all(root);

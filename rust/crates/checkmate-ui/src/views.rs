@@ -120,13 +120,13 @@ fn describe_focus(state: &AppState) -> String {
         FocusId::DashboardAction(action) => format!("focus : {}", action.label()),
         FocusId::OpenSettings => "focus : parametres".to_owned(),
         FocusId::SettingsReconfigure => "focus : reconfigurer".to_owned(),
-        FocusId::SettingsCheckUpdate => "focus : verifier les mises a jour".to_owned(),
+        FocusId::SettingsCheckUpdate => "focus : vérifier les mises à jour".to_owned(),
         FocusId::SettingsTestNotification => "focus : tester la notification".to_owned(),
         FocusId::SettingsOpenLogs => "focus : ouvrir les logs".to_owned(),
         FocusId::SettingsSupportBundle => "focus : archive de support".to_owned(),
         FocusId::SettingsQuit => "focus : quitter".to_owned(),
         FocusId::SupportProposal => "focus : signaler un probleme".to_owned(),
-        FocusId::Retry => "focus : Reessayer".to_owned(),
+        FocusId::Retry => "focus : Réessayer".to_owned(),
         FocusId::Channel(channel) => format!("focus : canal {channel}"),
         FocusId::Field(field) => format!("focus : {}", field_label(field)),
         FocusId::Next => "focus : Continuer".to_owned(),
@@ -141,7 +141,7 @@ fn describe_focus(state: &AppState) -> String {
         FocusId::ImportSignature => "focus : importer".to_owned(),
         FocusId::Window(index) => format!("focus : creneau {}", index + 1),
         FocusId::Step(step) => format!("focus : {}", step.title()),
-        FocusId::DialogAccept | FocusId::DialogCancel => "focus : fenetre".to_owned(),
+        FocusId::DialogAccept | FocusId::DialogCancel => "focus : fenêtre".to_owned(),
     }
 }
 
@@ -168,12 +168,12 @@ pub fn footer(state: &AppState, theme: &Theme) -> Div {
         .bg(theme.surface)
         .child(components::hint(
             theme,
-            "Tab et Maj+Tab deplacent le focus, Entree active, Echap ferme.",
+            "Tab et Maj+Tab déplacent le focus, Entrée active, Échap ferme.",
         ))
         .when(state.overlay.is_some(), |footer| {
             footer.child(components::hint(
                 theme,
-                "Fenetre modale : le focus reste a l'interieur.",
+                "Fenêtre modale : le focus reste à l'intérieur.",
             ))
         })
 }
@@ -239,7 +239,7 @@ fn error_screen(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>)
         .child(components::body(theme, detail))
         .child(components::muted(theme, guidance))
         .child(
-            components::button(theme, "retry", "Reessayer", ButtonKind::Primary, true)
+            components::button(theme, "retry", "Réessayer", ButtonKind::Primary, true)
                 .when(state.focus == FocusId::Retry, |button| {
                     button.border_2().border_color(theme.focus_ring)
                 })
@@ -291,7 +291,7 @@ fn dashboard_ready(
         .when(status.restart_required, |column| {
             column.child(components::info_banner(
                 theme,
-                "Configuration modifiee. Relance CheckMate pour appliquer les changements.",
+                "Configuration modifiée. Relance CheckMate pour appliquer les changements.",
             ))
         })
         .when_some(status.blocked.clone(), |column, blocked| {
@@ -393,7 +393,7 @@ fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
             |(start, end)| format!("{start} - {end}"),
         );
         return column
-            .child(components::section_label(theme, "Creneau en cours"))
+            .child(components::section_label(theme, "Créneau en cours"))
             .child(big_value(theme, range))
             .when_some(status.next_window.as_deref(), |column, next| {
                 column.child(components::muted(
@@ -413,7 +413,7 @@ fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
         }
         None => column.child(components::muted(
             theme,
-            "Aucun creneau programme pour les prochains jours.",
+            "Aucun créneau programme pour les prochains jours.",
         )),
     }
 }
@@ -511,16 +511,16 @@ fn signature_card(state: &AppState, theme: &Theme) -> Div {
             ));
     }
     components::card(theme)
-        .child(components::section_label(theme, "Signature enregistree"))
+        .child(components::section_label(theme, "Signature enregistrée"))
         .child(trace_canvas(
             &state.dashboard_signature,
             theme,
-            "Aucune signature enregistree",
+            "Aucune signature enregistrée",
             state.signature_animation_start,
         ))
         .child(components::muted(
             theme,
-            "C'est le trace applique a chaque emargement.",
+            "C'est le tracé appliqué à chaque émargement.",
         ))
 }
 
@@ -531,7 +531,7 @@ fn diagnostic_date(name: &str) -> String {
     let time = parts.next().unwrap_or_default();
     if date.len() == 8 && time.len() >= 4 {
         return format!(
-            "le {}/{}/{} a {}:{}",
+            "le {}/{}/{} à {}:{}",
             &date[6..8],
             &date[4..6],
             &date[0..4],
@@ -813,15 +813,15 @@ fn presentation(state: &AppState, theme: &Theme) -> Div {
         .child(components::title(theme, "Bienvenue dans CheckMate"))
         .child(components::body(
             theme,
-            "CheckMate surveille tes creneaux CESAR et signe ta presence a ta place.",
+            "CheckMate surveille tes créneaux CESAR et signe ta présence à ta place.",
         ))
         .child(components::muted(
             theme,
-            "Cet assistant configure le compte, la signature et le planning. Rien n'est envoye avant la fin.",
+            "Cet assistant configure le compte, la signature et le planning. Rien n'est envoyé avant la fin.",
         ))
         .child(components::muted(
             theme,
-            "Deux minutes suffisent. Tab et Maj+Tab naviguent, Entree valide.",
+            "Deux minutes suffisent. Tab et Maj+Tab naviguent, Entrée valide.",
         ))
 }
 
@@ -857,7 +857,7 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
         ))
         .child(components::muted(
             theme,
-            "Le mot de passe part directement au service local Python. Il n'est jamais ecrit par cette interface.",
+            "Le mot de passe part directement au service local Python. Il n'est jamais écrit par cette interface.",
         ))
         .child(
             div()
@@ -986,7 +986,7 @@ where
         .child(components::heading(theme, "Signature"))
         .child(components::muted(
             theme,
-            "Dessine ta signature au doigt ou a la souris, ou importe une image PNG ou JPG.",
+            "Dessine ta signature au doigt ou à la souris, ou importe une image PNG ou JPG.",
         ))
         .child(signature_pad(state, theme, cx, handlers))
         .when(state.form.has_signature(), |card| {
@@ -1088,7 +1088,7 @@ fn signature_buttons(state: &AppState, theme: &Theme, cx: &mut Context<Checkmate
 }
 
 fn signature_preview(state: &AppState, theme: &Theme) -> Div {
-    trace_canvas(&state.form.signature, theme, "Apercu de la signature", None)
+    trace_canvas(&state.form.signature, theme, "Aperçu de la signature", None)
 }
 
 fn trace_canvas(
@@ -1185,14 +1185,14 @@ fn schedule_step(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>
         ))
         .child(components::muted(
             theme,
-            "Format attendu : 08:00-12:30, plusieurs creneaux separes par une virgule.",
+            "Format attendu : 08:00-12:30, plusieurs créneaux séparés par une virgule.",
         ))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(theme.spacing.sm)
-                .child(components::body(theme, "Demarrer avec la session"))
+                .child(components::body(theme, "Démarrer avec la session"))
                 .child(toggle(
                     state,
                     theme,
@@ -1294,7 +1294,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
         .child(components::body(
             theme,
             format!(
-                "Compte {} : {} creneaux sur {} jours.",
+                "Compte {} : {} créneaux sur {} jours.",
                 state.form.username,
                 state.form.windows.len(),
                 state.form.days.len()
@@ -1307,7 +1307,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
                 .gap(theme.spacing.sm)
                 .child(components::body(
                     theme,
-                    "Ouvrir CheckMate a l'ouverture de session",
+                    "Ouvrir CheckMate à l'ouverture de session",
                 ))
                 .child(toggle(
                     state,
@@ -1318,7 +1318,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
         )
         .child(components::muted(
             theme,
-            "Le demarrage automatique est propose et son resultat est affiche apres validation.",
+            "Le démarrage automatique est proposé et son résultat est affiché après validation.",
         ))
 }
 
@@ -1457,7 +1457,7 @@ fn release_card(
             theme,
             note.title
                 .clone()
-                .unwrap_or_else(|| "Mise a jour terminee.".to_owned()),
+                .unwrap_or_else(|| "Mise a jour terminée.".to_owned()),
         ))
         .when_some(note.summary.clone(), |card, summary| {
             card.child(components::body(theme, summary))
@@ -1520,7 +1520,7 @@ fn signature_confirmation(
         .child(components::body(
             theme,
             format!(
-                "{} points dessines. Utiliser cette signature pour les prochains emargements ?",
+                "{} points dessinés. Utiliser cette signature pour les prochains émargements ?",
                 state.form.signature.len()
             ),
         ))
@@ -1543,7 +1543,7 @@ fn confirm_card(
 ) -> gpui::Stateful<Div> {
     let accept = match action {
         ActionKind::Quit => "Quitter".to_owned(),
-        ActionKind::MarkSigned => "J'ai signe a la main".to_owned(),
+        ActionKind::MarkSigned => "J'ai signé à la main".to_owned(),
         ActionKind::InstallUpdate => "Installer".to_owned(),
         _ => "Confirmer".to_owned(),
     };
@@ -1584,7 +1584,7 @@ fn settings_card(
         .child(components::heading(theme, "Parametres"))
         .child(components::muted(
             theme,
-            "Compte, mises a jour et diagnostic",
+            "Compte, mises à jour et diagnostic",
         ))
         .child(components::divider(theme))
         .child(components::section_label(theme, "Configuration"))
@@ -1632,7 +1632,7 @@ fn settings_card(
             theme,
             cx,
             "settings-check-update",
-            "Verifier les mises a jour",
+            "Vérifier les mises à jour",
             Some("Rechercher une nouvelle version"),
             "Verifier",
             &FocusId::SettingsCheckUpdate,

@@ -229,11 +229,11 @@ fn write_scenario_no_overwrite_harness() {
     let root = dir.path();
     fs::create_dir_all(root.join("pages")).unwrap();
     fs::write(root.join("pages/connexion.html"), "<html></html>").unwrap();
-    fs::write(root.join("harness.js"), "// ecrit a la main").unwrap();
+    fs::write(root.join("harness.js"), "// écrit à la main").unwrap();
     capture::write_scenario(root, "demo");
     assert_eq!(
         fs::read_to_string(root.join("harness.js")).unwrap(),
-        "// ecrit a la main"
+        "// écrit à la main"
     );
 }
 
