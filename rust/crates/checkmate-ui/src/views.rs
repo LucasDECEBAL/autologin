@@ -287,50 +287,7 @@ fn dashboard_ready(
     let hero = animate_hero(hero, theme, &status.mode);
     let mut column = components::content_column(theme)
         .child(hero)
-        .when(status.restart_required, |column| {
-            column.child(
-                components::card(theme)
-                    .child(components::body(
-                        theme,
-                        "Configuration modifiée. Redémarre CheckMate pour appliquer les changements.",
-                    ))
-                    .child(
-                        div().flex().justify_end().child(
-                            components::button(
-                                theme,
-                                "restart-now",
-                                "Redémarrer maintenant",
-                                ButtonKind::Primary,
-                                true,
-                            )
-                            .debug_selector(|| "restart-now".to_owned())
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.restart_action(cx);
-                            })),
-                        ),
-                    ),
-            )
-        })
-        .when_some(status.blocked.clone(), |column, blocked| {
-            column.child(components::info_banner(
-                theme,
-                format!(
-                    "Mise a jour obligatoire : {}. {}",
-                    blocked.tag,
-                    blocked.reason.unwrap_or_default()
-                ),
-            ))
-        })
-        .when_some(status.migration.clone(), |column, migration| {
-            column.child(components::info_banner(
-                theme,
-                format!(
-                    "Migration requise : {}. {}",
-                    migration.tag,
-                    migration.reason.unwrap_or_default()
-                ),
-            ))
-        });
+        .children(engine_banners(status, theme, cx));
 
     column = column
         .child(
@@ -347,6 +304,95 @@ fn dashboard_ready(
         column = column.child(support_proposal_card(state, theme, cx));
     }
     column.child(actions_row(state, theme, cx))
+}
+
+/// Bannieres d'etat du moteur : arret, redemarrage, blocage, migration.
+fn engine_banners(
+    status: &StatusSnapshot,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> Vec<AnyElement> {
+    let mut banners = Vec::new();
+    if !status.engine_running {
+        banners.push(
+            components::card(theme)
+                .child(components::body(
+                    theme,
+                    "Le moteur CheckMate n'est pas démarré.",
+                ))
+                .child(
+                    div().flex().justify_end().child(
+                        components::button(
+                            theme,
+                            "start-engine",
+                            "Démarrer maintenant",
+                            ButtonKind::Primary,
+                            true,
+                        )
+                        .debug_selector(|| "start-engine".to_owned())
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.restart_action(cx);
+                            },
+                        )),
+                    ),
+                )
+                .into_any_element(),
+        );
+    } else if status.restart_required {
+        banners.push(
+            components::card(theme)
+                .child(components::body(
+                    theme,
+                    "Configuration modifiée. Redémarre CheckMate pour appliquer les changements.",
+                ))
+                .child(
+                    div().flex().justify_end().child(
+                        components::button(
+                            theme,
+                            "restart-now",
+                            "Redémarrer maintenant",
+                            ButtonKind::Primary,
+                            true,
+                        )
+                        .debug_selector(|| "restart-now".to_owned())
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.restart_action(cx);
+                            },
+                        )),
+                    ),
+                )
+                .into_any_element(),
+        );
+    }
+    if let Some(blocked) = status.blocked.clone() {
+        banners.push(
+            components::info_banner(
+                theme,
+                format!(
+                    "Mise a jour obligatoire : {}. {}",
+                    blocked.tag,
+                    blocked.reason.unwrap_or_default()
+                ),
+            )
+            .into_any_element(),
+        );
+    }
+    if let Some(migration) = status.migration.clone() {
+        banners.push(
+            components::info_banner(
+                theme,
+                format!(
+                    "Migration requise : {}. {}",
+                    migration.tag,
+                    migration.reason.unwrap_or_default()
+                ),
+            )
+            .into_any_element(),
+        );
+    }
+    banners
 }
 
 fn support_proposal_card(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {

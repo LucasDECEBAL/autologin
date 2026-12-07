@@ -290,10 +290,18 @@ fn la_banniere_de_redemarrage_propose_le_bouton(cx: &mut TestAppContext) {
     assert!(visual.debug_bounds("restart-now").is_none());
     view.update(&mut visual.cx, |app, cx| {
         if let Loadable::Ready(status) = &mut app.state.status {
+            status.engine_running = true;
             status.restart_required = true;
         }
         cx.notify();
     });
     draw(visual);
     assert!(visual.debug_bounds("restart-now").is_some());
+}
+
+#[gpui::test]
+fn le_moteur_arrete_propose_de_le_demarrer(cx: &mut TestAppContext) {
+    let (_, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("start-engine").is_some());
 }

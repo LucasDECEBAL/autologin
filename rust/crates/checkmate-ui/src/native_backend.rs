@@ -92,8 +92,10 @@ impl Backend for NativeBackend {
             now,
             blocked: blocked.as_ref(),
         });
-        serde_json::from_value::<StatusSnapshot>(value)
-            .map_err(|error| ApiError::Decode(error.to_string()))
+        let mut status = serde_json::from_value::<StatusSnapshot>(value)
+            .map_err(|error| ApiError::Decode(error.to_string()))?;
+        status.engine_running = checkmate_platform::instance::watcher_alive();
+        Ok(status)
     }
 
     fn last_sent_signature(&self) -> Option<(PathBuf, String)> {
