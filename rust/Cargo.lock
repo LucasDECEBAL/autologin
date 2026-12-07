@@ -1047,6 +1047,7 @@ dependencies = [
  "checkmate-platform",
  "checkmate-ui",
  "clap",
+ "embed-resource",
  "serde_json",
  "time",
 ]

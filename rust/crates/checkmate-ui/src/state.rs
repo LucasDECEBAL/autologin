@@ -29,6 +29,14 @@ pub enum Overlay {
         body: String,
     },
     Settings,
+    /// Travail en cours, sans action possible.
+    Progress(String),
+    /// Resultat d'une action, ferme par Échap ou le bouton.
+    Notice {
+        title: String,
+        body: String,
+        failed: bool,
+    },
 }
 
 /// Etat d'un chargement.
@@ -137,6 +145,8 @@ pub struct FormState {
     pub windows: Vec<String>,
     pub autostart: bool,
     pub signature: Vec<SignaturePoint>,
+    /// Vrai quand la signature vient d'une image importee, pas du dessin.
+    pub imported: bool,
     pub import_path: String,
 }
 
@@ -153,6 +163,7 @@ impl Default for FormState {
                 .collect(),
             autostart: true,
             signature: Vec::new(),
+            imported: false,
             import_path: String::new(),
         }
     }
@@ -323,11 +334,14 @@ impl AppState {
     pub fn focus_order(&self) -> Vec<FocusId> {
         if let Some(overlay) = &self.overlay {
             return match overlay {
-                Overlay::ReleaseNotes(_) => vec![FocusId::DialogCancel],
+                Overlay::ReleaseNotes(_) | Overlay::Notice { .. } => {
+                    vec![FocusId::DialogCancel]
+                }
                 Overlay::SignatureConfirmation | Overlay::ConfirmAction { .. } => {
                     vec![FocusId::DialogAccept, FocusId::DialogCancel]
                 }
                 Overlay::Settings => self.settings_focus(),
+                Overlay::Progress(_) => Vec::new(),
             };
         }
         match self.screen {
@@ -474,6 +488,9 @@ impl AppState {
     }
 
     fn escape(&mut self) -> Effect {
+        if matches!(self.overlay, Some(Overlay::Progress(_))) {
+            return Effect::None;
+        }
         if self.overlay.is_none() && self.reconfigure_from.is_some() {
             return Effect::ExitOnboarding;
         }
@@ -547,10 +564,11 @@ impl AppState {
                     self.overlay = None;
                     Effect::Run(action)
                 }
-                (Overlay::ConfirmAction { .. }, _) => {
+                (Overlay::ConfirmAction { .. } | Overlay::Notice { .. }, _) => {
                     self.overlay = None;
                     Effect::CloseOverlay
                 }
+                (Overlay::Progress(_), _) => Effect::None,
                 (Overlay::Settings, _) => self.activate_settings(),
             };
         }
@@ -626,10 +644,7 @@ impl AppState {
                 self.overlay = None;
                 Effect::OpenReconfigure(SetupStep::Schedule)
             }
-            FocusId::SettingsCheckUpdate => {
-                self.overlay = None;
-                Effect::Run(ActionKind::CheckUpdate)
-            }
+            FocusId::SettingsCheckUpdate => Effect::Run(ActionKind::CheckUpdate),
             FocusId::SettingsOpenLogs => {
                 self.overlay = None;
                 Effect::Run(ActionKind::OpenLogs)
@@ -826,6 +841,23 @@ mod tests {
         state.open_reconfigure(SetupStep::Credentials);
         state.focus = FocusId::Back;
         assert_eq!(state.handle_key(Key::Enter), Effect::ExitOnboarding);
+    }
+
+    #[test]
+    fn le_resultat_se_ferme_et_l_attente_ignore_echap() {
+        let mut state = AppState::default();
+        state.overlay = Some(Overlay::Progress("Création".to_owned()));
+        assert_eq!(state.handle_key(Key::Escape), Effect::None);
+        assert!(state.overlay.is_some());
+
+        state.overlay = Some(Overlay::Notice {
+            title: "Fini".to_owned(),
+            body: "chemin".to_owned(),
+            failed: false,
+        });
+        state.focus = FocusId::DialogCancel;
+        assert_eq!(state.handle_key(Key::Enter), Effect::CloseOverlay);
+        assert!(state.overlay.is_none());
     }
 
     #[test]
