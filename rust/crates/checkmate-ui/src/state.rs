@@ -53,7 +53,9 @@ impl<T> Loadable<T> {
 pub enum FocusId {
     DashboardAction(ActionKind),
     OpenSettings,
-    SettingsReconfigure,
+    SettingsCredentials,
+    SettingsSignature,
+    SettingsSchedule,
     SettingsCheckUpdate,
     SettingsOpenLogs,
     SettingsSupportBundle,
@@ -119,7 +121,7 @@ pub enum Effect {
     Finish,
     DismissRelease,
     OpenOnboarding,
-    OpenReconfigure,
+    OpenReconfigure(SetupStep),
     ExitOnboarding,
     CloseOverlay,
     Quit,
@@ -351,7 +353,12 @@ impl AppState {
     }
 
     fn settings_focus(&self) -> Vec<FocusId> {
-        let mut order = vec![FocusId::SettingsReconfigure, FocusId::SettingsCheckUpdate];
+        let mut order = vec![
+            FocusId::SettingsCredentials,
+            FocusId::SettingsSignature,
+            FocusId::SettingsSchedule,
+            FocusId::SettingsCheckUpdate,
+        ];
         if self.status.ready().is_some() {
             order.push(FocusId::Channel("stable".to_owned()));
             order.push(FocusId::Channel("beta".to_owned()));
@@ -590,7 +597,9 @@ impl AppState {
                 }
             }
             FocusId::ImportSignature => Effect::ImportSignature,
-            FocusId::SettingsReconfigure
+            FocusId::SettingsCredentials
+            | FocusId::SettingsSignature
+            | FocusId::SettingsSchedule
             | FocusId::SettingsCheckUpdate
             | FocusId::SettingsOpenLogs
             | FocusId::SettingsSupportBundle
@@ -605,9 +614,17 @@ impl AppState {
 
     fn activate_settings(&mut self) -> Effect {
         match self.focus.clone() {
-            FocusId::SettingsReconfigure => {
+            FocusId::SettingsCredentials => {
                 self.overlay = None;
-                Effect::OpenReconfigure
+                Effect::OpenReconfigure(SetupStep::Credentials)
+            }
+            FocusId::SettingsSignature => {
+                self.overlay = None;
+                Effect::OpenReconfigure(SetupStep::Signature)
+            }
+            FocusId::SettingsSchedule => {
+                self.overlay = None;
+                Effect::OpenReconfigure(SetupStep::Schedule)
             }
             FocusId::SettingsCheckUpdate => {
                 self.overlay = None;
@@ -704,8 +721,7 @@ impl AppState {
 
     /// Passe a l'ecran d'onboarding et charge son etat.
     /// Ouvre l'assistant sur une etape precise, en reconfiguration.
-    pub fn open_reconfigure(&mut self) {
-        let step = SetupStep::Credentials;
+    pub fn open_reconfigure(&mut self, step: SetupStep) {
         self.screen = Screen::Onboarding;
         self.step = step;
         self.overlay = None;
@@ -783,7 +799,7 @@ mod tests {
     #[test]
     fn reconfiguration_commence_aux_identifiants_et_sort() {
         let mut state = AppState::default();
-        state.open_reconfigure();
+        state.open_reconfigure(SetupStep::Credentials);
         assert_eq!(state.screen, super::Screen::Onboarding);
         assert_eq!(state.step, SetupStep::Credentials);
         assert_eq!(state.reconfigure_from, Some(SetupStep::Credentials));
@@ -796,9 +812,18 @@ mod tests {
     }
 
     #[test]
+    fn reconfiguration_directe_sur_le_planning() {
+        let mut state = AppState::default();
+        state.open_reconfigure(SetupStep::Schedule);
+        assert_eq!(state.step, SetupStep::Schedule);
+        state.focus = FocusId::Back;
+        assert_eq!(state.handle_key(Key::Enter), Effect::ExitOnboarding);
+    }
+
+    #[test]
     fn retour_depuis_l_entree_de_reconfiguration_sort() {
         let mut state = AppState::default();
-        state.open_reconfigure();
+        state.open_reconfigure(SetupStep::Credentials);
         state.focus = FocusId::Back;
         assert_eq!(state.handle_key(Key::Enter), Effect::ExitOnboarding);
     }

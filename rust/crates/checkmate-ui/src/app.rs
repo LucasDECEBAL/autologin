@@ -218,8 +218,8 @@ impl CheckmateApp {
                 self.load_setup(cx);
                 window.focus(&self.focus);
             }
-            Effect::OpenReconfigure => {
-                self.state.open_reconfigure();
+            Effect::OpenReconfigure(step) => {
+                self.state.open_reconfigure(step);
                 self.load_setup(cx);
                 window.focus(&self.focus);
             }

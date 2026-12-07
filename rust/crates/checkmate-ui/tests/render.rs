@@ -144,7 +144,9 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     });
     draw(visual);
     for selector in [
-        "settings-reconfigure",
+        "settings-credentials",
+        "settings-signature",
+        "settings-schedule",
         "settings-check-update",
         "settings-open-logs",
         "settings-support-bundle",
