@@ -194,16 +194,21 @@ impl Backend for NativeBackend {
                     status: 500,
                     message: "checkmate-ui introuvable".to_owned(),
                 })?;
-                std::process::Command::new(binary)
+                let mut command = std::process::Command::new(binary);
+                command
                     .arg("--setup")
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .map_err(|error| ApiError::Rejected {
-                        status: 500,
-                        message: format!("lancement de l'assistant impossible : {error}"),
-                    })?;
+                    .stderr(std::process::Stdio::null());
+                #[cfg(target_os = "windows")]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x0800_0000);
+                }
+                command.spawn().map_err(|error| ApiError::Rejected {
+                    status: 500,
+                    message: format!("lancement de l'assistant impossible : {error}"),
+                })?;
                 Ok(ActionResult {
                     ok: true,
                     message: Some("Assistant de configuration ouvert.".to_owned()),
