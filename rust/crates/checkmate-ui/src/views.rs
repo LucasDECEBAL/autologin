@@ -1270,7 +1270,7 @@ fn toggle(
 ) -> gpui::Stateful<Div> {
     let focused = state.focus == *id;
     let target = id.clone();
-    div()
+    let track = div()
         .id("autostart-toggle")
         .debug_selector(|| "autostart-toggle".to_owned())
         .cursor_pointer()
@@ -1279,7 +1279,7 @@ fn toggle(
         }))
         .flex()
         .items_center()
-        .justify_center()
+        .px(px(4.0))
         .w(px(44.0))
         .h(px(24.0))
         .rounded(px(999.0))
@@ -1297,7 +1297,8 @@ fn toggle(
             theme.on_accent
         } else {
             theme.text_muted
-        }))
+        }));
+    if value { track.justify_end() } else { track }
 }
 
 fn finish_step(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
