@@ -147,6 +147,13 @@ impl CheckmateApp {
         let overlay = self.state.overlay.clone();
         self.show_release_note();
         self.state.ensure_focus();
+        if matches!(previous, Loadable::Loading) && !matches!(self.state.status, Loadable::Loading)
+        {
+            checkmate_platform::log::info(&format!(
+                "statut initial en {} ms",
+                launched_at().elapsed().as_millis()
+            ));
+        }
         let redraw = match (&previous, &self.state.status) {
             (Loadable::Ready(before), Loadable::Ready(after)) => status_changed(before, after),
             (Loadable::Failed(before), Loadable::Failed(after)) => before != after,
@@ -219,6 +226,16 @@ impl CheckmateApp {
             Effect::OpenOnboarding => {
                 self.state.open_onboarding();
                 self.load_setup(cx);
+                window.focus(&self.focus);
+            }
+            Effect::OpenReconfigure(step) => {
+                self.state.open_reconfigure(step);
+                self.load_setup(cx);
+                window.focus(&self.focus);
+            }
+            Effect::ExitOnboarding => {
+                self.state.finish_onboarding();
+                self.refresh_status(cx);
                 window.focus(&self.focus);
             }
             Effect::Quit => cx.quit(),
@@ -861,6 +878,13 @@ impl CheckmateApp {
     }
 }
 
+/// Instant du lancement du processus, pour mesurer l'ouverture.
+static LAUNCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn launched_at() -> std::time::Instant {
+    *LAUNCH.get_or_init(std::time::Instant::now)
+}
+
 fn to_f32(value: u32) -> f32 {
     f32::from(u16::try_from(value).unwrap_or(u16::MAX))
 }
@@ -1000,6 +1024,7 @@ pub fn run_setup_at(config_path: std::path::PathBuf) {
 }
 
 fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
+    let _ = launched_at();
     let instance = checkmate_platform::instance::acquire();
     if matches!(
         instance,
@@ -1057,6 +1082,11 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
         if let Err(error) = window {
             eprintln!("fenêtre indisponible : {error}");
             cx.quit();
+        } else {
+            checkmate_platform::log::info(&format!(
+                "fenêtre ouverte en {} ms",
+                launched_at().elapsed().as_millis()
+            ));
         }
         if let checkmate_platform::instance::Acquisition::Primary(guard) = instance
             && let Some(app) = window_app
