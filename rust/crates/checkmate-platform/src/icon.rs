@@ -1,11 +1,22 @@
-//! Icone d'etat dessinee en memoire.
+//! Icone de zone de notification derivee du logo CheckMate.
 //!
-//! Les memes pixels servent au StatusNotifierItem Linux et a l'icone Windows :
-//! un carre arrondi colore et une coche claire, comme `tray.py`. Aucun fichier
-//! temporaire, aucune dependance graphique.
+//! Le logo embarque (le meme PNG que le README) est decode une fois, reduit a
+//! `ICON_SIZE` puis teinte selon l'etat. Les memes pixels servent au
+//! StatusNotifierItem Linux et a l'icone Windows. Aucun fichier temporaire.
+
+use std::sync::OnceLock;
 
 /// Cote de l'icone, identique a `tray.status_image`.
 pub const ICON_SIZE: u32 = 64;
+
+/// Logo CheckMate, partage avec le README et les installeurs.
+const LOGO_PNG: &[u8] = include_bytes!("../../../../watcher/assets/checkmate.png");
+
+/// Couleur de la marque claire dans le logo.
+const MARK: [f32; 3] = [247.0, 244.0, 238.0];
+
+/// Canal minimal du fond du logo, base de la couverture de la marque.
+const LOGO_BACKGROUND_MIN: f32 = 92.0;
 
 /// Etat visuel de l'icone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -42,13 +53,13 @@ impl TrayMode {
         }
     }
 
-    fn color(self) -> [u8; 4] {
+    fn color(self) -> [u8; 3] {
         match self {
-            Self::Active => [47, 111, 79, 255],
-            Self::Outside | Self::Updating => [154, 107, 47, 255],
-            Self::Signed => [31, 27, 22, 255],
-            Self::Absent => [107, 114, 128, 255],
-            Self::Error | Self::Blocked => [179, 38, 30, 255],
+            Self::Active => [47, 111, 79],
+            Self::Outside | Self::Updating => [154, 107, 47],
+            Self::Signed => [31, 27, 22],
+            Self::Absent => [107, 114, 128],
+            Self::Error | Self::Blocked => [179, 38, 30],
         }
     }
 
@@ -59,16 +70,48 @@ impl TrayMode {
     }
 }
 
+/// Logo decode, en RGBA non premultiplie.
+struct Logo {
+    pixels: Vec<[u8; 4]>,
+    width: u32,
+    height: u32,
+}
+
+fn decode_logo() -> Option<Logo> {
+    let decoder = png::Decoder::new(LOGO_PNG);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buffer = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buffer).ok()?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    buffer.truncate(info.buffer_size());
+    Some(Logo {
+        pixels: buffer
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+            .collect(),
+        width: info.width,
+        height: info.height,
+    })
+}
+
+fn logo() -> Option<&'static Logo> {
+    static LOGO: OnceLock<Option<Logo>> = OnceLock::new();
+    LOGO.get_or_init(decode_logo).as_ref()
+}
+
 /// Icone RGBA, prete pour un `tray_icon::Icon` ou une conversion ARGB.
 #[must_use]
 pub fn rgba(mode: TrayMode) -> Vec<u8> {
     let color = mode.color();
-    let mut pixels = vec![0_u8; (ICON_SIZE * ICON_SIZE * 4) as usize];
+    let logo = logo().expect("logo CheckMate embarque lisible");
+    let mut pixels = Vec::with_capacity((ICON_SIZE * ICON_SIZE * 4) as usize);
     for y in 0..ICON_SIZE {
         for x in 0..ICON_SIZE {
-            let index = ((y * ICON_SIZE + x) * 4) as usize;
-            let pixel = pixel_at(x, y, color);
-            pixels[index..index + 4].copy_from_slice(&pixel);
+            pixels.extend_from_slice(&tinted(sample(logo, x, y), color));
         }
     }
     pixels
@@ -85,63 +128,77 @@ pub fn argb32(mode: TrayMode) -> Vec<u8> {
     pixels
 }
 
-fn pixel_at(x: u32, y: u32, color: [u8; 4]) -> [u8; 4] {
-    let point = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-    if !inside_rounded_rectangle(point) {
+/// Moyenne d'un bloc du logo pour une case de l'icone.
+fn sample(logo: &Logo, x: u32, y: u32) -> [u8; 4] {
+    let x0 = x * logo.width / ICON_SIZE;
+    let x1 = ((x + 1) * logo.width / ICON_SIZE)
+        .max(x0 + 1)
+        .min(logo.width);
+    let y0 = y * logo.height / ICON_SIZE;
+    let y1 = ((y + 1) * logo.height / ICON_SIZE)
+        .max(y0 + 1)
+        .min(logo.height);
+    let mut rgb = [0_u32; 3];
+    let mut alpha = 0_u32;
+    let mut colored = 0_u32;
+    for source_y in y0..y1 {
+        for source_x in x0..x1 {
+            let pixel = logo.pixels[(source_y * logo.width + source_x) as usize];
+            alpha += u32::from(pixel[3]);
+            if pixel[3] == 0 {
+                continue;
+            }
+            for index in 0..3 {
+                rgb[index] += u32::from(pixel[index]);
+            }
+            colored += 1;
+        }
+    }
+    let cases = (x1 - x0) * (y1 - y0);
+    if cases == 0 || colored == 0 {
         return [0, 0, 0, 0];
     }
-    if near_check(point) {
-        return [247, 244, 238, 255];
-    }
-    color
+    [
+        u8::try_from(rgb[0] / colored).unwrap_or(u8::MAX),
+        u8::try_from(rgb[1] / colored).unwrap_or(u8::MAX),
+        u8::try_from(rgb[2] / colored).unwrap_or(u8::MAX),
+        u8::try_from(alpha / cases).unwrap_or(u8::MAX),
+    ]
 }
 
-fn inside_rounded_rectangle((x, y): (f64, f64)) -> bool {
-    const LEFT: f64 = 4.0;
-    const TOP: f64 = 4.0;
-    const RIGHT: f64 = 60.0;
-    const BOTTOM: f64 = 60.0;
-    const RADIUS: f64 = 16.0;
-    if x < LEFT || x > RIGHT || y < TOP || y > BOTTOM {
-        return false;
+/// Remplace le fond du logo par la couleur d'etat et garde la marque claire.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn tinted(pixel: [u8; 4], color: [u8; 3]) -> [u8; 4] {
+    let [red, green, blue, alpha] = pixel;
+    if alpha == 0 {
+        return [0, 0, 0, 0];
     }
-    let closest_x = x.clamp(LEFT + RADIUS, RIGHT - RADIUS);
-    let closest_y = y.clamp(TOP + RADIUS, BOTTOM - RADIUS);
-    let dx = x - closest_x;
-    let dy = y - closest_y;
-    dx * dx + dy * dy <= RADIUS * RADIUS
-}
-
-fn near_check(point: (f64, f64)) -> bool {
-    const HALF_WIDTH: f64 = 3.0;
-    distance_to_segment(point, (18.0, 33.0), (28.0, 43.0)) <= HALF_WIDTH
-        || distance_to_segment(point, (28.0, 43.0), (46.0, 21.0)) <= HALF_WIDTH
-}
-
-fn distance_to_segment(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> f64 {
-    let (px, py) = point;
-    let (sx, sy) = start;
-    let (ex, ey) = end;
-    let dx = ex - sx;
-    let dy = ey - sy;
-    let length_squared = dx * dx + dy * dy;
-    if length_squared == 0.0 {
-        return ((px - sx).powi(2) + (py - sy).powi(2)).sqrt();
-    }
-    let projection = ((px - sx) * dx + (py - sy) * dy) / length_squared;
-    let clamped = projection.clamp(0.0, 1.0);
-    let closest_x = sx + clamped * dx;
-    let closest_y = sy + clamped * dy;
-    ((px - closest_x).powi(2) + (py - closest_y).powi(2)).sqrt()
+    let lowest = f32::from(red.min(green).min(blue));
+    let mark = ((lowest - LOGO_BACKGROUND_MIN) / (255.0 - LOGO_BACKGROUND_MIN)).clamp(0.0, 1.0);
+    let mix = |base: u8, light: f32| (f32::from(base) * (1.0 - mark) + light * mark).round() as u8;
+    [
+        mix(color[0], MARK[0]),
+        mix(color[1], MARK[1]),
+        mix(color[2], MARK[2]),
+        alpha,
+    ]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ICON_SIZE, TrayMode, argb32, rgba};
+    use super::{ICON_SIZE, TrayMode, argb32, logo, rgba, tinted};
 
     #[test]
-    fn les_quatre_coins_sont_transparents() {
+    fn le_logo_embarque_est_lisible() {
+        let logo = logo().expect("logo");
+        assert!(logo.width >= ICON_SIZE && logo.height >= ICON_SIZE);
+        assert_eq!(logo.pixels.len(), (logo.width * logo.height) as usize);
+    }
+
+    #[test]
+    fn les_coins_sont_transparents() {
         let pixels = rgba(TrayMode::Active);
+        assert_eq!(pixels.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
         for (x, y) in [(0, 0), (ICON_SIZE - 1, 0), (0, ICON_SIZE - 1)] {
             let index = ((y * ICON_SIZE + x) * 4) as usize;
             assert_eq!(pixels[index + 3], 0);
@@ -149,22 +206,47 @@ mod tests {
     }
 
     #[test]
-    fn le_centre_est_colore_puis_la_coche_est_claire() {
+    fn la_teinte_reprend_la_couleur_de_l_etat_et_la_marque() {
+        assert_eq!(
+            tinted([108, 92, 231, 255], [47, 111, 79]),
+            [47, 111, 79, 255]
+        );
+        assert_eq!(
+            tinted([255, 255, 255, 255], [47, 111, 79]),
+            [247, 244, 238, 255]
+        );
+        assert_eq!(tinted([0, 0, 0, 0], [47, 111, 79]), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn l_icone_melange_le_fond_colore_et_la_marque_claire() {
         let pixels = rgba(TrayMode::Error);
-        let center = ((52 * ICON_SIZE + 32) * 4) as usize;
-        assert_eq!(&pixels[center..center + 4], &[179, 38, 30, 255]);
-        let check = ((33 * ICON_SIZE + 18) * 4) as usize;
-        assert_eq!(&pixels[check..check + 4], &[247, 244, 238, 255]);
+        let mut fond = false;
+        let mut marque = false;
+        for pixel in pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[3] == 255)
+        {
+            fond |= pixel[..3] == [179, 38, 30];
+            marque |= pixel[..3] == [247, 244, 238];
+        }
+        assert!(fond, "fond colore absent");
+        assert!(marque, "marque claire absente");
     }
 
     #[test]
     fn argb_place_l_alpha_en_tete() {
+        let source = rgba(TrayMode::Active);
+        let index = source
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .position(|pixel| *pixel == [47, 111, 79, 255])
+            .expect("fond opaque");
         let pixels = argb32(TrayMode::Active);
-        let center = ((52 * ICON_SIZE + 32) * 4) as usize;
-        assert_eq!(pixels[center], 255);
-        assert_eq!(pixels[center + 1], 47);
-        assert_eq!(pixels[center + 2], 111);
-        assert_eq!(pixels[center + 3], 79);
+        assert_eq!(&pixels[index * 4..index * 4 + 4], &[255, 47, 111, 79]);
     }
 
     #[test]

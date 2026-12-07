@@ -1078,6 +1078,7 @@ dependencies = [
  "keyring",
  "ksni",
  "notify-rust",
+ "png 0.17.16",
  "rand 0.10.4",
  "serde_json",
  "sha2 0.11.2",
