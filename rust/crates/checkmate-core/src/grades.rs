@@ -20,8 +20,10 @@ use crate::html;
 
 /// Chemin CESAR par defaut de la page des notes.
 pub const DEFAULT_PATH: &str = "/mes-notes";
-/// Marqueur du composant de notes rendu par CESAR.
-pub const COMPONENT_MARKER: &str = "StudentGradeScalesComponent";
+/// Nom du composant Live qui porte les categories de notes.
+pub const GRADE_SCALE_COMPONENT: &str = "StudentGradeScalesComponent";
+/// Action Live qui change de categorie de notes.
+pub const GRADE_SCALE_ACTION: &str = "changeGradeScale";
 /// Nombre maximal de notes detaillees dans une notification.
 pub const MAX_NOTIFICATION_LINES: usize = 5;
 /// Borne haute du nombre de cles conservees dans l'etat.
@@ -133,7 +135,7 @@ pub fn grade_scale_component(html: &str) -> Option<GradeScaleComponent> {
             element
                 .attributes
                 .get("data-live-name-value")
-                .is_some_and(|value| value.eq_ignore_ascii_case("StudentGradeScalesComponent"))
+                .is_some_and(|value| value.eq_ignore_ascii_case(GRADE_SCALE_COMPONENT))
         })?
         .attributes
         .get("data-live-props-value")?
@@ -174,7 +176,7 @@ fn grade_scale_tabs(html: &str) -> Vec<GradeScaleTab> {
         let is_tab = element
             .attributes
             .get("data-live-action-param")
-            .is_some_and(|value| value == "changeGradeScale");
+            .is_some_and(|value| value == GRADE_SCALE_ACTION);
         if is_tab
             && let Some(id) = element.attributes.get("data-live-id-param")
             && !id.is_empty()

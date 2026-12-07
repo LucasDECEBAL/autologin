@@ -1525,7 +1525,7 @@ mod tests {
         config.grades.outside_interval = 3600;
         config.grades.slot_interval = 1800;
         config.grades.path = "/notes".to_owned();
-        config.grades.grade_scale = "PARIS".to_owned();
+        config.grades.grade_scale = "CAMPUS".to_owned();
         config.grades.notify_existing = true;
         config.updates.channel = "beta".to_owned();
         let text = config_to_toml_string(&config, Some("secret"), None);

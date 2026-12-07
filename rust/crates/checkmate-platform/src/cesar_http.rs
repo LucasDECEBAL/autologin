@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use checkmate_core::config::Config;
 use checkmate_core::detection::{self, AttendanceSignal};
+use checkmate_core::grades::{GRADE_SCALE_ACTION, GRADE_SCALE_COMPONENT};
 use checkmate_core::html;
 use checkmate_core::login;
 use time::Date;
@@ -197,7 +198,7 @@ impl CesarHttp {
         payload: &str,
     ) -> Result<Fetched, TransportError> {
         let url = format!(
-            "{}/_components/StudentGradeScalesComponent/changeGradeScale",
+            "{}/_components/{GRADE_SCALE_COMPONENT}/{GRADE_SCALE_ACTION}",
             self.base_url
         );
         let headers = [

@@ -34,7 +34,9 @@ fn flag(args: &[String], name: &str) -> bool {
 }
 
 fn config_path(args: &[String]) -> PathBuf {
-    argument(args, "--path").map_or_else(paths::default_config_path, PathBuf::from)
+    argument(args, "--path")
+        .or_else(|| argument(args, "--config"))
+        .map_or_else(paths::default_config_path, PathBuf::from)
 }
 
 fn state_path(args: &[String]) -> PathBuf {
@@ -556,7 +558,19 @@ fn fail(message: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{grades_arguments, redact_grades};
+    use super::{config_path, grades_arguments, redact_grades};
+
+    #[test]
+    fn le_chemin_de_config_accepte_path_et_config() {
+        assert_eq!(
+            config_path(&["--path".to_owned(), "a.toml".to_owned()]),
+            std::path::PathBuf::from("a.toml")
+        );
+        assert_eq!(
+            config_path(&["--config".to_owned(), "b.toml".to_owned()]),
+            std::path::PathBuf::from("b.toml")
+        );
+    }
 
     #[test]
     fn grades_sans_argument_ne_panique_pas() {
