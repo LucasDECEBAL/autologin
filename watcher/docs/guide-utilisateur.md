@@ -261,7 +261,8 @@ CheckMate télécharge le paquet, vérifie sa somme SHA256 et l'installe en
 arrière-plan. La configuration et la signature sont conservées.
 
 Le canal `stable` ne reçoit que les versions stables, le canal `beta` reçoit les
-betas. Une version installée n'est jamais rétrogradée automatiquement.
+betas et les release candidates. Une version installée n'est jamais rétrogradée
+automatiquement.
 
 Depuis une version `0.7.x`, la configuration, la signature, l'état et le mot de
 passe du trousseau sont conservés. Sous Windows, l'installeur supprime l'ancien
@@ -281,11 +282,12 @@ fichiers d'une installation antérieure.
 
 ### Nouveautés après une mise à jour importante
 
-Après une release stable majeure ou mineure, ou lors du passage d'une beta à sa
-version stable, CheckMate ouvre le tableau de bord et affiche une fenêtre animée
-avec les nouveautés. Le résumé explique les changements en langage simple et
-présente les gains mesurés avec leur contexte. Les betas n'ouvrent pas cette
-fenêtre.
+Après une release stable majeure ou mineure, ou lors du passage d'une beta ou
+d'une release candidate à sa version stable, CheckMate ouvre le tableau de bord
+et affiche une fenêtre animée avec les nouveautés. Le résumé explique les
+changements en langage simple et présente les gains mesurés avec leur contexte.
+Les betas n'ouvrent pas cette fenêtre. Une release candidate peut l'ouvrir pour
+annoncer une nouvelle version majeure.
 
 Le résumé est livré avec l'application, pas téléchargé depuis GitHub. Les simples
 correctifs n'ouvrent pas cette fenêtre. Une fois fermée, elle ne réapparaît pas au

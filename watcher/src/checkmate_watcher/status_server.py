@@ -99,7 +99,7 @@ ACTIONS_BY_NAME = {action.name: action for action in ACTIONS}
 def _channel_message(channel: str) -> str:
     if channel == BETA_CHANNEL:
         return BETA_MESSAGE
-    if "-beta" in __version__:
+    if "-beta" in __version__ or "-rc" in __version__:
         return BETA_ON_STABLE_MESSAGE
     return STABLE_MESSAGE
 

@@ -268,7 +268,7 @@ pub struct Config {
 /// Canal par defaut selon la version du binaire.
 #[must_use]
 pub fn default_channel(version: &str) -> String {
-    if version.contains("-beta") {
+    if version.contains("-beta") || version.contains("-rc") {
         BETA_CHANNEL.to_owned()
     } else {
         STABLE_CHANNEL.to_owned()
@@ -1365,6 +1365,13 @@ mod tests {
         .expect("stable");
         assert_eq!(stable.updates.channel, "stable");
         assert!(load(&format!("{MINIMAL}[updates]\nchannel = \"nightly\"")).is_err());
+    }
+
+    #[test]
+    fn le_canal_par_defaut_suit_la_version() {
+        assert_eq!(default_channel("0.7.0-beta.1"), "beta");
+        assert_eq!(default_channel("1.0.0-rc.1"), "beta");
+        assert_eq!(default_channel("1.0.0"), "stable");
     }
 
     #[test]

@@ -123,15 +123,25 @@ def test_parse_version():
     assert parse_version("pas une version") is None
 
 
-def test_parse_version_ordonne_les_betas_avant_la_stable():
+def test_parse_version_ordonne_betas_et_release_candidates():
     beta1 = parse_version("watcher-v0.6.0-beta.1")
     beta2 = parse_version("watcher-v0.6.0-beta.2")
+    rc1 = parse_version("watcher-v0.6.0-rc.1")
+    rc2 = parse_version("watcher-v0.6.0-rc.2")
     stable = parse_version("watcher-v0.6.0")
-    assert beta1 is not None and beta2 is not None and stable is not None
-    assert beta1 < beta2 and beta2 < stable
+    assert (
+        beta1 is not None
+        and beta2 is not None
+        and rc1 is not None
+        and rc2 is not None
+        and stable is not None
+    )
+    assert beta1 < beta2 and beta2 < rc1 and rc1 < rc2 and rc2 < stable
     assert parse_version("watcher-v0.6.0-beta1") == beta1
+    assert parse_version("watcher-v0.6.0-rc1") == rc1
     assert str(stable) == "0.6.0"
     assert str(beta1) == "0.6.0-beta.1"
+    assert str(rc1) == "0.6.0-rc.1"
 
 
 def test_parse_version_garde_les_tags_sans_suffixe():

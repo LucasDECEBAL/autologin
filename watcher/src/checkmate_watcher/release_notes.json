@@ -1,4 +1,84 @@
 {
+  "1.0.0-rc.1": {
+    "version": "1.0.0-rc.1",
+    "importance": "important",
+    "title": "CheckMate 1.0 arrive.",
+    "summary": "CheckMate est réécrit de fond en comble : un seul binaire natif, beaucoup plus rapide, avec une interface et des notifications natives. Tes réglages et ta signature sont conservés.",
+    "teaser": "Nouveau moteur Rust : démarrage 320× plus rapide, installeur 86 % plus léger, sans Python.",
+    "metrics": [
+      {
+        "value": "320×",
+        "label": "démarrage plus rapide",
+        "detail": "3 ms contre 963 ms"
+      },
+      {
+        "value": "86 %",
+        "label": "installeur plus léger",
+        "detail": "6,5 Mo contre 47,5 Mo sous Windows"
+      },
+      {
+        "value": "9×",
+        "label": "moins de mémoire",
+        "detail": "4,6 Mo contre 43,5 Mo au démarrage"
+      }
+    ],
+    "performance": {
+      "title": "Un démarrage quasi instantané",
+      "description": "Comparaison entre la version 0.7 Python et la version 1.0 Rust.",
+      "items": [
+        {
+          "label": "Démarrage de la CLI",
+          "before": 963,
+          "after": 3,
+          "unit": "ms"
+        },
+        {
+          "label": "Mémoire au démarrage",
+          "before": 43.5,
+          "after": 4.6,
+          "unit": "Mo"
+        },
+        {
+          "label": "Installeur Windows",
+          "before": 47.5,
+          "after": 6.5,
+          "unit": "Mo"
+        }
+      ]
+    },
+    "features": [
+      {
+        "title": "Un seul binaire, sans Python",
+        "description": "L'installation ne demande plus Python ni uv. L'archive Linux est autonome et l'installeur Windows passe de 47,5 à 6,5 Mo."
+      },
+      {
+        "title": "Une interface native repensée",
+        "description": "Le tableau de bord est dessiné nativement : état du créneau, prochaine vérification, réglages et onboarding au même endroit."
+      },
+      {
+        "title": "Notifications et icône natives",
+        "description": "Les notifications passent par le système et l'icône reste dans la barre des tâches, sans fenêtre intermédiaire."
+      },
+      {
+        "title": "Des mises à jour intégrées",
+        "description": "Le moteur Rust vérifie, télécharge et installe les mises à jour, avec contrôle SHA-256 et choix du canal stable ou beta."
+      },
+      {
+        "title": "La même signature, en plus fiable",
+        "description": "La signature est rejouée dans Chrome par le moteur Rust. Chrome for Testing est épinglé et les sélecteurs peuvent être corrigés à distance."
+      },
+      {
+        "title": "Rien à reconfigurer",
+        "description": "Ta configuration, ton mot de passe, ton planning et ta signature sont repris depuis la 0.7.x. Un retour arrière reste documenté."
+      },
+      {
+        "title": "Des diagnostics plus complets",
+        "description": "Les journaux et le paquet de support aident à comprendre un échec de signature ou de mise à jour."
+      }
+    ],
+    "measurement": "Démarrage et mémoire mesurés sous Linux le 2 décembre 2026, p95 sur 20 lancements. Taille de l'installeur Windows relevée sur l'artefact publié. Les valeurs varient selon le PC.",
+    "url": "https://github.com/MattiaPARRINELLO/autologin/releases/tag/watcher-v1.0.0-rc.1"
+  },
   "0.7.1-beta.1": {
     "version": "0.7.1-beta.1",
     "teaser": "Signature plus rapide et plus fiable : tracé en une passe et reprise en main si le navigateur se ferme."

@@ -20,6 +20,9 @@ TAG_PREFIX = "watcher-"
 STABLE_CHANNEL = "stable"
 BETA_CHANNEL = "beta"
 CHANNELS = (STABLE_CHANNEL, BETA_CHANNEL)
+STAGE_BETA = 0
+STAGE_RELEASE_CANDIDATE = 1
+STAGE_STABLE = 2
 USER_AGENT = "checkmate-watcher"
 CHECKSUMS_NAME = "SHA256SUMS.txt"
 LINUX_PREFIX = "CheckMate-linux-"
@@ -35,22 +38,32 @@ class Asset:
 
 @dataclass(frozen=True, order=True)
 class Version:
-    """Version ordonnable : une beta precede toujours sa version stable."""
+    """Version ordonnable : beta < release candidate < stable."""
 
     major: int
     minor: int
     patch: int
-    stage: int = 1  # 0 = beta, 1 = stable
+    stage: int = STAGE_STABLE  # 0 = beta, 1 = rc, 2 = stable
     number: int = 0
 
     @property
     def is_beta(self) -> bool:
-        return self.stage == 0
+        return self.stage == STAGE_BETA
+
+    @property
+    def is_release_candidate(self) -> bool:
+        return self.stage == STAGE_RELEASE_CANDIDATE
+
+    @property
+    def is_prerelease(self) -> bool:
+        return self.stage < STAGE_STABLE
 
     def __str__(self) -> str:
         base = f"{self.major}.{self.minor}.{self.patch}"
         if self.is_beta:
             return f"{base}-beta.{self.number}"
+        if self.is_release_candidate:
+            return f"{base}-rc.{self.number}"
         return base
 
 
@@ -85,7 +98,9 @@ class Release:
         return None
 
 
-VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-(beta)(?:\.?(\d+))?)?")
+VERSION_PATTERN = re.compile(
+    r"(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)(?:\.?(\d+))?)?"
+)
 MARKER_PATTERN = re.compile(
     r"^\s*CHECKMATE-(MIGRATION|REQUIRED)\s*:\s*(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE,
@@ -117,14 +132,16 @@ def _release_markers(body: object) -> tuple[str | None, str | None, bool]:
 
 
 def parse_version(text: str) -> Version | None:
-    """Lit une version X.Y.Z ou X.Y.Z-beta.N, ordonnable."""
+    """Lit une version X.Y.Z, X.Y.Z-beta.N ou X.Y.Z-rc.N, ordonnable."""
     match = VERSION_PATTERN.search(text or "")
     if not match:
         return None
     major, minor, patch = (int(part) for part in match.groups()[:3])
-    if match.group(4):
+    suffix = match.group(4)
+    if suffix:
         number = int(match.group(5) or 1)
-        return Version(major, minor, patch, stage=0, number=number)
+        stage = STAGE_BETA if suffix == "beta" else STAGE_RELEASE_CANDIDATE
+        return Version(major, minor, patch, stage=stage, number=number)
     return Version(major, minor, patch)
 
 
