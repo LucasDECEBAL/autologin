@@ -6,8 +6,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt, App, Application, ClipboardItem, Context, Entity, FocusHandle,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render,
-    Task, Window, WindowOptions, ease_out_quint, px,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PathPromptOptions, Render, Task, Window, WindowOptions, ease_out_quint, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -38,6 +38,8 @@ pub struct CheckmateApp {
     setup: Arc<dyn SetupBackend>,
     refresh: Option<Task<()>>,
     drawing_signature: bool,
+    /// Modale deja fermee, gardee le temps de son animation de sortie.
+    closing_overlay: Option<Overlay>,
 }
 
 impl CheckmateApp {
@@ -65,6 +67,7 @@ impl CheckmateApp {
             setup,
             refresh: None,
             drawing_signature: false,
+            closing_overlay: None,
         };
         app.state.ensure_focus();
         app
@@ -73,6 +76,9 @@ impl CheckmateApp {
     /// Demarre le chargement initial et la boucle de rafraichissement.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.refresh_status(cx);
+        if self.refresh.is_some() {
+            return;
+        }
         self.refresh = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(REFRESH_INTERVAL).await;
@@ -198,6 +204,7 @@ impl CheckmateApp {
     }
 
     fn apply_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let overlay = self.state.overlay.clone();
         let key = match translate_key(event) {
             Key::Copy => {
                 if let Some(text) = self.state.focused_text() {
@@ -215,6 +222,9 @@ impl CheckmateApp {
         let effect = self.state.handle_key(key);
         self.state.ensure_focus();
         cx.notify();
+        if effect == Effect::CloseOverlay {
+            self.animate_closing(overlay, cx);
+        }
         self.run_effect(effect, window, cx);
     }
 
@@ -308,7 +318,10 @@ impl CheckmateApp {
     fn generate_support_bundle(&mut self, cx: &mut Context<Self>) {
         let backend = self.backend.clone();
         self.state.error = None;
-        self.state.message = Some("Preparation de l'archive de support...".to_owned());
+        self.state.overlay = Some(Overlay::Progress(
+            "Création de l'archive de support".to_owned(),
+        ));
+        self.state.focus = FocusId::DialogCancel;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -316,17 +329,21 @@ impl CheckmateApp {
                 .spawn(async move { backend.support_bundle() })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                match result {
-                    Ok(path) => {
-                        app.state.message = Some(format!(
-                            "Archive de support : {}. Envoie-la par mail ou sur le Discord de CheckMate.",
+                app.state.overlay = Some(match result {
+                    Ok(path) => Overlay::Notice {
+                        title: "Archive de support créée".to_owned(),
+                        body: format!(
+                            "{}\n\nEnvoie-la par mail ou sur le Discord de CheckMate.",
                             path.display()
-                        ));
-                    }
-                    Err(error) => {
-                        app.state.error = Some(error.to_string());
-                    }
-                }
+                        ),
+                        failed: false,
+                    },
+                    Err(error) => Overlay::Notice {
+                        title: "Archive impossible".to_owned(),
+                        body: error.to_string(),
+                        failed: true,
+                    },
+                });
                 cx.notify();
             });
         })
@@ -490,7 +507,15 @@ impl CheckmateApp {
             cx.notify();
             return;
         }
-        let points = match signature::points_from_path(std::path::Path::new(&path)) {
+        self.import_signature_path(std::path::Path::new(&path), cx);
+    }
+
+    /// Importe une signature depuis un chemin deja resolu.
+    ///
+    /// Le selecteur natif passe le chemin tel quel : pas de conversion en texte,
+    /// qui perdrait un nom finissant par un espace ou non UTF-8.
+    fn import_signature_path(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let points = match signature::points_from_path(path) {
             Ok(points) => points,
             Err(error) => {
                 self.state.error = Some(error.to_string());
@@ -499,6 +524,7 @@ impl CheckmateApp {
             }
         };
         self.state.form.signature.clone_from(&points);
+        self.state.form.imported = true;
         let payload = serde_json::json!({ "points": points });
         let backend = self.setup.clone();
         self.state.error = None;
@@ -616,6 +642,10 @@ impl CheckmateApp {
                     Ok(response) => {
                         app.state.message = Some(finish_message(&response));
                         app.state.finish_onboarding();
+                        // La fenetre de configuration n'avait jamais demarre la
+                        // boucle de statut : sans cela le tableau de bord reste
+                        // bloque sur « Connexion au service... ».
+                        app.start(cx);
                     }
                     Err(error) => {
                         app.state.error = Some(error.to_string());
@@ -716,9 +746,41 @@ impl CheckmateApp {
         self.run_effect(Effect::ImportSignature, window, cx);
     }
 
+    /// Ouvre le selecteur de fichier natif pour importer une signature.
+    pub fn browse_signature_action(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choisir une image de signature".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let paths = match receiver.await {
+                Ok(Ok(paths)) => paths,
+                Ok(Err(error)) => {
+                    let _ = this.update(cx, |app, cx| {
+                        app.state.error = Some(format!("selecteur de fichier : {error}"));
+                        cx.notify();
+                    });
+                    return;
+                }
+                Err(_) => return,
+            };
+            let Some(path) = paths.and_then(|paths| paths.into_iter().next()) else {
+                return;
+            };
+            let _ = this.update(cx, |app, cx| {
+                app.state.form.import_path = path.display().to_string();
+                app.import_signature_path(&path, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Efface le trace courant.
     pub fn clear_signature(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.form.signature.clear();
+        self.state.form.imported = false;
         self.drawing_signature = false;
         self.set_focus(FocusId::SignatureClear, window, cx);
     }
@@ -769,10 +831,36 @@ impl CheckmateApp {
 
     /// Refuse la fenetre modale courante.
     pub fn cancel_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let overlay = self.state.overlay.clone();
         self.state.focus = FocusId::DialogCancel;
         let effect = self.state.handle_key(Key::Enter);
         self.state.ensure_focus();
+        if effect == Effect::CloseOverlay {
+            self.animate_closing(overlay, cx);
+        }
         self.run_effect(effect, window, cx);
+    }
+
+    /// Garde la modale fermee a l'ecran le temps de son animation de sortie.
+    fn animate_closing(&mut self, overlay: Option<Overlay>, cx: &mut Context<Self>) {
+        let Some(overlay) = overlay else {
+            return;
+        };
+        if self.theme.motion.reduced || matches!(overlay, Overlay::Progress(_)) {
+            return;
+        }
+        self.closing_overlay = Some(overlay);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.closing_overlay = None;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Accepte la fenetre modale courante.
@@ -804,7 +892,7 @@ impl CheckmateApp {
             return;
         }
         self.drawing_signature = true;
-        self.state.form.signature.clear();
+        self.state.form.imported = false;
         self.state.form.signature.push(SignaturePoint {
             x: f32::from(event.position.x),
             y: f32::from(event.position.y),
@@ -931,13 +1019,15 @@ impl Render for CheckmateApp {
                 },
             )),
         };
-        root = root.child(views::footer(&self.state, theme));
         if self.state.is_signing() {
             root = root.child(views::signing_overlay(theme));
         }
         match self.state.overlay.clone() {
-            Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx)),
-            None => root,
+            Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx, false)),
+            None => match self.closing_overlay.clone() {
+                Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx, true)),
+                None => root,
+            },
         }
     }
 }
@@ -992,8 +1082,17 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
     Application::new().run(move |cx: &mut App| {
         let mut window_app: Option<Entity<CheckmateApp>> = None;
         let spec = checkmate_platform::DASHBOARD_WINDOW;
+        let title = if setup {
+            "CheckMate - configuration"
+        } else {
+            "CheckMate"
+        };
         let options = WindowOptions {
             app_id: Some(checkmate_platform::APP_ID.to_owned()),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(title.into()),
+                ..gpui::TitlebarOptions::default()
+            }),
             window_min_size: Some(gpui::Size {
                 width: gpui::px(to_f32(spec.min_width)),
                 height: gpui::px(to_f32(spec.min_height)),
@@ -1001,6 +1100,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             ..WindowOptions::default()
         };
         let window = cx.open_window(options, |window, cx| {
+            window.set_window_title(title);
             let app = match config_path.clone() {
                 Some(path) => cx.new(|cx| {
                     CheckmateApp::with_backend(
@@ -1089,7 +1189,11 @@ pub fn describe(state: &AppState) -> String {
     match &state.overlay {
         Some(Overlay::ReleaseNotes(_)) => "Nouveautes".to_owned(),
         Some(Overlay::SignatureConfirmation) => "Confirmation de signature".to_owned(),
-        Some(Overlay::ConfirmAction { title, .. }) => title.clone(),
+        Some(
+            Overlay::ConfirmAction { title, .. }
+            | Overlay::Notice { title, .. }
+            | Overlay::Progress(title),
+        ) => title.clone(),
         Some(Overlay::Settings) => "Parametres".to_owned(),
         None => match state.screen {
             Screen::Dashboard => "Tableau de bord".to_owned(),

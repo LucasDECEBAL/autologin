@@ -107,13 +107,21 @@ pub fn default_support_dir() -> PathBuf {
     data_dir().join("support")
 }
 
+/// Bureau de l'utilisateur, ou dossier de donnees s'il n'existe pas.
+#[must_use]
+pub fn desktop_dir() -> PathBuf {
+    dirs::desktop_dir().unwrap_or_else(data_dir)
+}
+
 /// Repli chiffre du trousseau.
 #[must_use]
 pub fn default_credentials_fallback_file() -> PathBuf {
     data_dir().join("credentials-fallback.bin")
 }
 
-fn home() -> PathBuf {
+/// Dossier personnel de l'utilisateur, ou `.` si inconnu.
+#[must_use]
+pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
