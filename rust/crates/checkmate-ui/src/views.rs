@@ -1468,55 +1468,47 @@ pub fn signing_overlay(theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// Logo qui respire, entoure de points qui tournent.
+/// Logo qui respire dans un halo, sans points.
 #[allow(clippy::cast_precision_loss)]
 fn signing_mark(theme: &Theme) -> Div {
-    const DOTS: u32 = 8;
-    const RADIUS: f32 = 40.0;
     const BOX: f32 = 104.0;
-    const DOT: f32 = 5.0;
-    let pulse = logo().size(px(64.0)).with_animation(
-        "signing-logo",
-        Animation::new(Duration::from_millis(2200)).repeat(),
-        |element, delta| {
-            let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
-            element.opacity(0.7 + 0.3 * wave)
-        },
-    );
     let mark = div()
         .relative()
         .size(px(BOX))
         .flex()
         .items_center()
-        .justify_center()
-        .child(if theme.motion.reduced {
-            logo().size(px(64.0)).into_any_element()
-        } else {
-            pulse.into_any_element()
-        });
+        .justify_center();
     if theme.motion.reduced {
-        return mark;
+        return mark.child(logo().size(px(64.0)));
     }
-    mark.children((0..DOTS).map(|index| {
-        let angle = index as f32 * std::f32::consts::TAU / DOTS as f32;
-        let center = BOX / 2.0 - DOT / 2.0;
-        div()
-            .absolute()
-            .left(px(center + angle.cos() * RADIUS))
-            .top(px(center + angle.sin() * RADIUS))
-            .size(px(DOT))
-            .rounded(px(DOT / 2.0))
-            .bg(theme.accent)
-            .with_animation(
-                SharedString::from(format!("signing-dot-{index}")),
-                Animation::new(Duration::from_millis(1100)).repeat(),
-                move |element, delta| {
-                    let phase = (delta + index as f32 / DOTS as f32) % 1.0;
-                    let wave = (phase * std::f32::consts::TAU).sin().max(0.0);
-                    element.opacity(0.15 + 0.85 * wave)
-                },
-            )
-    }))
+    let halo = div()
+        .absolute()
+        .rounded(px(20.0))
+        .bg(theme.accent)
+        .with_animation(
+            "signing-halo",
+            Animation::new(Duration::from_millis(2400)).repeat(),
+            move |element, delta| {
+                let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                let size = 64.0 + 30.0 * wave;
+                element
+                    .size(px(size))
+                    .top(px((BOX - size) / 2.0))
+                    .left(px((BOX - size) / 2.0))
+                    .opacity(0.10 + 0.22 * wave)
+            },
+        );
+    let picture = logo().size(px(64.0)).with_animation(
+        "signing-logo",
+        Animation::new(Duration::from_millis(2400)).repeat(),
+        |element, delta| {
+            let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+            element
+                .size(px(62.0 + 6.0 * wave))
+                .opacity(0.85 + 0.15 * wave)
+        },
+    );
+    mark.child(halo).child(picture)
 }
 
 fn signing_bar(theme: &Theme) -> Div {
