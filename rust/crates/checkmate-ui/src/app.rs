@@ -1064,7 +1064,11 @@ pub fn describe(state: &AppState) -> String {
     match &state.overlay {
         Some(Overlay::ReleaseNotes(_)) => "Nouveautes".to_owned(),
         Some(Overlay::SignatureConfirmation) => "Confirmation de signature".to_owned(),
-        Some(Overlay::ConfirmAction { title, .. }) => title.clone(),
+        Some(
+            Overlay::ConfirmAction { title, .. }
+            | Overlay::Notice { title, .. }
+            | Overlay::Progress(title),
+        ) => title.clone(),
         Some(Overlay::Settings) => "Parametres".to_owned(),
         None => match state.screen {
             Screen::Dashboard => "Tableau de bord".to_owned(),
