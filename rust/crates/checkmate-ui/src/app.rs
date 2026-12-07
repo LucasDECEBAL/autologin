@@ -142,6 +142,14 @@ impl CheckmateApp {
             }
             Err(error) => Loadable::Failed(error),
         };
+        if self
+            .state
+            .status
+            .ready()
+            .is_some_and(|status| status.engine_running)
+        {
+            self.state.engine_starting = None;
+        }
         let overlay = self.state.overlay.clone();
         self.show_release_note();
         self.start_engine_once(cx);
@@ -265,7 +273,12 @@ impl CheckmateApp {
                             app.state.overlay = None;
                         }
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        if kind == ActionKind::Restart {
+                            app.state.engine_starting = None;
+                        }
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -310,7 +323,9 @@ impl CheckmateApp {
                             path.display()
                         ));
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -334,7 +349,9 @@ impl CheckmateApp {
                         app.state.channel_saved = Some(channel);
                         app.state.message = Some(response.display_message());
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -405,7 +422,9 @@ impl CheckmateApp {
                         }
                         app.state.ensure_focus();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -427,7 +446,9 @@ impl CheckmateApp {
                 app.state.form.password.clear();
                 match result {
                     Ok(response) => app.state.message = Some(response.message),
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -452,7 +473,9 @@ impl CheckmateApp {
                         app.state.message = Some(response.message);
                         app.state.ensure_focus();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -488,7 +511,9 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 match result {
                     Ok(response) => app.state.message = Some(response.message),
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -518,7 +543,9 @@ impl CheckmateApp {
                         }
                         app.state.ensure_focus();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -590,7 +617,9 @@ impl CheckmateApp {
                         app.state.message = Some(finish_message(&response));
                         app.state.finish_onboarding();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -646,7 +675,18 @@ impl CheckmateApp {
     }
 
     /// Redemarre le service pour appliquer la configuration.
+    ///
+    /// Ignore un second clic tant que le moteur n'a pas repondu : le
+    /// demarrage prend quelques secondes et le bouton reste visible.
     pub fn restart_action(&mut self, cx: &mut Context<Self>) {
+        if self
+            .state
+            .engine_starting
+            .is_some_and(|start| start.elapsed() < std::time::Duration::from_secs(30))
+        {
+            return;
+        }
+        self.state.engine_starting = Some(std::time::Instant::now());
         self.run_action(ActionKind::Restart, cx);
     }
 

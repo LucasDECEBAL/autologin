@@ -305,3 +305,14 @@ fn le_moteur_arrete_propose_de_le_demarrer(cx: &mut TestAppContext) {
     draw(visual);
     assert!(visual.debug_bounds("start-engine").is_some());
 }
+
+#[gpui::test]
+fn le_demarrage_du_moteur_affiche_l_attente(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.engine_starting = Some(std::time::Instant::now());
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("engine-starting").is_some());
+}

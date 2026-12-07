@@ -199,6 +199,8 @@ pub struct AppState {
     pub show_password: bool,
     /// Vrai apres une tentative de lancement automatique du moteur.
     pub auto_start_attempted: bool,
+    /// Debut d'une demande de demarrage, tant que le moteur n'a pas repondu.
+    pub engine_starting: Option<std::time::Instant>,
     /// Signature enregistree, affichee en apercu sur le tableau de bord.
     pub dashboard_signature: Vec<SignaturePoint>,
     /// Debut du trace anime de la signature, quand elle vient d'etre chargee.
@@ -225,6 +227,7 @@ impl Default for AppState {
             update_checked: false,
             show_password: false,
             auto_start_attempted: false,
+            engine_starting: None,
             dashboard_signature: Vec::new(),
             signature_animation_start: None,
             last_sent_signature: None,

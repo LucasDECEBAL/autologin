@@ -287,7 +287,7 @@ fn dashboard_ready(
     let hero = animate_hero(hero, theme, &status.mode);
     let mut column = components::content_column(theme)
         .child(hero)
-        .children(engine_banners(status, theme, cx));
+        .children(engine_banners(state, status, theme, cx));
 
     column = column
         .child(
@@ -308,12 +308,27 @@ fn dashboard_ready(
 
 /// Bannieres d'etat du moteur : arret, redemarrage, blocage, migration.
 fn engine_banners(
+    state: &AppState,
     status: &StatusSnapshot,
     theme: &Theme,
     cx: &mut Context<CheckmateApp>,
 ) -> Vec<AnyElement> {
     let mut banners = Vec::new();
-    if !status.engine_running {
+    let starting = state
+        .engine_starting
+        .is_some_and(|start| start.elapsed() < std::time::Duration::from_secs(30));
+    if !status.engine_running && starting {
+        banners.push(
+            components::card(theme)
+                .debug_selector(|| "engine-starting".to_owned())
+                .child(components::body(theme, "Démarrage du moteur CheckMate..."))
+                .child(components::muted(
+                    theme,
+                    "L'icône apparaîtra dès qu'il répondra.",
+                ))
+                .into_any_element(),
+        );
+    } else if !status.engine_running {
         banners.push(
             components::card(theme)
                 .child(components::body(
