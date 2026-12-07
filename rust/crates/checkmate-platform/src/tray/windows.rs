@@ -201,7 +201,14 @@ fn run(
     events: &Sender<TrayEvent>,
     ready: &std::sync::mpsc::Sender<Result<EventLoopProxy<UserEvent>, String>>,
 ) {
-    let event_loop = match EventLoop::<UserEvent>::with_user_event().build() {
+    // winit exige normalement le thread principal ; l'icone vit sur son
+    // propre thread, donc on l'autorise explicitement.
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    {
+        use winit::platform::windows::EventLoopBuilderExtWindows;
+        builder.with_any_thread(true);
+    }
+    let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => {
             let _ = ready.send(Err(format!("boucle Windows indisponible : {error}")));
