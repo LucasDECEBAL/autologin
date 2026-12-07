@@ -582,7 +582,7 @@ fn spawn_detached(program: &std::ffi::OsStr, arguments: &[&str]) -> std::io::Res
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0008);
+        command.creation_flags(0x0800_0000);
     }
     command.spawn().map(|_| ())
 }

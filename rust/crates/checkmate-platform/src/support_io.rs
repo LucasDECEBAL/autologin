@@ -43,7 +43,7 @@ fn resolve_target(output: Option<&Path>) -> Result<PathBuf, String> {
         ))
         .unwrap_or_default();
     let target = output.map_or_else(
-        || crate::paths::default_support_dir().join(bundle_name(&stamp)),
+        || crate::paths::desktop_dir().join(bundle_name(&stamp)),
         Path::to_path_buf,
     );
     if let Some(parent) = target.parent() {

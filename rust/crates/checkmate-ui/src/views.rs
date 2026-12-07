@@ -153,30 +153,6 @@ fn field_label(field: &Field) -> &'static str {
     }
 }
 
-/// Pied de page.
-pub fn footer(state: &AppState, theme: &Theme) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .w_full()
-        .px(theme.spacing.xl)
-        .py(theme.spacing.sm)
-        .border_t_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-        .child(components::hint(
-            theme,
-            "Tab et Maj+Tab déplacent le focus, Entrée active, Échap ferme.",
-        ))
-        .when(state.overlay.is_some(), |footer| {
-            footer.child(components::hint(
-                theme,
-                "Fenêtre modale : le focus reste à l'intérieur.",
-            ))
-        })
-}
-
 /// Tableau de bord.
 pub fn dashboard(
     state: &AppState,
@@ -828,7 +804,7 @@ fn presentation(state: &AppState, theme: &Theme) -> Div {
         ))
         .child(components::muted(
             theme,
-            "Deux minutes suffisent. Tab et Maj+Tab naviguent, Entrée valide.",
+            "Deux minutes suffisent.",
         ))
 }
 
@@ -1436,6 +1412,7 @@ pub fn modal(
     theme: &Theme,
     overlay: &Overlay,
     cx: &mut Context<CheckmateApp>,
+    closing: bool,
 ) -> AnyElement {
     let content = match overlay {
         Overlay::ReleaseNotes(note) => release_card(state, theme, note, cx),
@@ -1446,9 +1423,15 @@ pub fn modal(
             body,
         } => confirm_card(state, theme, *action, title.clone(), body.clone(), cx),
         Overlay::Settings => settings_card(state, theme, cx),
+        Overlay::Progress(title) => progress_card(theme, title),
+        Overlay::Notice {
+            title,
+            body,
+            failed,
+        } => notice_card(state, theme, cx, title, body, *failed),
     };
     let settings = matches!(overlay, Overlay::Settings);
-    let content = animate_modal_content(content, theme, settings);
+    let content = animate_modal_content(content, theme, settings, closing);
     let container = div()
         .debug_selector(|| "modal".to_owned())
         .absolute()
@@ -1486,20 +1469,31 @@ fn animate_hero(hero: Div, theme: &Theme, mode: &str) -> AnyElement {
     .into_any_element()
 }
 
-fn animate_modal_content(content: gpui::Stateful<Div>, theme: &Theme, slide: bool) -> AnyElement {
+fn animate_modal_content(
+    content: gpui::Stateful<Div>,
+    theme: &Theme,
+    slide: bool,
+    closing: bool,
+) -> AnyElement {
     if theme.motion.reduced {
         return content.into_any_element();
     }
+    let (id, duration, sens) = if closing {
+        ("modal-content-out", 180, -1.0)
+    } else {
+        ("modal-content-in", 320, 1.0)
+    };
     content
         .with_animation(
-            "modal-content-in",
-            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            id,
+            Animation::new(Duration::from_millis(duration)).with_easing(ease_out_quint()),
             move |element, delta| {
-                let element = element.opacity(delta);
+                let avancement = if sens > 0.0 { delta } else { 1.0 - delta };
+                let element = element.opacity(avancement);
                 if slide {
-                    element.mr(px(-(1.0 - delta) * 120.0))
+                    element.mr(px(-(1.0 - avancement) * 120.0))
                 } else {
-                    element.mt(px((1.0 - delta) * 18.0))
+                    element.mt(px((1.0 - avancement) * 18.0))
                 }
             },
         )
@@ -1819,6 +1813,27 @@ fn settings_card(
             &FocusId::SettingsCheckUpdate,
             ButtonKind::Secondary,
         ))
+        .when(state.busy == Some(ActionKind::CheckUpdate), |card| {
+            card.child(components::muted(
+                theme,
+                "Recherche d'une nouvelle version...",
+            ))
+        })
+        .when(
+            state.busy != Some(ActionKind::CheckUpdate),
+            |card| match state.message.clone() {
+                Some(message) => card.child(components::muted(theme, message)),
+                None => card,
+            },
+        )
+        .when_some(state.error.clone(), |card, error| {
+            card.child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(theme.error)
+                    .child(error),
+            )
+        })
         .child(components::divider(theme))
         .child(components::section_label(theme, "Avance"))
         .child(settings_row(
@@ -1936,6 +1951,51 @@ fn settings_button(
         }))
 }
 
+/// Attente d'un travail long : logo qui respire et barre indeterminate.
+fn progress_card(theme: &Theme, title: &str) -> gpui::Stateful<Div> {
+    components::card(theme)
+        .id("progress-card")
+        .w(px(420.0))
+        .items_center()
+        .gap(theme.spacing.md)
+        .child(signing_mark(theme))
+        .child(components::heading(theme, title.to_owned()))
+        .child(components::muted(theme, "Ça prend quelques secondes."))
+        .child(signing_bar(theme))
+}
+
+/// Resultat d'une action, en clair et avec une sortie explicite.
+fn notice_card(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    title: &str,
+    body: &str,
+    failed: bool,
+) -> gpui::Stateful<Div> {
+    components::card(theme)
+        .id("notice-card")
+        .w(px(480.0))
+        .child(components::heading(theme, title.to_owned()))
+        .child(
+            div()
+                .text_size(px(13.5))
+                .text_color(if failed { theme.error } else { theme.text })
+                .child(body.to_owned()),
+        )
+        .child(
+            div().flex().justify_end().child(
+                components::button(theme, "notice-close", "Fermer", ButtonKind::Primary, true)
+                    .when(state.focus == FocusId::DialogCancel, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.cancel_modal(window, cx);
+                    })),
+            ),
+        )
+}
+
 fn new_modal(theme: &Theme) -> gpui::Stateful<Div> {
     modal_card(theme)
 }
@@ -2011,6 +2071,8 @@ pub fn screen_name(state: &AppState) -> String {
             Overlay::SignatureConfirmation => "confirmation-signature".to_owned(),
             Overlay::ConfirmAction { .. } => "confirmation".to_owned(),
             Overlay::Settings => "parametres".to_owned(),
+            Overlay::Progress(_) => "attente".to_owned(),
+            Overlay::Notice { .. } => "resultat".to_owned(),
         };
     }
     match state.screen {
