@@ -1431,6 +1431,71 @@ fn animate_modal_content(content: gpui::Stateful<Div>, theme: &Theme, slide: boo
         .into_any_element()
 }
 
+/// Fenetre d'attente pendant que le moteur rejoue la signature.
+pub fn signing_overlay(theme: &Theme) -> AnyElement {
+    let card = components::card(theme)
+        .w(px(420.0))
+        .items_center()
+        .gap(theme.spacing.md)
+        .child(if theme.motion.reduced {
+            logo().size(px(64.0)).into_any_element()
+        } else {
+            logo()
+                .size(px(64.0))
+                .with_animation(
+                    "signing-logo",
+                    Animation::new(Duration::from_millis(1400)).repeat(),
+                    |element, delta| {
+                        let wave = (delta * std::f32::consts::PI).sin();
+                        element.opacity(0.55 + 0.45 * wave)
+                    },
+                )
+                .into_any_element()
+        })
+        .child(components::heading(theme, "Signature en cours"))
+        .child(components::muted(
+            theme,
+            "CheckMate rejoue ta signature dans CESAR. Ne ferme pas le navigateur.",
+        ))
+        .child(signing_bar(theme));
+    div()
+        .debug_selector(|| "signing-overlay".to_owned())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::rgba(0x0000_00AA))
+        .child(card)
+        .into_any_element()
+}
+
+fn signing_bar(theme: &Theme) -> Div {
+    let track = div()
+        .w(px(220.0))
+        .h(px(4.0))
+        .rounded(px(2.0))
+        .bg(theme.border)
+        .overflow_hidden();
+    if theme.motion.reduced {
+        return track;
+    }
+    track.child(
+        div()
+            .h_full()
+            .w(px(56.0))
+            .rounded(px(2.0))
+            .bg(theme.accent)
+            .with_animation(
+                "signing-bar",
+                Animation::new(Duration::from_millis(1400)).repeat(),
+                |element, delta| element.ml(px(delta * (220.0 - 56.0))),
+            ),
+    )
+}
+
 fn modal_card(theme: &Theme) -> gpui::Stateful<Div> {
     components::card(theme)
         .w(px(560.0))

@@ -249,6 +249,13 @@ impl AppState {
         actions
     }
 
+    /// Vrai pendant que le moteur rejoue la signature.
+    pub fn is_signing(&self) -> bool {
+        self.status
+            .ready()
+            .is_some_and(|status| status.mode == "signing")
+    }
+
     /// Vrai quand une erreur survient sur une version deja a jour.
     ///
     /// On ne propose l'archive de support que si aucune release plus recente
