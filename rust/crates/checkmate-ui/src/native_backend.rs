@@ -4,7 +4,6 @@ use checkmate_core::actions::ActionRequest;
 use checkmate_core::config::Config;
 use checkmate_core::status::{ActionResult, StatusSnapshot};
 use checkmate_core::updates::{parse_version, select_latest};
-use checkmate_platform::autostart;
 use checkmate_platform::config_io;
 use checkmate_platform::http::Http;
 use checkmate_platform::paths;
@@ -275,17 +274,51 @@ impl Backend for NativeBackend {
                 })
             }
             "restart" => {
-                if cfg!(windows) {
-                    return Err(ApiError::Rejected {
-                        status: 500,
-                        message: "redémarrage automatique non pris en charge sous Windows"
-                            .to_owned(),
+                #[cfg(target_os = "windows")]
+                {
+                    // Pas de gestionnaire de service : demander l'arret au
+                    // moteur, attendre la liberation de l'instance, relancer.
+                    let state_path = config.watcher.state_file.clone();
+                    let ttl = config.watcher.dedupe_ttl;
+                    let config_path = self.config_path.clone();
+                    StateStore::open(&state_path, ttl)
+                        .set_meta("stop_requested", "1")
+                        .map_err(|error| ApiError::Rejected {
+                            status: 500,
+                            message: format!("arret non demande : {error}"),
+                        })?;
+                    std::thread::spawn(move || {
+                        let limite = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                        while checkmate_platform::instance::watcher_alive()
+                            && std::time::Instant::now() < limite
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        let mut store = StateStore::open(&state_path, ttl);
+                        let _ = store.remove_meta("stop_requested");
+                        let mut command = std::process::Command::new(checkmate_cli_binary());
+                        command
+                            .arg("run")
+                            .arg("--config")
+                            .arg(&config_path)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null());
+                        use std::os::windows::process::CommandExt;
+                        command.creation_flags(0x0800_0000);
+                        let _ = command.spawn();
                     });
                 }
-                autostart::restart().map_err(|error| ApiError::Rejected {
-                    status: 500,
-                    message: format!("redémarrage impossible : {error}"),
-                })?;
+                #[cfg(not(target_os = "windows"))]
+                {
+                    checkmate_platform::autostart::restart().map_err(|error| {
+                        ApiError::Rejected {
+                            status: 500,
+                            message: format!("redémarrage impossible : {error}"),
+                        }
+                    })?;
+                }
                 Ok(ActionResult {
                     ok: true,
                     message: Some("CheckMate redémarre.".to_owned()),
