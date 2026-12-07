@@ -133,6 +133,8 @@ pub struct FormState {
     pub windows: Vec<String>,
     pub autostart: bool,
     pub signature: Vec<SignaturePoint>,
+    /// Vrai quand la signature vient d'une image importee, pas du dessin.
+    pub imported: bool,
     pub import_path: String,
 }
 
@@ -149,6 +151,7 @@ impl Default for FormState {
                 .collect(),
             autostart: true,
             signature: Vec::new(),
+            imported: false,
             import_path: String::new(),
         }
     }
