@@ -118,9 +118,10 @@ fn describe_focus(state: &AppState) -> String {
     match &state.focus {
         FocusId::DashboardAction(action) => format!("focus : {}", action.label()),
         FocusId::OpenSettings => "focus : parametres".to_owned(),
-        FocusId::SettingsReconfigure => "focus : reconfigurer".to_owned(),
+        FocusId::SettingsCredentials => "focus : identifiants".to_owned(),
+        FocusId::SettingsSignature => "focus : signature".to_owned(),
+        FocusId::SettingsSchedule => "focus : planning".to_owned(),
         FocusId::SettingsCheckUpdate => "focus : vérifier les mises à jour".to_owned(),
-        FocusId::SettingsTestNotification => "focus : tester la notification".to_owned(),
         FocusId::SettingsOpenLogs => "focus : ouvrir les logs".to_owned(),
         FocusId::SettingsSupportBundle => "focus : archive de support".to_owned(),
         FocusId::SettingsQuit => "focus : quitter".to_owned(),
@@ -130,6 +131,7 @@ fn describe_focus(state: &AppState) -> String {
         FocusId::Field(field) => format!("focus : {}", field_label(field)),
         FocusId::Next => "focus : Continuer".to_owned(),
         FocusId::Back => "focus : Retour".to_owned(),
+        FocusId::ExitReconfigure => "focus : terminer".to_owned(),
         FocusId::Day(index) => format!(
             "focus : {}",
             DAYS.get(*index).map_or("jour", |(_, label)| *label)
@@ -1476,9 +1478,10 @@ fn navigation(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
         .justify_between()
         .child(
             components::button(theme, "step-back", "Retour", ButtonKind::Ghost, true)
-                .when(state.step.previous().is_none(), |button| {
-                    button.opacity(0.4)
-                })
+                .when(
+                    state.step.previous().is_none() && state.reconfigure_from.is_none(),
+                    |button| button.opacity(0.4),
+                )
                 .when(state.focus == FocusId::Back, |button| {
                     button.border_2().border_color(theme.focus_ring)
                 })
@@ -1858,11 +1861,33 @@ fn settings_card(
             state,
             theme,
             cx,
-            "settings-reconfigure",
-            "Reconfigurer",
-            Some("Compte, signature et planning"),
-            "Ouvrir",
-            &FocusId::SettingsReconfigure,
+            "settings-credentials",
+            "Identifiants CESAR",
+            Some("Compte et mot de passe"),
+            "Modifier",
+            &FocusId::SettingsCredentials,
+            ButtonKind::Secondary,
+        ))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-signature",
+            "Signature",
+            Some("Trace enregistre"),
+            "Modifier",
+            &FocusId::SettingsSignature,
+            ButtonKind::Secondary,
+        ))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-schedule",
+            "Planning",
+            Some("Jours et créneaux surveillés"),
+            "Modifier",
+            &FocusId::SettingsSchedule,
             ButtonKind::Secondary,
         ))
         .child(components::divider(theme))
@@ -1927,17 +1952,6 @@ fn settings_card(
         })
         .child(components::divider(theme))
         .child(components::section_label(theme, "Avance"))
-        .child(settings_row(
-            state,
-            theme,
-            cx,
-            "settings-test-notification",
-            "Tester la notification",
-            None,
-            "Tester",
-            &FocusId::SettingsTestNotification,
-            ButtonKind::Secondary,
-        ))
         .child(settings_row(
             state,
             theme,
