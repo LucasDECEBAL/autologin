@@ -275,7 +275,7 @@ pub fn check(
     if (first_run && !config.grades.notify_existing) || !config.notifications.enabled {
         snapshot.mark_notified();
     }
-    if let Err(error) = state.set_extra(STATE_KEY, snapshot.to_value()) {
+    if let Err(error) = state.set_extra_merged(STATE_KEY, snapshot.to_value()) {
         // Ne pas laisser l'instantane en memoire dans un etat que le disque n'a
         // pas accepte : le prochain cycle doit pouvoir rejouer la detection.
         let _ = state.reload();
@@ -362,7 +362,7 @@ fn send_pending(
     match notify::send(&notice) {
         NotifyOutcome::Shown | NotifyOutcome::FallbackShown => {
             snapshot.mark_notified();
-            if let Err(error) = state.set_extra(STATE_KEY, snapshot.to_value()) {
+            if let Err(error) = state.set_extra_merged(STATE_KEY, snapshot.to_value()) {
                 logger.warn("notes", &format!("etat non enregistre : {error}"));
                 return false;
             }

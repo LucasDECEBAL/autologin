@@ -110,6 +110,17 @@ impl StateStore {
         self.save()
     }
 
+    /// Ecrit une valeur JSON en repartant de la derniere version du disque.
+    ///
+    /// Cette fusion ciblee reduit la fenetre de perte quand un autre processus
+    /// (par exemple `checkmate mark-signed`) a modifie l'etat pendant une
+    /// requete reseau ou l'envoi d'une notification.
+    pub fn set_extra_merged(&mut self, key: &str, value: Value) -> io::Result<()> {
+        self.reload()?;
+        self.state.set_extra(key, value);
+        self.save()
+    }
+
     /// Efface une metadonnee et sauvegarde.
     pub fn remove_meta(&mut self, key: &str) -> io::Result<()> {
         self.state.remove_meta(key);
@@ -303,6 +314,28 @@ mod tests {
         assert!(!engine.window_done("2026-11-16#1"));
         engine.reload().expect("relecture");
         assert!(engine.window_done("2026-11-16#1"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn une_fusion_ciblee_conserve_le_marquage_concurrent() {
+        let dir = directory("merge");
+        let path = dir.join("state.json");
+        let mut engine = StateStore::open(&path, DEFAULT_TTL);
+        let mut action = StateStore::open(&path, DEFAULT_TTL);
+        action
+            .mark_manual_signed(Some("2026-11-16#1"), "2026-11-16T13:30:00")
+            .expect("signature manuelle");
+        // `engine` n'a pas encore vu le marquage : la fusion doit le conserver.
+        engine
+            .set_extra_merged("grades", serde_json::json!({"initialized": true}))
+            .expect("fusion");
+        let reloaded = StateStore::open(&path, DEFAULT_TTL);
+        assert!(reloaded.window_done("2026-11-16#1"));
+        assert_eq!(
+            reloaded.extra("grades"),
+            Some(&serde_json::json!({"initialized": true}))
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

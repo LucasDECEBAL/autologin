@@ -162,6 +162,8 @@ Répondre "Absent" marque le créneau comme terminé avec le motif `absent` : la
 surveillance reprend au créneau suivant, même après un redémarrage.
 `checkmate mark-signed` marque le créneau courant comme signé à la main.
 
+
+Les ?critures de notes repartent de la derni?re version du disque avant de remplacer uniquement la cl? `grades`. Un marquage d'?margement concurrent n'est donc pas ?cras?, et le fichier est remplac? atomiquement par un temporaire voisin.
 ## Interface et API locale
 
 La fenêtre est une coquille GPUI. Le moteur sert une API locale limitée à
