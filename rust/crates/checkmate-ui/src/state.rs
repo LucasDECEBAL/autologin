@@ -94,6 +94,10 @@ pub enum Key {
     Space,
     Escape,
     Backspace,
+    /// Copier le champ actif.
+    Copy,
+    /// Coller le texte du presse-papiers.
+    Paste(String),
     Char(String),
 }
 
@@ -191,6 +195,8 @@ pub struct AppState {
     pub pending_update: Option<String>,
     /// Vrai apres la premiere verification de mise a jour de la session.
     pub update_checked: bool,
+    /// Mot de passe affiche en clair dans l'assistant.
+    pub show_password: bool,
     /// Signature enregistree, affichee en apercu sur le tableau de bord.
     pub dashboard_signature: Vec<SignaturePoint>,
     /// Debut du trace anime de la signature, quand elle vient d'etre chargee.
@@ -215,6 +221,7 @@ impl Default for AppState {
             channel_saved: None,
             pending_update: None,
             update_checked: false,
+            show_password: false,
             dashboard_signature: Vec::new(),
             signature_animation_start: None,
             last_sent_signature: None,
@@ -436,6 +443,11 @@ impl AppState {
                 });
                 Effect::None
             }
+            Key::Copy => Effect::None,
+            Key::Paste(text) => {
+                self.edit_text(|field| field.push_str(&text));
+                Effect::None
+            }
             Key::Char(text) => {
                 self.edit_text(|field| field.push_str(&text));
                 Effect::None
@@ -458,6 +470,18 @@ impl AppState {
 
     fn edits_text(&self) -> bool {
         matches!(&self.focus, FocusId::Field(_) | FocusId::Window(_))
+    }
+
+    /// Texte du champ actif, pour l'action copier.
+    pub fn focused_text(&self) -> Option<&str> {
+        match &self.focus {
+            FocusId::Field(Field::BaseUrl) => Some(&self.form.base_url),
+            FocusId::Field(Field::Username) => Some(&self.form.username),
+            FocusId::Field(Field::Password) => Some(&self.form.password),
+            FocusId::Field(Field::ImportPath) => Some(&self.form.import_path),
+            FocusId::Window(index) => self.form.windows.get(*index).map(String::as_str),
+            _ => None,
+        }
     }
 
     fn edit_text(&mut self, edit: impl FnOnce(&mut String)) {
@@ -663,6 +687,7 @@ impl AppState {
         self.screen = Screen::Onboarding;
         self.step = SetupStep::Presentation;
         self.overlay = None;
+        self.show_password = false;
         self.reset_focus();
     }
 
@@ -914,6 +939,30 @@ mod tests {
                 .dashboard_actions()
                 .contains(&ActionKind::InstallUpdate)
         );
+    }
+
+    #[test]
+    fn colle_le_presse_papiers_dans_le_champ_actif() {
+        let mut state = AppState::default();
+        state.focus = FocusId::Field(Field::Username);
+        state.form.username.push_str("eleve");
+
+        state.handle_key(Key::Paste("123".to_owned()));
+
+        assert_eq!(state.form.username, "eleve123");
+        assert_eq!(state.focused_text(), Some("eleve123"));
+    }
+
+    #[test]
+    fn la_copie_lit_le_champ_actif() {
+        let mut state = AppState::default();
+        state.focus = FocusId::Field(Field::Username);
+        state.form.username = "eleve".to_owned();
+
+        assert_eq!(state.focused_text(), Some("eleve"));
+
+        state.focus = FocusId::OpenSettings;
+        assert_eq!(state.focused_text(), None);
     }
 
     fn status_with_mode(mode: &str) -> Loadable<checkmate_core::status::StatusSnapshot> {

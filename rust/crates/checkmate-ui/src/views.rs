@@ -376,13 +376,31 @@ fn detail(theme: &Theme, label: &str, value: String) -> Div {
         )
 }
 
+fn big_value(theme: &Theme, text: String) -> Div {
+    div()
+        .text_size(px(44.0))
+        .font_family(theme.font_display.clone())
+        .font_weight(Theme::weight_bold())
+        .text_color(theme.accent)
+        .child(text)
+}
+
 fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
-    let mut column = div().flex().flex_col().gap(px(4.0));
+    let column = div().flex().flex_col().gap(px(4.0));
     if let Some(window) = status.window.as_deref() {
-        column = column.child(components::muted(
-            theme,
-            format!("Creneau en cours : {window}"),
-        ));
+        let range = window.split_once('-').map_or_else(
+            || window.to_owned(),
+            |(start, end)| format!("{start} - {end}"),
+        );
+        return column
+            .child(components::section_label(theme, "Creneau en cours"))
+            .child(big_value(theme, range))
+            .when_some(status.next_window.as_deref(), |column, next| {
+                column.child(components::muted(
+                    theme,
+                    format!("Prochain creneau : {}", timefmt::date_long(next)),
+                ))
+            });
     }
     match status.next_window.as_deref() {
         Some(next) => {
@@ -390,26 +408,7 @@ fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
                 timefmt::remaining(next, &status.now).unwrap_or_else(|| timefmt::date_time(next));
             column
                 .child(components::section_label(theme, "Prochain creneau"))
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(theme.spacing.sm)
-                        .child(
-                            div()
-                                .text_size(px(24.0))
-                                .font_family(theme.font_display.clone())
-                                .child("dans"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(44.0))
-                                .font_family(theme.font_display.clone())
-                                .font_weight(Theme::weight_bold())
-                                .text_color(theme.accent)
-                                .child(delay),
-                        ),
-                )
+                .child(big_value(theme, delay))
                 .child(components::muted(theme, timefmt::date_long(next)))
         }
         None => column.child(components::muted(
@@ -448,22 +447,26 @@ fn facts_row(status: &StatusSnapshot, theme: &Theme) -> Div {
                 .flex()
                 .flex_wrap()
                 .gap(theme.spacing.xl)
-                .child(detail(
-                    theme,
-                    "Derniere signature",
-                    status
-                        .last_signed_at
-                        .as_deref()
-                        .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
-                ))
-                .child(detail(
-                    theme,
-                    "Derniere detection",
-                    status
-                        .last_detection_at
-                        .as_deref()
-                        .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
-                )),
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere signature",
+                        status
+                            .last_signed_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                )
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere detection",
+                        status
+                            .last_detection_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                ),
         )
         .child(
             div()
@@ -897,7 +900,8 @@ fn text_field(
     masked: bool,
 ) -> Div {
     let focused = state.focus == FocusId::Field(field.clone());
-    let display = if masked {
+    let hidden = masked && !state.show_password;
+    let display = if hidden {
         "*".repeat(value.chars().count())
     } else {
         value.to_owned()
@@ -923,6 +927,7 @@ fn text_field(
                 .px(theme.spacing.md)
                 .flex()
                 .items_center()
+                .gap(theme.spacing.sm)
                 .rounded(theme.radius_sm())
                 .border_1()
                 .border_color(if focused {
@@ -937,7 +942,32 @@ fn text_field(
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.set_focus(FocusId::Field(field.clone()), window, cx);
                 }))
-                .child(display),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .when(hidden, |text| text.font_family(theme.mono_family.clone()))
+                        .child(display),
+                )
+                .when(masked, |input| {
+                    input.child(
+                        div()
+                            .id("toggle-password")
+                            .cursor_pointer()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_muted)
+                            .hover(|style| style.text_color(theme.text))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.state.show_password = !this.state.show_password;
+                                cx.notify();
+                            }))
+                            .child(if state.show_password {
+                                "Masquer"
+                            } else {
+                                "Afficher"
+                            }),
+                    )
+                }),
         )
 }
 
