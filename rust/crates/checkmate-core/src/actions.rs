@@ -14,6 +14,7 @@ pub enum ActionKind {
     DismissRelease,
     OpenLogs,
     SetChannel,
+    Restart,
     Quit,
 }
 
@@ -29,6 +30,7 @@ impl ActionKind {
             Self::DismissRelease => "dismiss-release",
             Self::OpenLogs => "open-logs",
             Self::SetChannel => "set-channel",
+            Self::Restart => "restart",
             Self::Quit => "quit",
         }
     }
@@ -44,6 +46,7 @@ impl ActionKind {
             Self::DismissRelease => "Fermer les nouveautes",
             Self::OpenLogs => "Ouvrir les logs",
             Self::SetChannel => "Changer de canal",
+            Self::Restart => "Redémarrer",
             Self::Quit => "Quitter",
         }
     }

@@ -621,6 +621,11 @@ impl CheckmateApp {
         cx.notify();
     }
 
+    /// Redemarre le service pour appliquer la configuration.
+    pub fn restart_action(&mut self, cx: &mut Context<Self>) {
+        self.run_action(ActionKind::Restart, cx);
+    }
+
     /// Change de canal de mise a jour.
     pub fn set_channel(&mut self, channel: String, cx: &mut Context<Self>) {
         self.state.message = Some(format!("Canal {channel} demande."));

@@ -4,6 +4,7 @@ use checkmate_core::actions::ActionRequest;
 use checkmate_core::config::Config;
 use checkmate_core::status::{ActionResult, StatusSnapshot};
 use checkmate_core::updates::{parse_version, select_latest};
+use checkmate_platform::autostart;
 use checkmate_platform::config_io;
 use checkmate_platform::http::Http;
 use checkmate_platform::paths;
@@ -270,6 +271,24 @@ impl Backend for NativeBackend {
                     ok: true,
                     channel: Some(channel.clone()),
                     message: Some(format!("Canal {channel} enregistre.")),
+                    ..Default::default()
+                })
+            }
+            "restart" => {
+                if cfg!(windows) {
+                    return Err(ApiError::Rejected {
+                        status: 500,
+                        message: "redémarrage automatique non pris en charge sous Windows"
+                            .to_owned(),
+                    });
+                }
+                autostart::restart().map_err(|error| ApiError::Rejected {
+                    status: 500,
+                    message: format!("redémarrage impossible : {error}"),
+                })?;
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("CheckMate redémarre.".to_owned()),
                     ..Default::default()
                 })
             }

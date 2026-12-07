@@ -288,10 +288,28 @@ fn dashboard_ready(
     let mut column = components::content_column(theme)
         .child(hero)
         .when(status.restart_required, |column| {
-            column.child(components::info_banner(
-                theme,
-                "Configuration modifiée. Relance CheckMate pour appliquer les changements.",
-            ))
+            column.child(
+                components::card(theme)
+                    .child(components::body(
+                        theme,
+                        "Configuration modifiée. Redémarre CheckMate pour appliquer les changements.",
+                    ))
+                    .child(
+                        div().flex().justify_end().child(
+                            components::button(
+                                theme,
+                                "restart-now",
+                                "Redémarrer maintenant",
+                                ButtonKind::Primary,
+                                true,
+                            )
+                            .debug_selector(|| "restart-now".to_owned())
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.restart_action(cx);
+                            })),
+                        ),
+                    ),
+            )
         })
         .when_some(status.blocked.clone(), |column, blocked| {
             column.child(components::info_banner(
