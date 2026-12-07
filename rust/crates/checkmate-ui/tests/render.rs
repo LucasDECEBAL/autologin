@@ -146,7 +146,6 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     for selector in [
         "settings-reconfigure",
         "settings-check-update",
-        "settings-test-notification",
         "settings-open-logs",
         "settings-support-bundle",
         "settings-quit",

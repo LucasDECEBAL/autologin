@@ -211,6 +211,16 @@ impl CheckmateApp {
                 self.load_setup(cx);
                 window.focus(&self.focus);
             }
+            Effect::OpenReconfigure => {
+                self.state.open_reconfigure();
+                self.load_setup(cx);
+                window.focus(&self.focus);
+            }
+            Effect::ExitOnboarding => {
+                self.state.finish_onboarding();
+                self.refresh_status(cx);
+                window.focus(&self.focus);
+            }
             Effect::Quit => cx.quit(),
         }
     }
