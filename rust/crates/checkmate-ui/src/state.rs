@@ -649,7 +649,7 @@ impl AppState {
                          CheckMate ne redemandera plus pour ce creneau."
                             .to_owned()
                     }
-                    _ => "CheckMate redemarre apres l'installation.".to_owned(),
+                    _ => "CheckMate redémarre après l'installation.".to_owned(),
                 },
             });
             self.focus = FocusId::DialogCancel;
@@ -973,8 +973,8 @@ mod tests {
             state.overlay,
             Some(Overlay::ConfirmAction {
                 action: ActionKind::InstallUpdate,
-                title: "Installer la mise a jour ?".to_owned(),
-                body: "CheckMate redemarre apres l'installation.".to_owned(),
+                title: "Installer la mise à jour ?".to_owned(),
+                body: "CheckMate redémarre après l'installation.".to_owned(),
             })
         );
         assert_eq!(state.focus, FocusId::DialogCancel);
