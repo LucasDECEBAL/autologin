@@ -932,6 +932,11 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             ..WindowOptions::default()
         };
         let window = cx.open_window(options, |window, cx| {
+            window.set_window_title(if setup {
+                "CheckMate - configuration"
+            } else {
+                "CheckMate"
+            });
             let app = match config_path.clone() {
                 Some(path) => cx.new(|cx| {
                     CheckmateApp::with_backend(
