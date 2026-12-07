@@ -376,13 +376,31 @@ fn detail(theme: &Theme, label: &str, value: String) -> Div {
         )
 }
 
+fn big_value(theme: &Theme, text: String) -> Div {
+    div()
+        .text_size(px(44.0))
+        .font_family(theme.font_display.clone())
+        .font_weight(Theme::weight_bold())
+        .text_color(theme.accent)
+        .child(text)
+}
+
 fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
-    let mut column = div().flex().flex_col().gap(px(4.0));
+    let column = div().flex().flex_col().gap(px(4.0));
     if let Some(window) = status.window.as_deref() {
-        column = column.child(components::muted(
-            theme,
-            format!("Creneau en cours : {window}"),
-        ));
+        let range = window.split_once('-').map_or_else(
+            || window.to_owned(),
+            |(start, end)| format!("{start} - {end}"),
+        );
+        return column
+            .child(components::section_label(theme, "Creneau en cours"))
+            .child(big_value(theme, range))
+            .when_some(status.next_window.as_deref(), |column, next| {
+                column.child(components::muted(
+                    theme,
+                    format!("Prochain creneau : {}", timefmt::date_long(next)),
+                ))
+            });
     }
     match status.next_window.as_deref() {
         Some(next) => {
@@ -390,26 +408,7 @@ fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
                 timefmt::remaining(next, &status.now).unwrap_or_else(|| timefmt::date_time(next));
             column
                 .child(components::section_label(theme, "Prochain creneau"))
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(theme.spacing.sm)
-                        .child(
-                            div()
-                                .text_size(px(24.0))
-                                .font_family(theme.font_display.clone())
-                                .child("dans"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(44.0))
-                                .font_family(theme.font_display.clone())
-                                .font_weight(Theme::weight_bold())
-                                .text_color(theme.accent)
-                                .child(delay),
-                        ),
-                )
+                .child(big_value(theme, delay))
                 .child(components::muted(theme, timefmt::date_long(next)))
         }
         None => column.child(components::muted(
@@ -448,22 +447,26 @@ fn facts_row(status: &StatusSnapshot, theme: &Theme) -> Div {
                 .flex()
                 .flex_wrap()
                 .gap(theme.spacing.xl)
-                .child(detail(
-                    theme,
-                    "Derniere signature",
-                    status
-                        .last_signed_at
-                        .as_deref()
-                        .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
-                ))
-                .child(detail(
-                    theme,
-                    "Derniere detection",
-                    status
-                        .last_detection_at
-                        .as_deref()
-                        .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
-                )),
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere signature",
+                        status
+                            .last_signed_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                )
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere detection",
+                        status
+                            .last_detection_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                ),
         )
         .child(
             div()
