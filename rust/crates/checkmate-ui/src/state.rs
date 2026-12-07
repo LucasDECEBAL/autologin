@@ -197,6 +197,8 @@ pub struct AppState {
     pub update_checked: bool,
     /// Mot de passe affiche en clair dans l'assistant.
     pub show_password: bool,
+    /// Vrai apres une tentative de lancement automatique du moteur.
+    pub auto_start_attempted: bool,
     /// Signature enregistree, affichee en apercu sur le tableau de bord.
     pub dashboard_signature: Vec<SignaturePoint>,
     /// Debut du trace anime de la signature, quand elle vient d'etre chargee.
@@ -222,6 +224,7 @@ impl Default for AppState {
             pending_update: None,
             update_checked: false,
             show_password: false,
+            auto_start_attempted: false,
             dashboard_signature: Vec::new(),
             signature_animation_start: None,
             last_sent_signature: None,

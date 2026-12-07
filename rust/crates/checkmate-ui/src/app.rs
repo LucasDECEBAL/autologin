@@ -107,7 +107,7 @@ impl CheckmateApp {
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                let redraw = app.apply_status(result);
+                let redraw = app.apply_status(result, cx);
                 let signature_changed = signature.is_some_and(|points| {
                     if app.state.dashboard_signature == points {
                         return false;
@@ -129,7 +129,11 @@ impl CheckmateApp {
         .detach();
     }
 
-    fn apply_status(&mut self, result: Result<StatusSnapshot, ApiError>) -> bool {
+    fn apply_status(
+        &mut self,
+        result: Result<StatusSnapshot, ApiError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let previous = self.state.status.clone();
         self.state.status = match result {
             Ok(status) => {
@@ -140,6 +144,7 @@ impl CheckmateApp {
         };
         let overlay = self.state.overlay.clone();
         self.show_release_note();
+        self.start_engine_once(cx);
         self.state.ensure_focus();
         let redraw = match (&previous, &self.state.status) {
             (Loadable::Ready(before), Loadable::Ready(after)) => status_changed(before, after),
@@ -148,6 +153,25 @@ impl CheckmateApp {
             _ => true,
         };
         redraw || self.state.overlay != overlay
+    }
+
+    /// Lance le moteur s'il est arrete, une seule fois par session de l'interface.
+    ///
+    /// Le demarrage automatique de session passe par la cle Run ; ceci couvre
+    /// le cas ou l'utilisateur ouvre CheckMate alors que le moteur est absent.
+    fn start_engine_once(&mut self, cx: &mut Context<Self>) {
+        if self.state.auto_start_attempted
+            || self.state.screen != Screen::Dashboard
+            || self
+                .state
+                .status
+                .ready()
+                .is_none_or(|status| status.engine_running)
+        {
+            return;
+        }
+        self.state.auto_start_attempted = true;
+        self.restart_action(cx);
     }
 
     /// Ouvre les nouveautes une seule fois, au premier instantane qui les porte.
