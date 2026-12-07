@@ -15,11 +15,15 @@ use time::macros::format_description;
 
 use crate::cesar_http::CesarHttp;
 use crate::logging::Logger;
-use crate::notify::{self, Notice, NoticeUrgency};
+use crate::notify::{self, Notice, NoticeUrgency, NotifyOutcome};
 use crate::state_io::{StateStore, now};
 
 /// Cle de l'instantane dans `state.json`.
 pub const STATE_KEY: &str = "grades";
+/// Prochaine tentative de notification apres un echec.
+const NOTIFY_RETRY_AT_KEY: &str = "grades_notify_retry_at";
+/// Nombre d'echecs consecutifs de notification.
+const NOTIFY_FAILURES_KEY: &str = "grades_notify_failures";
 
 /// Ce qui declenche une verification due.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,6 +270,11 @@ pub fn check(
     if !to_remember.is_empty() {
         snapshot.remember(to_remember, &stamp);
     }
+    // Le premier passage sans notification, ou des notifications desactivees,
+    // ne doit pas laisser une file d'attente qui serait envoyee plus tard.
+    if (first_run && !config.grades.notify_existing) || !config.notifications.enabled {
+        snapshot.mark_notified();
+    }
     if let Err(error) = state.set_extra(STATE_KEY, snapshot.to_value()) {
         // Ne pas laisser l'instantane en memoire dans un etat que le disque n'a
         // pas accepte : le prochain cycle doit pouvoir rejouer la detection.
@@ -286,6 +295,7 @@ pub fn check(
         return Ok(0);
     }
     if new_items.is_empty() {
+        let _ = retry_pending(config, state, logger);
         logger.debug(
             "notes",
             &format!("{} note(s) suivie(s), aucune nouvelle", parsed.items.len()),
@@ -295,19 +305,85 @@ pub fn check(
     let count = i64::try_from(new_items.len()).unwrap_or(i64::MAX);
     let _ = state.increment("stats.grades_new", count);
     let _ = state.set_meta("last_grade_at", stamp);
-    if config.notifications.enabled {
-        let notice = Notice::new(
-            grades::notification_title(new_items.len()),
-            grades::notification_body(&new_items),
-        )
-        .with_urgency(NoticeUrgency::Normal);
-        let _ = notify::send(&notice);
-    }
+    let _ = send_pending(config, state, &mut snapshot, logger);
     logger.info(
         "notes",
         &format!("{} nouvelle(s) note(s) detectee(s)", new_items.len()),
     );
     Ok(new_items.len())
+}
+
+/// Reessaie les notifications de notes restees en attente.
+///
+/// Le delai suit un backoff de 5 minutes a 1 heure. La fonction ne journalise
+/// que des compteurs, jamais le contenu des notes.
+pub fn retry_pending(config: &Config, state: &mut StateStore, logger: &Logger) -> bool {
+    if !config.notifications.enabled {
+        return false;
+    }
+    let wall = now();
+    if let Some(retry_at) = state
+        .meta(NOTIFY_RETRY_AT_KEY)
+        .and_then(|value| value.parse::<f64>().ok())
+        && wall < retry_at
+    {
+        return false;
+    }
+    let previous = state.extra(STATE_KEY).cloned();
+    let mut snapshot = GradeSnapshot::from_value(previous.as_ref());
+    if snapshot.pending().is_empty() {
+        return false;
+    }
+    send_pending(config, state, &mut snapshot, logger)
+}
+
+/// Envoie les notes en attente et met a jour l'instantane selon l'issue.
+fn send_pending(
+    config: &Config,
+    state: &mut StateStore,
+    snapshot: &mut GradeSnapshot,
+    logger: &Logger,
+) -> bool {
+    if !config.notifications.enabled {
+        return false;
+    }
+    let count = snapshot.pending().len();
+    if count == 0 {
+        return false;
+    }
+    let notice = {
+        let pending = snapshot.pending();
+        Notice::new(
+            grades::notification_title(count),
+            grades::notification_body_entries(&pending),
+        )
+        .with_urgency(NoticeUrgency::Normal)
+    };
+    match notify::send(&notice) {
+        NotifyOutcome::Shown | NotifyOutcome::FallbackShown => {
+            snapshot.mark_notified();
+            if let Err(error) = state.set_extra(STATE_KEY, snapshot.to_value()) {
+                logger.warn("notes", &format!("etat non enregistre : {error}"));
+                return false;
+            }
+            let _ = state.remove_meta(NOTIFY_RETRY_AT_KEY);
+            let _ = state.set_meta(NOTIFY_FAILURES_KEY, "0");
+            logger.info("notes", &format!("{count} note(s) notifiee(s)"));
+            true
+        }
+        NotifyOutcome::Unavailable(_) => {
+            let failures = state.counter(NOTIFY_FAILURES_KEY).saturating_add(1);
+            let _ = state.set_meta(NOTIFY_FAILURES_KEY, failures.to_string());
+            let exponent = i32::try_from(failures.min(6)).unwrap_or(6);
+            let delay = (300.0 * 2_f64.powi(exponent - 1)).min(3_600.0);
+            let _ = state.set_meta(NOTIFY_RETRY_AT_KEY, format!("{}", now() + delay));
+            logger.warn(
+                "notes",
+                "notification indisponible, nouvelle tentative differee",
+            );
+            false
+        }
+    }
 }
 
 /// Lit la page des notes, en ouvrant la session CESAR si besoin.

@@ -121,6 +121,9 @@ une notification indique le cours et la valeur publiée.
 - Après une erreur réseau ou une session CESAR expirée, la vérification suivante
   attend 5 minutes, puis 10, 20… sans dépasser 3 heures. Ces erreurs ne
   déclenchent pas de notification : seules les nouvelles notes en produisent.
+- Si le service de notification du bureau est indisponible, la note reste en
+  attente et CheckMate réessaie plus tard (de 5 minutes à 1 heure), sans
+  renvoyer les notes déjà affichées.
 - Au premier lancement, les notes déjà présentes sont mémorisées sans
   notification, pour ne pas envoyer tout l'historique d'un coup.
 - Si l'ordinateur était éteint, les notes publiées entre-temps sont comparées au

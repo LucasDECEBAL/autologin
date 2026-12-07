@@ -114,6 +114,12 @@ déclenche une vérification immédiate. Après une erreur réseau ou de session
 délai double à partir de 5 minutes, plafonné à `outside_interval` ; aucune
 notification d'erreur n'est émise.
 
+Chaque entrée d'historique porte un drapeau `notified`. Une notification qui
+échoue (service de bureau indisponible) laisse les entrées en attente ; le
+watcher réessaie avec un backoff de 5 minutes à 1 heure et marque les entrées
+une fois l'envoi réussi. Les anciennes entrées sans ce champ sont considérées
+comme notifiées pour éviter de renvoyer tout l'historique.
+
 ## Signature CDP
 
 `checkmate-browser` télécharge et épingle une version de Chrome for Testing avec

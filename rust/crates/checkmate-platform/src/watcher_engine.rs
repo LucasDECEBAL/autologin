@@ -373,7 +373,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         }
         // La priorite reste l'emargement : la veille des notes passe apres le
         // cycle de detection et de signature.
-        if maybe_check_grades(
+        let checked = maybe_check_grades(
             &config,
             &mut state,
             &mut session,
@@ -381,7 +381,10 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             logger,
             options.dry_run,
             GRADES_RESUME_GAP_SECONDS,
-        ) {
+        );
+        let retried =
+            !checked && !options.dry_run && grades_io::retry_pending(&config, &mut state, logger);
+        if checked || retried {
             publish(
                 &snapshot,
                 &config,
@@ -698,7 +701,7 @@ fn wait_for_new_window(
             return;
         }
         let _ = state.reload();
-        if maybe_check_grades(
+        let checked = maybe_check_grades(
             config,
             state,
             session,
@@ -706,7 +709,9 @@ fn wait_for_new_window(
             logger,
             dry_run,
             GRADES_RESUME_GAP_SECONDS,
-        ) {
+        );
+        let retried = !checked && !dry_run && grades_io::retry_pending(config, state, logger);
+        if checked || retried {
             publish(snapshot, config, state, config_path, started_at, None);
         }
         let now = local_now();

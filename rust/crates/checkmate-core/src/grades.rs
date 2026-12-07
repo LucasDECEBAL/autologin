@@ -114,18 +114,33 @@ pub fn notification_title(count: usize) -> String {
 /// Corps de notification lisible, plafonne a quelques lignes.
 #[must_use]
 pub fn notification_body(items: &[GradeItem]) -> String {
-    if items.is_empty() {
+    let displays = items.iter().map(GradeItem::display).collect::<Vec<_>>();
+    notification_body_lines(&displays)
+}
+
+/// Corps de notification pour des notes deja presentes dans l'historique.
+#[must_use]
+pub fn notification_body_entries(entries: &[&GradeHistoryEntry]) -> String {
+    let displays = entries
+        .iter()
+        .map(|entry| entry.display())
+        .collect::<Vec<_>>();
+    notification_body_lines(&displays)
+}
+
+fn notification_body_lines(displays: &[String]) -> String {
+    if displays.is_empty() {
         return String::new();
     }
-    if items.len() == 1 {
-        return format!("{}\n\nOuvre CESAR pour voir le detail.", items[0].display());
+    if displays.len() == 1 {
+        return format!("{}\n\nOuvre CESAR pour voir le detail.", displays[0]);
     }
-    let mut lines = items
+    let mut lines = displays
         .iter()
         .take(MAX_NOTIFICATION_LINES)
-        .map(|item| format!("- {}", item.display()))
+        .map(|line| format!("- {line}"))
         .collect::<Vec<_>>();
-    let rest = items.len().saturating_sub(MAX_NOTIFICATION_LINES);
+    let rest = displays.len().saturating_sub(MAX_NOTIFICATION_LINES);
     if rest == 1 {
         lines.push("- ... et 1 autre".to_owned());
     } else if rest > 1 {
@@ -133,9 +148,13 @@ pub fn notification_body(items: &[GradeItem]) -> String {
     }
     format!(
         "{} nouvelles notes :\n{}\n\nOuvre CESAR pour voir le detail.",
-        items.len(),
+        displays.len(),
         lines.join("\n")
     )
+}
+
+fn default_notified() -> bool {
+    true
 }
 
 /// Note conservee dans l'historique du tableau de bord.
@@ -150,6 +169,26 @@ pub struct GradeHistoryEntry {
     /// Valeur publiee.
     #[serde(default)]
     pub value: String,
+    /// Vrai si la notification a ete remise au bureau.
+    ///
+    /// Les entrees ecrites avant l'ajout de ce champ sont considerees comme
+    /// notifiees pour ne pas renvoyer tout l'historique au premier demarrage.
+    #[serde(default = "default_notified")]
+    pub notified: bool,
+}
+
+impl GradeHistoryEntry {
+    /// Texte court utilise dans une notification de rattrapage.
+    #[must_use]
+    pub fn display(&self) -> String {
+        if self.value.is_empty() {
+            return self.label.clone();
+        }
+        if self.label.is_empty() {
+            return self.value.clone();
+        }
+        format!("{} : {}", self.label, self.value)
+    }
 }
 
 /// Notes deja vues, avec la date de premiere detection et l'historique.
@@ -241,17 +280,37 @@ impl GradeSnapshot {
     }
 
     /// Ajoute des notes a l'historique du tableau de bord.
+    ///
+    /// Les entrees restent en attente de notification tant qu'un envoi n'a pas
+    /// reussi.
     pub fn remember(&mut self, items: &[GradeItem], at: &str) {
         for item in items {
             self.history.push(GradeHistoryEntry {
                 at: at.to_owned(),
                 label: item.label.clone(),
                 value: item.value.clone(),
+                notified: false,
             });
         }
         if self.history.len() > MAX_HISTORY {
             let excess = self.history.len() - MAX_HISTORY;
             self.history.drain(0..excess);
+        }
+    }
+
+    /// Notes dont la notification n'a pas encore ete remise.
+    #[must_use]
+    pub fn pending(&self) -> Vec<&GradeHistoryEntry> {
+        self.history
+            .iter()
+            .filter(|entry| !entry.notified)
+            .collect()
+    }
+
+    /// Marque toutes les notes comme notifiees.
+    pub fn mark_notified(&mut self) {
+        for entry in &mut self.history {
+            entry.notified = true;
         }
     }
 
@@ -1164,5 +1223,60 @@ mod tests {
             snapshot.history().last().map(|entry| entry.label.as_str()),
             Some("Cours 56")
         );
+    }
+
+    #[test]
+    fn une_note_reste_en_attente_jusqu_au_marquage() {
+        let mut snapshot = GradeSnapshot::default();
+        let items = vec![GradeItem {
+            key: "maths-1".to_owned(),
+            label: "Maths".to_owned(),
+            value: "12/20".to_owned(),
+            row: "Maths 12/20".to_owned(),
+        }];
+        snapshot.remember(&items, "2026-12-03T19:00:00");
+        assert_eq!(snapshot.pending().len(), 1);
+        snapshot.mark_notified();
+        assert_eq!(snapshot.pending().len(), 0);
+        let reloaded = GradeSnapshot::from_value(Some(&snapshot.to_value()));
+        assert_eq!(reloaded.pending().len(), 0);
+    }
+
+    #[test]
+    fn les_anciennes_entrees_ne_sont_pas_renvoyees() {
+        let value = serde_json::json!({
+            "seen": {"ancienne": 1.0},
+            "initialized": true,
+            "history": [{
+                "at": "2026-12-03T19:00:00",
+                "label": "Maths",
+                "value": "12/20"
+            }]
+        });
+        let snapshot = GradeSnapshot::from_value(Some(&value));
+        assert_eq!(snapshot.pending().len(), 0);
+    }
+
+    #[test]
+    fn le_corps_de_rattrapage_reprend_l_historique() {
+        let entries = [
+            GradeHistoryEntry {
+                at: "2026-12-03T19:00:00".to_owned(),
+                label: "Maths".to_owned(),
+                value: "12/20".to_owned(),
+                notified: false,
+            },
+            GradeHistoryEntry {
+                at: "2026-12-03T19:01:00".to_owned(),
+                label: String::new(),
+                value: "15/20".to_owned(),
+                notified: false,
+            },
+        ];
+        let refs = entries.iter().collect::<Vec<_>>();
+        let body = notification_body_entries(&refs);
+        assert!(body.contains("2 nouvelles notes"));
+        assert!(body.contains("Maths : 12/20"));
+        assert!(body.contains("15/20"));
     }
 }
