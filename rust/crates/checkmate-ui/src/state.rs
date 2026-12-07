@@ -11,8 +11,6 @@ use checkmate_core::status::{ActionResult, ReleaseNote};
 
 use crate::client::ApiError;
 
-const MAX_FIELD_CHARS: usize = 300;
-
 /// Ecran principal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -30,6 +28,7 @@ pub enum Overlay {
         title: String,
         body: String,
     },
+    Settings,
 }
 
 /// Etat d'un chargement.
@@ -53,6 +52,14 @@ impl<T> Loadable<T> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FocusId {
     DashboardAction(ActionKind),
+    OpenSettings,
+    SettingsReconfigure,
+    SettingsCheckUpdate,
+    SettingsTestNotification,
+    SettingsOpenLogs,
+    SettingsSupportBundle,
+    SettingsQuit,
+    SupportProposal,
     Retry,
     Channel(String),
     Step(SetupStep),
@@ -87,6 +94,10 @@ pub enum Key {
     Space,
     Escape,
     Backspace,
+    /// Copier le champ actif.
+    Copy,
+    /// Coller le texte du presse-papiers.
+    Paste(String),
     Char(String),
 }
 
@@ -104,6 +115,7 @@ pub enum Effect {
     ImportSignature,
     SaveSchedule,
     TestNotification,
+    GenerateSupportBundle,
     Finish,
     DismissRelease,
     OpenOnboarding,
@@ -117,7 +129,6 @@ pub struct FormState {
     pub base_url: String,
     pub username: String,
     pub password: String,
-    pub password_visible: bool,
     pub days: Vec<String>,
     pub windows: Vec<String>,
     pub autostart: bool,
@@ -131,7 +142,6 @@ impl Default for FormState {
             base_url: "https://cesar.emineo-education.fr".to_owned(),
             username: String::new(),
             password: String::new(),
-            password_visible: false,
             days: DEFAULT_DAYS.iter().map(|day| (*day).to_owned()).collect(),
             windows: DEFAULT_WINDOWS
                 .iter()
@@ -183,6 +193,16 @@ pub struct AppState {
     pub channel_saved: Option<String>,
     /// Version proposee par la derniere verification, si une mise a jour existe.
     pub pending_update: Option<String>,
+    /// Vrai apres la premiere verification de mise a jour de la session.
+    pub update_checked: bool,
+    /// Mot de passe affiche en clair dans l'assistant.
+    pub show_password: bool,
+    /// Signature enregistree, affichee en apercu sur le tableau de bord.
+    pub dashboard_signature: Vec<SignaturePoint>,
+    /// Debut du trace anime de la signature, quand elle vient d'etre chargee.
+    pub signature_animation_start: Option<std::time::Instant>,
+    /// Derniere signature envoyee, image du canvas et nom du diagnostic.
+    pub last_sent_signature: Option<(std::path::PathBuf, String)>,
 }
 
 impl Default for AppState {
@@ -194,17 +214,62 @@ impl Default for AppState {
             setup: None,
             step: SetupStep::Presentation,
             form: FormState::default(),
-            focus: FocusId::DashboardAction(ActionKind::TestNotification),
+            focus: FocusId::OpenSettings,
             busy: None,
             message: None,
             error: None,
             channel_saved: None,
             pending_update: None,
+            update_checked: false,
+            show_password: false,
+            dashboard_signature: Vec::new(),
+            signature_animation_start: None,
+            last_sent_signature: None,
         }
     }
 }
 
 impl AppState {
+    /// Actions de premier plan : signature manuelle et mise a jour prete.
+    ///
+    /// Le reste (assistant, logs, test de notification, canal, quitter) vit
+    /// dans le panneau de parametres pour garder le tableau de bord lisible.
+    pub fn primary_actions(&self) -> Vec<ActionKind> {
+        let mut actions = Vec::new();
+        let slot_finished = self
+            .status
+            .ready()
+            .is_none_or(|status| matches!(status.mode.as_str(), "signed" | "absent" | "outside"));
+        if !slot_finished {
+            actions.push(ActionKind::MarkSigned);
+        }
+        if self.pending_update.is_some() {
+            actions.push(ActionKind::InstallUpdate);
+        }
+        actions
+    }
+
+    /// Vrai pendant que le moteur rejoue la signature.
+    pub fn is_signing(&self) -> bool {
+        self.status
+            .ready()
+            .is_some_and(|status| status.mode == "signing")
+    }
+
+    /// Vrai quand une erreur survient sur une version deja a jour.
+    ///
+    /// On ne propose l'archive de support que si aucune release plus recente
+    /// n'est disponible sur le canal courant : un incident deja corrige ne doit
+    /// pas generer de rapport.
+    pub fn should_offer_support(&self) -> bool {
+        self.pending_update.is_none()
+            && self.update_checked
+            && self
+                .status
+                .ready()
+                .is_some_and(|status| status.mode == "error")
+    }
+
     /// Actions visibles, avec l'installation quand une mise a jour est prete.
     pub fn dashboard_actions(&self) -> Vec<ActionKind> {
         let mut actions = ActionKind::dashboard_actions().to_vec();
@@ -255,6 +320,7 @@ impl AppState {
                 Overlay::SignatureConfirmation | Overlay::ConfirmAction { .. } => {
                     vec![FocusId::DialogAccept, FocusId::DialogCancel]
                 }
+                Overlay::Settings => self.settings_focus(),
             };
         }
         match self.screen {
@@ -265,17 +331,31 @@ impl AppState {
 
     fn dashboard_focus(&self) -> Vec<FocusId> {
         let mut order: Vec<FocusId> = self
-            .dashboard_actions()
+            .primary_actions()
             .into_iter()
             .map(FocusId::DashboardAction)
             .collect();
         if self.status_is_failed() {
             order.insert(0, FocusId::Retry);
         }
+        if self.should_offer_support() {
+            order.push(FocusId::SupportProposal);
+        }
+        order.push(FocusId::OpenSettings);
+        order
+    }
+
+    fn settings_focus(&self) -> Vec<FocusId> {
+        let mut order = vec![FocusId::SettingsReconfigure, FocusId::SettingsCheckUpdate];
         if self.status.ready().is_some() {
             order.push(FocusId::Channel("stable".to_owned()));
             order.push(FocusId::Channel("beta".to_owned()));
         }
+        order.push(FocusId::SettingsTestNotification);
+        order.push(FocusId::SettingsOpenLogs);
+        order.push(FocusId::SettingsSupportBundle);
+        order.push(FocusId::SettingsQuit);
+        order.push(FocusId::DialogCancel);
         order
     }
 
@@ -370,6 +450,11 @@ impl AppState {
                 });
                 Effect::None
             }
+            Key::Copy => Effect::None,
+            Key::Paste(text) => {
+                self.edit_text(|field| field.push_str(&text));
+                Effect::None
+            }
             Key::Char(text) => {
                 self.edit_text(|field| field.push_str(&text));
                 Effect::None
@@ -394,6 +479,18 @@ impl AppState {
         matches!(&self.focus, FocusId::Field(_) | FocusId::Window(_))
     }
 
+    /// Texte du champ actif, pour l'action copier.
+    pub fn focused_text(&self) -> Option<&str> {
+        match &self.focus {
+            FocusId::Field(Field::BaseUrl) => Some(&self.form.base_url),
+            FocusId::Field(Field::Username) => Some(&self.form.username),
+            FocusId::Field(Field::Password) => Some(&self.form.password),
+            FocusId::Field(Field::ImportPath) => Some(&self.form.import_path),
+            FocusId::Window(index) => self.form.windows.get(*index).map(String::as_str),
+            _ => None,
+        }
+    }
+
     fn edit_text(&mut self, edit: impl FnOnce(&mut String)) {
         match &self.focus {
             FocusId::Field(field) => {
@@ -412,26 +509,6 @@ impl AppState {
             }
             _ => {}
         }
-    }
-
-    /// Bascule l'affichage du mot de passe dans l'assistant.
-    pub fn toggle_password_visible(&mut self) {
-        self.form.password_visible = !self.form.password_visible;
-    }
-
-    /// Colle du texte dans le champ actif.
-    pub fn paste(&mut self, text: &str) {
-        if !self.edits_text() {
-            return;
-        }
-        let cleaned = text.replace(['\r', '\n'], "");
-        if cleaned.is_empty() {
-            return;
-        }
-        self.edit_text(|field| {
-            let remaining = MAX_FIELD_CHARS.saturating_sub(field.chars().count());
-            field.extend(cleaned.chars().take(remaining));
-        });
     }
 
     fn activate(&mut self) -> Effect {
@@ -460,10 +537,17 @@ impl AppState {
                     self.overlay = None;
                     Effect::CloseOverlay
                 }
+                (Overlay::Settings, _) => self.activate_settings(),
             };
         }
         match self.focus.clone() {
             FocusId::DashboardAction(action) => self.dashboard_action(action),
+            FocusId::OpenSettings => {
+                self.overlay = Some(Overlay::Settings);
+                self.reset_focus();
+                Effect::None
+            }
+            FocusId::SupportProposal => Effect::GenerateSupportBundle,
             FocusId::Retry => Effect::Refresh,
             FocusId::Channel(channel) => Effect::SetChannel(channel),
             FocusId::Back => {
@@ -495,11 +579,55 @@ impl AppState {
                 }
             }
             FocusId::ImportSignature => Effect::ImportSignature,
-            FocusId::Step(_)
+            FocusId::SettingsReconfigure
+            | FocusId::SettingsCheckUpdate
+            | FocusId::SettingsTestNotification
+            | FocusId::SettingsOpenLogs
+            | FocusId::SettingsSupportBundle
+            | FocusId::SettingsQuit
+            | FocusId::Step(_)
             | FocusId::Field(_)
             | FocusId::Window(_)
             | FocusId::DialogAccept
             | FocusId::DialogCancel => Effect::None,
+        }
+    }
+
+    fn activate_settings(&mut self) -> Effect {
+        match self.focus.clone() {
+            FocusId::SettingsReconfigure => {
+                self.overlay = None;
+                Effect::OpenOnboarding
+            }
+            FocusId::SettingsCheckUpdate => {
+                self.overlay = None;
+                Effect::Run(ActionKind::CheckUpdate)
+            }
+            FocusId::SettingsTestNotification => {
+                self.overlay = None;
+                Effect::Run(ActionKind::TestNotification)
+            }
+            FocusId::SettingsOpenLogs => {
+                self.overlay = None;
+                Effect::Run(ActionKind::OpenLogs)
+            }
+            FocusId::SettingsSupportBundle => {
+                self.overlay = None;
+                Effect::GenerateSupportBundle
+            }
+            FocusId::SettingsQuit => self.dashboard_action(ActionKind::Quit),
+            FocusId::Channel(channel) => Effect::SetChannel(channel),
+            _ => {
+                self.overlay = None;
+                Effect::CloseOverlay
+            }
+        }
+    }
+
+    /// Ouvre la confirmation d'installation quand une mise a jour vient d'etre trouvee.
+    pub fn propose_pending_update(&mut self) {
+        if self.pending_update.is_some() {
+            let _ = self.dashboard_action(ActionKind::InstallUpdate);
         }
     }
 
@@ -509,19 +637,19 @@ impl AppState {
                 action,
                 title: match action {
                     ActionKind::Quit => "Quitter CheckMate ?".to_owned(),
-                    ActionKind::MarkSigned => "Marquer le creneau comme signe ?".to_owned(),
-                    _ => "Installer la mise a jour ?".to_owned(),
+                    ActionKind::MarkSigned => "Marquer le créneau comme signé ?".to_owned(),
+                    _ => "Installer la mise à jour ?".to_owned(),
                 },
                 body: match action {
                     ActionKind::Quit => {
-                        "La surveillance s'arrete jusqu'au prochain demarrage.".to_owned()
+                        "La surveillance s'arrete jusqu'au prochain démarrage.".to_owned()
                     }
                     ActionKind::MarkSigned => {
                         "A utiliser seulement si tu as deja signe sur CESAR. \
                          CheckMate ne redemandera plus pour ce creneau."
                             .to_owned()
                     }
-                    _ => "CheckMate redemarre apres l'installation.".to_owned(),
+                    _ => "CheckMate redémarre après l'installation.".to_owned(),
                 },
             });
             self.focus = FocusId::DialogCancel;
@@ -539,7 +667,14 @@ impl AppState {
                 Effect::None
             }
             SetupStep::Credentials => Effect::TestLogin,
-            SetupStep::Signature => Effect::ShowSignatureConfirmation,
+            SetupStep::Signature => {
+                if self.form.has_signature() && crate::signature::is_usable(&self.form.signature) {
+                    Effect::ShowSignatureConfirmation
+                } else {
+                    self.error = Some("Dessine ou importe d'abord une signature.".to_owned());
+                    Effect::None
+                }
+            }
             SetupStep::Schedule => Effect::SaveSchedule,
             SetupStep::Finish => Effect::Finish,
         }
@@ -566,6 +701,13 @@ impl AppState {
         self.screen = Screen::Onboarding;
         self.step = SetupStep::Presentation;
         self.overlay = None;
+        self.show_password = false;
+        self.reset_focus();
+    }
+
+    /// Ouvre le panneau de parametres.
+    pub fn open_settings(&mut self) {
+        self.overlay = Some(Overlay::Settings);
         self.reset_focus();
     }
 
@@ -600,22 +742,24 @@ mod tests {
     #[test]
     fn le_focus_suit_l_ordre_de_tabulation() {
         let mut state = AppState::default();
-        assert_eq!(
-            state.focus,
-            FocusId::DashboardAction(ActionKind::TestNotification)
-        );
+        state.status = Loadable::Ready(checkmate_core::status::StatusSnapshot {
+            mode: "active".to_owned(),
+            ..Default::default()
+        });
+        state.pending_update = Some("1.0.0-beta.21".to_owned());
+        state.focus = FocusId::DashboardAction(ActionKind::MarkSigned);
         state.handle_key(Key::Tab);
         assert_eq!(
             state.focus,
-            FocusId::DashboardAction(ActionKind::MarkSigned)
+            FocusId::DashboardAction(ActionKind::InstallUpdate)
         );
+        state.handle_key(Key::Tab);
+        assert_eq!(state.focus, FocusId::OpenSettings);
         state.handle_key(Key::BackTab);
         assert_eq!(
             state.focus,
-            FocusId::DashboardAction(ActionKind::TestNotification)
+            FocusId::DashboardAction(ActionKind::InstallUpdate)
         );
-        state.handle_key(Key::BackTab);
-        assert_eq!(state.focus, FocusId::DashboardAction(ActionKind::Quit));
     }
 
     #[test]
@@ -676,26 +820,6 @@ mod tests {
         }
         state.handle_key(Key::Backspace);
         assert_eq!(state.form.username, "etudian");
-    }
-
-    #[test]
-    fn le_collage_alimente_le_mot_de_passe() {
-        let mut state = AppState::default();
-        state.screen = super::Screen::Onboarding;
-        state.step = SetupStep::Credentials;
-        state.focus = FocusId::Field(Field::Password);
-        state.paste("mot\r\nde passe\n");
-        assert_eq!(state.form.password, "motde passe");
-    }
-
-    #[test]
-    fn l_oeil_bascule_la_visibilite_du_mot_de_passe() {
-        let mut state = AppState::default();
-        assert!(!state.form.password_visible);
-        state.toggle_password_visible();
-        assert!(state.form.password_visible);
-        state.toggle_password_visible();
-        assert!(!state.form.password_visible);
     }
 
     #[test]
@@ -775,10 +899,7 @@ mod tests {
         let mut state = AppState::default();
         state.focus = FocusId::DialogAccept;
         state.ensure_focus();
-        assert_eq!(
-            state.focus,
-            FocusId::DashboardAction(ActionKind::TestNotification)
-        );
+        assert_eq!(state.focus, FocusId::OpenSettings);
     }
 
     #[test]
@@ -832,6 +953,64 @@ mod tests {
                 .dashboard_actions()
                 .contains(&ActionKind::InstallUpdate)
         );
+    }
+
+    #[test]
+    fn une_mise_a_jour_trouvee_ouvre_la_confirmation_d_installation() {
+        let mut state = AppState::default();
+        state.apply_action_result(
+            ActionKind::CheckUpdate,
+            &checkmate_core::status::ActionResult {
+                available: Some(true),
+                version: Some("1.0.0-rc.2".to_owned()),
+                ..checkmate_core::status::ActionResult::default()
+            },
+        );
+
+        state.propose_pending_update();
+
+        assert_eq!(
+            state.overlay,
+            Some(Overlay::ConfirmAction {
+                action: ActionKind::InstallUpdate,
+                title: "Installer la mise à jour ?".to_owned(),
+                body: "CheckMate redémarre après l'installation.".to_owned(),
+            })
+        );
+        assert_eq!(state.focus, FocusId::DialogCancel);
+    }
+
+    #[test]
+    fn aucune_mise_a_jour_ne_ferme_pas_la_confirmation() {
+        let mut state = AppState::default();
+
+        state.propose_pending_update();
+
+        assert_eq!(state.overlay, None);
+    }
+
+    #[test]
+    fn colle_le_presse_papiers_dans_le_champ_actif() {
+        let mut state = AppState::default();
+        state.focus = FocusId::Field(Field::Username);
+        state.form.username.push_str("eleve");
+
+        state.handle_key(Key::Paste("123".to_owned()));
+
+        assert_eq!(state.form.username, "eleve123");
+        assert_eq!(state.focused_text(), Some("eleve123"));
+    }
+
+    #[test]
+    fn la_copie_lit_le_champ_actif() {
+        let mut state = AppState::default();
+        state.focus = FocusId::Field(Field::Username);
+        state.form.username = "eleve".to_owned();
+
+        assert_eq!(state.focused_text(), Some("eleve"));
+
+        state.focus = FocusId::OpenSettings;
+        assert_eq!(state.focused_text(), None);
     }
 
     fn status_with_mode(mode: &str) -> Loadable<checkmate_core::status::StatusSnapshot> {

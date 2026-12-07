@@ -83,6 +83,9 @@ jobs:
             '[schedule]',
             'enabled = false',
             '',
+            '[updates]',
+            'enabled = false',
+            '',
             '[watcher]',
             'poll_interval = 10',
             'auto_sign = true',
@@ -116,25 +119,37 @@ jobs:
       - name: Tableau de bord
         shell: pwsh
         run: |
+          $statePath = "$env:RUNNER_TEMP\state.json"
           $process = Start-Process -FilePath ".\dist\CheckMate\checkmate.exe" `
             -ArgumentList "run", "--config", "$env:RUNNER_TEMP\config.toml" -PassThru
           try {
-            $runtimePath = Join-Path $env:LOCALAPPDATA "checkmate-watcher\runtime.json"
             for ($i = 0; $i -lt 40; $i++) {
-              if (Test-Path $runtimePath) { break }
+              if (Test-Path $statePath) {
+                $started = & ".\dist\CheckMate\checkmate.exe" state meta get started_at --state $statePath
+                if ($started) { break }
+              }
               Start-Sleep -Milliseconds 500
             }
-            if (-not (Test-Path $runtimePath)) { throw "tableau de bord non demarre" }
-            $runtime = Get-Content $runtimePath -Raw | ConvertFrom-Json
-            $headers = @{ "X-CheckMate-Token" = $runtime.token }
-            $status = Invoke-RestMethod -Uri "http://127.0.0.1:$($runtime.port)/api/status" -Headers $headers
+            $started = & ".\dist\CheckMate\checkmate.exe" state meta get started_at --state $statePath
+            if (-not $started) { throw "moteur non demarre" }
+            if ($process.HasExited) { throw "le moteur s'est arrete prematurement ($($process.ExitCode))" }
+
+            $summaryPath = "$env:RUNNER_TEMP\dashboard.txt"
+            $errorPath = "$env:RUNNER_TEMP\dashboard.err"
+            $ui = Start-Process -FilePath ".\dist\CheckMate\checkmate-ui.exe" `
+              -ArgumentList "--headless", "--config", "$env:RUNNER_TEMP\config.toml" `
+              -Wait -PassThru -RedirectStandardOutput $summaryPath -RedirectStandardError $errorPath
+            if ($ui.ExitCode -ne 0) { throw "resume natif echoue ($($ui.ExitCode)) : $(Get-Content $errorPath -Raw)" }
+            $summary = (Get-Content $summaryPath -Raw).Trim()
             $expected = (Get-Content "..\VERSION" -Raw).Trim()
-            if ($status.version -ne $expected) { throw "version inattendue : $($status.version), attendue $expected" }
-            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($runtime.port)/api/action" -Headers $headers -ContentType "application/json" -Body '{"action":"quit"}' | Out-Null
+            if (-not $summary.Contains("CheckMate $expected")) { throw "resume inattendu : $summary" }
+
+            & ".\dist\CheckMate\checkmate.exe" state meta set stop_requested 1 --state $statePath
+            if ($LASTEXITCODE -ne 0) { throw "arret non demande" }
             $process.WaitForExit(30000) | Out-Null
             if (-not $process.HasExited) { throw "CheckMate ne s'est pas arrete" }
-            if (Test-Path $runtimePath) { throw "fichier runtime non nettoye" }
-            Write-Host "tableau de bord OK"
+            if ($process.ExitCode -ne 0) { throw "arret anormal ($($process.ExitCode))" }
+            Write-Host "tableau de bord OK : $summary"
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
@@ -142,11 +157,12 @@ jobs:
       - name: Notification Windows
         shell: pwsh
         run: |
-          & ".\dist\CheckMate\checkmate-ui.exe" notify --title CheckMate --body "Validation Windows"
-          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) {
-            throw "notification native echouee ($LASTEXITCODE)"
+          $ui = Start-Process -FilePath ".\dist\CheckMate\checkmate-ui.exe" `
+            -ArgumentList "notify", "--title", "CheckMate", "--body", "Validation Windows" -Wait -PassThru
+          if ($ui.ExitCode -ne 0 -and $ui.ExitCode -ne 3) {
+            throw "notification native echouee ($($ui.ExitCode))"
           }
-          Write-Host "notification native : code $LASTEXITCODE"
+          Write-Host "notification native : code $($ui.ExitCode)"
 
       - name: Trousseau Windows
         shell: pwsh

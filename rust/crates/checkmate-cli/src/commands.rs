@@ -58,7 +58,7 @@ fn print_policy(channel: &str, policy: &UpdatePolicy) {
                 println!("resume : {teaser}");
             }
         }
-        _ => println!("CheckMate est a jour (canal {channel})"),
+        _ => println!("CheckMate est à jour (canal {channel})"),
     }
     if let Some(required) = &policy.required {
         println!(
@@ -69,7 +69,7 @@ fn print_policy(channel: &str, policy: &UpdatePolicy) {
     }
     if let Some(migration) = &policy.migration {
         println!(
-            "migration a installer avant la cible : {} ({})",
+            "migration à installer avant la cible : {} ({})",
             migration.tag,
             migration.migration_reason.as_deref().unwrap_or("format")
         );
@@ -262,10 +262,10 @@ fn update_command(args: &[String]) -> i32 {
         },
         Some("now") => {
             let Ok(policy) = policy_for(&config, &client) else {
-                return fail("verification de mise a jour impossible");
+                return fail("vérification de mise à jour impossible");
             };
             let Some(target) = policy.install_target() else {
-                println!("CheckMate est deja a jour");
+                println!("CheckMate est déjà à jour");
                 return 0;
             };
             if let Some(teaser) = &target.teaser {
@@ -273,14 +273,14 @@ fn update_command(args: &[String]) -> i32 {
             }
             if !flag(args, "--yes") {
                 println!(
-                    "installation de {} annulee : relancer avec --yes",
+                    "installation de {} annulée : relancer avec --yes",
                     target.version_text()
                 );
                 return 1;
             }
             match update_io::update_now(&config, &client, &paths::default_releases_cache_file()) {
                 Ok(version) => {
-                    println!("installation de {version} lancee");
+                    println!("installation de {version} lancée");
                     0
                 }
                 Err(error) => fail(&error.0),
@@ -532,7 +532,7 @@ fn credentials_command(args: &[String]) -> i32 {
             if credentials::set_password(&service, &username, &password) {
                 0
             } else {
-                fail("ecriture du mot de passe impossible")
+                fail("écriture du mot de passe impossible")
             }
         }
         Some("delete") => {

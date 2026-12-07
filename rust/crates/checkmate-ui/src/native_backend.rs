@@ -14,6 +14,23 @@ use checkmate_platform::state_io::StateStore;
 use crate::client::{ApiError, Backend};
 use time::PrimitiveDateTime;
 
+fn checkmate_cli_binary() -> PathBuf {
+    let name = if cfg!(windows) {
+        "checkmate.exe"
+    } else {
+        "checkmate"
+    };
+    if let Ok(current) = std::env::current_exe()
+        && let Some(parent) = current.parent()
+    {
+        let sibling = parent.join(name);
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    PathBuf::from(name)
+}
+
 /// Backend natif : lit l'etat directement depuis les fichiers (config + state),
 /// sans serveur HTTP local ni `runtime.json`.
 #[derive(Debug, Clone)]
@@ -79,6 +96,44 @@ impl Backend for NativeBackend {
             .map_err(|error| ApiError::Decode(error.to_string()))
     }
 
+    fn last_sent_signature(&self) -> Option<(PathBuf, String)> {
+        let entries = std::fs::read_dir(paths::default_diagnostics_dir()).ok()?;
+        let mut folders: Vec<_> = entries
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("signature-")
+            })
+            .collect();
+        folders.sort_by_key(std::fs::DirEntry::file_name);
+        let latest = folders.last()?;
+        let canvas = latest.path().join("canvas.png");
+        canvas
+            .is_file()
+            .then(|| (canvas, latest.file_name().to_string_lossy().into_owned()))
+    }
+
+    fn signature(&self) -> Result<Vec<checkmate_core::setup::SignaturePoint>, ApiError> {
+        let config = self.load_config()?;
+        checkmate_core::signature::load(&config.signature.file).map_err(|error| {
+            ApiError::Rejected {
+                status: 404,
+                message: error.to_string(),
+            }
+        })
+    }
+
+    fn support_bundle(&self) -> Result<PathBuf, ApiError> {
+        let config = self.load_config()?;
+        checkmate_platform::support_io::build_support_bundle(&config, &self.config_path, None, None)
+            .map_err(|message| ApiError::Rejected {
+                status: 500,
+                message,
+            })
+    }
+
     #[allow(clippy::too_many_lines)]
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError> {
         let config = self.load_config()?;
@@ -107,7 +162,7 @@ impl Backend for NativeBackend {
                 ) {
                     return Err(ApiError::Rejected {
                         status: 500,
-                        message: "notification impossible sur ce systeme".to_owned(),
+                        message: "notification impossible sur ce système".to_owned(),
                     });
                 }
                 Ok(ActionResult {
@@ -130,7 +185,7 @@ impl Backend for NativeBackend {
                     })?;
                 Ok(ActionResult {
                     ok: true,
-                    message: Some("Creneau marque signe a la main.".to_owned()),
+                    message: Some("Créneau marqué signé à la main.".to_owned()),
                     ..Default::default()
                 })
             }
@@ -219,11 +274,7 @@ impl Backend for NativeBackend {
                 })
             }
             "install-update" => {
-                let executable = std::env::current_exe().map_err(|error| ApiError::Rejected {
-                    status: 500,
-                    message: format!("binaire courant introuvable : {error}"),
-                })?;
-                let mut command = std::process::Command::new(executable);
+                let mut command = std::process::Command::new(checkmate_cli_binary());
                 command
                     .args([
                         "update",
@@ -242,11 +293,11 @@ impl Backend for NativeBackend {
                 }
                 command.spawn().map_err(|error| ApiError::Rejected {
                     status: 500,
-                    message: format!("lancement de la mise a jour impossible : {error}"),
+                    message: format!("lancement de la mise à jour impossible : {error}"),
                 })?;
                 Ok(ActionResult {
                     ok: true,
-                    message: Some("Installation de la mise a jour lancee.".to_owned()),
+                    message: Some("Installation de la mise à jour lancée.".to_owned()),
                     ..Default::default()
                 })
             }
@@ -266,7 +317,7 @@ impl Backend for NativeBackend {
                         ok: true,
                         available: Some(false),
                         channel: Some(channel.clone()),
-                        message: Some(format!("CheckMate {} est a jour.", checkmate_core::VERSION)),
+                        message: Some(format!("CheckMate {} est à jour.", checkmate_core::VERSION)),
                         ..Default::default()
                     });
                 };
@@ -275,7 +326,7 @@ impl Backend for NativeBackend {
                         ok: true,
                         available: Some(false),
                         channel: Some(channel.clone()),
-                        message: Some(format!("CheckMate {} est a jour.", checkmate_core::VERSION)),
+                        message: Some(format!("CheckMate {} est à jour.", checkmate_core::VERSION)),
                         ..Default::default()
                     });
                 }

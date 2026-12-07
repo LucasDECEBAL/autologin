@@ -25,8 +25,11 @@ pub fn is_significant_update(previous: &str, current: &str) -> bool {
     }
     let same_target =
         (before.major, before.minor, before.patch) == (after.major, after.minor, after.patch);
-    if before.is_beta() && same_target {
-        return true;
+    if same_target {
+        if before.is_beta() {
+            return true;
+        }
+        return before.is_prerelease() && !after.is_prerelease();
     }
     (after.major, after.minor) != (before.major, before.minor)
 }
@@ -80,7 +83,10 @@ mod tests {
         assert!(!is_significant_update("0.7.0", "0.7.1"));
         assert!(!is_significant_update("0.6.9", "0.7.0-beta.1"));
         assert!(!is_significant_update("0.7.0-beta.4", "0.7.0-beta.5"));
+        assert!(is_significant_update("0.7.0-beta.4", "0.7.0-rc.1"));
+        assert!(!is_significant_update("0.7.0-rc.1", "0.7.0-rc.2"));
         assert!(is_significant_update("0.7.0-beta.4", "0.7.0"));
+        assert!(is_significant_update("0.7.0-rc.1", "0.7.0"));
         assert!(!is_significant_update("0.7.0", "0.6.9"));
         assert!(!is_significant_update("inconnue", "0.7.0"));
     }

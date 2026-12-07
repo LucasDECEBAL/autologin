@@ -81,7 +81,7 @@ async fn navigue_et_attend_un_selecteur() {
     )
     .await
     .expect_err("selecteur absent");
-    assert!(error.0.contains("element introuvable"));
+    assert!(error.0.contains("élément introuvable"));
     session.close().await;
     let _ = std::fs::remove_dir_all(&directory);
 }

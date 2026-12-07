@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn masque_les_lignes_sensibles() {
-        let text = "demarrage\npassword=secret\nmot de passe: autre\nINFO notes: Maths 12/20\nsurveillance";
+        let text = "démarrage\npassword=secret\nmot de passe: autre\nINFO notes: Maths 12/20\nsurveillance";
         let redacted = redact(text);
         assert!(redacted.contains("[ligne masquee]"));
         assert!(!redacted.contains("secret"));

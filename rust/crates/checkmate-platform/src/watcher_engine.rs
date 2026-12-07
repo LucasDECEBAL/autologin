@@ -87,21 +87,21 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             None,
         );
     }
-    let mut tray = if options.once {
-        None
-    } else {
-        spawn_tray(logger)
-    };
     let instance = if options.once {
         None
     } else {
         Some(instance::acquire_watcher())
     };
     if matches!(instance, Some(Acquisition::Existing)) {
-        logger.info("watcher", "une instance surveille deja, tableau de bord");
+        logger.info("watcher", "une instance surveille déjà, tableau de bord");
         let _ = instance::request_focus();
         return 0;
     }
+    let mut tray = if options.once {
+        None
+    } else {
+        spawn_tray(logger, &options.config_path)
+    };
 
     if let Some(required) = required_release(&config) {
         logger.error(
@@ -230,7 +230,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         // voit jamais le creneau marque.
         let _ = state.reload();
         if state.meta("stop_requested") == Some("1") {
-            logger.info("watcher", "arret demande par l'interface");
+            logger.info("watcher", "arrêt demandé par l'interface");
             stop.store(true, Ordering::Release);
         }
         if let Some(guard) = tray.as_mut() {
@@ -361,7 +361,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 // on reessaie apres erreur.
                 session = None;
                 if engine::should_restart(consecutive_errors) {
-                    logger.warn("watcher", "redemarrage de la session apres 3 erreurs");
+                    logger.warn("watcher", "redémarrage de la session après 3 erreurs");
                     consecutive_errors = 0;
                 }
             }
@@ -406,7 +406,7 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
         config,
         "Emargement ouvert",
         &format!(
-            "{label}\n\nUne confirmation est demandee : choisis 'Je suis present' pour signer."
+            "{label}\n\nUne confirmation est demandée : choisis 'Je suis présent' pour signer."
         ),
         NoticeUrgency::Critical,
     );
@@ -422,7 +422,7 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
             notify(
                 config,
                 "Emargement rate !",
-                "Aucune reponse dans le delai : l'emargement a ete manque.",
+                "Aucune réponse dans le delai : l'émargement à été manque.",
                 NoticeUrgency::Critical,
             );
             notify::play_sound();
@@ -441,7 +441,7 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
                     notify(
                         config,
                         "Emargement rate !",
-                        "Aucune reponse dans le delai : l'emargement a ete manque.",
+                        "Aucune réponse dans le delai : l'émargement à été manque.",
                         NoticeUrgency::Critical,
                     );
                     notify::play_sound();
@@ -478,11 +478,11 @@ fn handle_decision(
             }
             let _ = state.mark(key);
             let _ = state.set_meta("last_absent_at", now_iso());
-            logger.info("watcher", "creneau marque absent, reprise au suivant");
+            logger.info("watcher", "créneau marqué absent, reprise au suivant");
             notify(
                 config,
                 "Emargement ignore",
-                "Tu as indique etre absent. Aucune signature envoyee.",
+                "Tu as indique être absent. Aucune signature envoyee.",
                 NoticeUrgency::Normal,
             );
         }
@@ -504,7 +504,12 @@ fn sign(
     cookie: Option<String>,
     logger: &Logger,
 ) {
-    match sign_with_browser(config, cookie) {
+    // L'interface lit cet etat pendant que le navigateur signe, pour afficher
+    // la fenetre d'attente ; il est efface quel que soit le resultat.
+    let _ = state.set_meta("signing_started_at", now_iso());
+    let outcome = sign_with_browser(config, cookie);
+    let _ = state.remove_meta("signing_started_at");
+    match outcome {
         Ok(outcome) if outcome.signed() => {
             let _ = state.mark(key);
             let _ = state.increment("stats.signed", 1);
@@ -514,13 +519,13 @@ fn sign(
             }
             logger.info("watcher", "presence signee");
             let body = outcome.confirmation.as_deref().map_or_else(
-                || "Emargement enregistre sur CESAR.".to_owned(),
+                || "Émargement enregistré sur CESAR.".to_owned(),
                 |text| format!("Emargement signe : {text}"),
             );
             notify(config, "Presence pointee", &body, NoticeUrgency::Normal);
         }
         Ok(outcome) if outcome.no_signal() => {
-            logger.warn("watcher", "emargement absent a l'ouverture du navigateur");
+            logger.warn("watcher", "émargement absent à l'ouverture du navigateur");
             cooldowns.insert(
                 key.to_owned(),
                 engine::cooldown_until(now(), config.watcher.prompt_retry),
@@ -532,14 +537,14 @@ fn sign(
                 .unwrap_or_else(|| "signature impossible".to_owned());
             let _ = state.increment("stats.errors", 1);
             record_error(state, &message);
-            logger.error("watcher", &format!("echec de la signature : {message}"));
+            logger.error("watcher", &format!("échec de la signature : {message}"));
             cooldowns.insert(
                 key.to_owned(),
                 engine::cooldown_until(now(), config.watcher.prompt_retry),
             );
             notify(
                 config,
-                "Echec du pointage",
+                "Échec du pointage",
                 &message,
                 NoticeUrgency::Critical,
             );
@@ -547,7 +552,7 @@ fn sign(
         Err(error) => {
             let _ = state.increment("stats.errors", 1);
             record_error(state, &error.message);
-            logger.error("watcher", &format!("echec de la signature : {error}"));
+            logger.error("watcher", &format!("échec de la signature : {error}"));
             cooldowns.insert(
                 key.to_owned(),
                 engine::cooldown_until(now(), config.watcher.prompt_retry),
@@ -570,7 +575,7 @@ pub fn signature_engine_status(config: &Config) -> Result<String, String> {
         Ok(None) => {
             let release = checkmate_browser::download::pinned().map_err(|error| error.0)?;
             Ok(format!(
-                "Chromium {} telecharge au premier lancement",
+                "Chromium {} téléchargé au premier lancement",
                 release.version
             ))
         }
@@ -749,6 +754,7 @@ fn sleep_seconds(seconds: f64, stop: &AtomicBool) {
 
 struct TrayGuard {
     child: Option<std::process::Child>,
+    config_path: PathBuf,
 }
 
 impl TrayGuard {
@@ -760,7 +766,7 @@ impl TrayGuard {
         if self.running() {
             return;
         }
-        self.child = spawn_child();
+        self.child = spawn_child(&self.config_path);
         if self.child.is_some() {
             logger.info("watcher", "icone de notification relancee");
         } else {
@@ -786,19 +792,24 @@ impl Drop for TrayGuard {
     }
 }
 
-fn spawn_tray(logger: &Logger) -> Option<TrayGuard> {
-    let guard = spawn_child().map(|child| TrayGuard { child: Some(child) });
+fn spawn_tray(logger: &Logger, config_path: &std::path::Path) -> Option<TrayGuard> {
+    let guard = spawn_child(config_path).map(|child| TrayGuard {
+        child: Some(child),
+        config_path: config_path.to_path_buf(),
+    });
     if guard.is_none() {
         logger.warn("watcher", "icone de notification indisponible");
     }
     guard
 }
 
-fn spawn_child() -> Option<std::process::Child> {
+fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
     let binary = tray_binary()?;
     let mut command = std::process::Command::new(binary);
     command
         .arg("--tray")
+        .arg("--config")
+        .arg(config_path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         // Les avertissements de l'icone doivent finir dans le journal du

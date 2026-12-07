@@ -14,6 +14,12 @@ pub const RELEASES_URL: &str =
     "https://api.github.com/repos/MattiaPARRINELLO/autologin/releases?per_page=30";
 /// Prefixe des tags applicatifs.
 pub const TAG_PREFIX: &str = "watcher-";
+/// Etage beta.
+pub const STAGE_BETA: u8 = 0;
+/// Etage release candidate.
+pub const STAGE_RELEASE_CANDIDATE: u8 = 1;
+/// Etage stable.
+pub const STAGE_STABLE: u8 = 2;
 /// Canal stable.
 pub const STABLE_CHANNEL: &str = "stable";
 /// Canal beta.
@@ -37,13 +43,13 @@ pub struct Asset {
     pub size: u64,
 }
 
-/// Version ordonnable : une beta precede toujours sa version stable.
+/// Version ordonnable : beta < release candidate < stable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
-    /// 0 = beta, 1 = stable.
+    /// 0 = beta, 1 = rc, 2 = stable.
     pub stage: u8,
     pub number: u64,
 }
@@ -52,7 +58,19 @@ impl Version {
     /// Vrai pour une beta.
     #[must_use]
     pub fn is_beta(self) -> bool {
-        self.stage == 0
+        self.stage == STAGE_BETA
+    }
+
+    /// Vrai pour une release candidate.
+    #[must_use]
+    pub fn is_release_candidate(self) -> bool {
+        self.stage == STAGE_RELEASE_CANDIDATE
+    }
+
+    /// Vrai pour une beta ou une release candidate.
+    #[must_use]
+    pub fn is_prerelease(self) -> bool {
+        self.stage < STAGE_STABLE
     }
 }
 
@@ -61,6 +79,8 @@ impl fmt::Display for Version {
         let base = format!("{}.{}.{}", self.major, self.minor, self.patch);
         if self.is_beta() {
             write!(formatter, "{base}-beta.{}", self.number)
+        } else if self.is_release_candidate() {
+            write!(formatter, "{base}-rc.{}", self.number)
         } else {
             formatter.write_str(&base)
         }
@@ -133,11 +153,14 @@ fn parse_at(chars: &[char], start: usize) -> Option<(Version, usize)> {
         major,
         minor,
         patch,
-        stage: 1,
+        stage: STAGE_STABLE,
         number: 0,
     };
     let rest: String = chars[index..].iter().collect();
-    if let Some(after) = rest.strip_prefix("-beta") {
+    let suffix = [("-beta", STAGE_BETA), ("-rc", STAGE_RELEASE_CANDIDATE)]
+        .into_iter()
+        .find_map(|(prefix, stage)| rest.strip_prefix(prefix).map(|after| (after, stage)));
+    if let Some((after, stage)) = suffix {
         let after_chars: Vec<char> = after.chars().collect();
         let mut cursor = 0;
         if after_chars.first() == Some(&'.') {
@@ -146,8 +169,9 @@ fn parse_at(chars: &[char], start: usize) -> Option<(Version, usize)> {
         let parsed = parse_u64(&after_chars, cursor);
         let number = parsed.map_or(1, |(value, _)| value);
         let end = parsed.map_or(cursor, |(_, end)| end);
-        index += "-beta".len() + end;
-        version.stage = 0;
+        let prefix_len = rest.len() - after.len();
+        index += prefix_len + end;
+        version.stage = stage;
         version.number = number;
     }
     Some((version, index))
@@ -380,11 +404,12 @@ pub struct ReleaseChannel {
 
 /// Valide un tag et rend le canal attendu.
 pub fn channel_for_tag(tag: &str) -> Result<ReleaseChannel, String> {
+    const EXPECTED: &str = "tag de release attendu : watcher-vX.Y.Z[-beta.N|-rc.N]";
     let Some(rest) = tag.strip_prefix(TAG_PREFIX) else {
-        return Err("tag de release attendu : watcher-vX.Y.Z[-beta.N]".to_owned());
+        return Err(EXPECTED.to_owned());
     };
     let Some(rest) = rest.strip_prefix('v') else {
-        return Err("tag de release attendu : watcher-vX.Y.Z[-beta.N]".to_owned());
+        return Err(EXPECTED.to_owned());
     };
     let valid = {
         let mut parts = rest.splitn(2, '-');
@@ -396,29 +421,35 @@ pub fn channel_for_tag(tag: &str) -> Result<ReleaseChannel, String> {
                 .all(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
         let suffix_ok = match parts.next() {
             None => true,
-            Some(suffix) => suffix.strip_prefix("beta").is_some_and(|tail| {
-                let tail = tail.strip_prefix('.').unwrap_or(tail);
-                !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())
+            Some(suffix) => ["beta", "rc"].into_iter().any(|label| {
+                suffix.strip_prefix(label).is_some_and(|tail| {
+                    let tail = tail.strip_prefix('.').unwrap_or(tail);
+                    !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())
+                })
             }),
         };
         base_ok && suffix_ok
     };
     if !valid {
-        return Err("tag de release attendu : watcher-vX.Y.Z[-beta.N]".to_owned());
+        return Err(EXPECTED.to_owned());
     }
     let version =
         parse_version(tag).ok_or_else(|| format!("version illisible dans le tag {tag}"))?;
-    let name = if version.is_beta() {
+    let name = if version.is_prerelease() {
         BETA_CHANNEL
     } else {
         STABLE_CHANNEL
     };
-    let expected_branch = if version.is_beta() { "beta" } else { "main" };
+    let expected_branch = if version.is_prerelease() {
+        "beta"
+    } else {
+        "main"
+    };
     let family = if version.major >= 1 { "rust" } else { "python" };
     Ok(ReleaseChannel {
         name: name.to_owned(),
         expected_branch: expected_branch.to_owned(),
-        prerelease: version.is_beta(),
+        prerelease: version.is_prerelease(),
         version: format!("{}.{}.{}", version.major, version.minor, version.patch),
         family: family.to_owned(),
     })
@@ -453,7 +484,7 @@ mod tests {
                 major: 1,
                 minor: 2,
                 patch: 3,
-                stage: 1,
+                stage: STAGE_STABLE,
                 number: 0
             })
         );
@@ -463,17 +494,21 @@ mod tests {
                 major: 1,
                 minor: 6,
                 patch: 0,
-                stage: 1,
+                stage: STAGE_STABLE,
                 number: 0
             })
         );
         assert_eq!(parse_version("pas une version"), None);
         let beta1 = parse_version("watcher-v0.6.0-beta.1").expect("beta1");
         let beta2 = parse_version("watcher-v0.6.0-beta.2").expect("beta2");
+        let rc1 = parse_version("watcher-v0.6.0-rc.1").expect("rc1");
+        let rc2 = parse_version("watcher-v0.6.0-rc.2").expect("rc2");
         let stable = parse_version("watcher-v0.6.0").expect("stable");
-        assert!(beta1 < beta2 && beta2 < stable);
+        assert!(beta1 < beta2 && beta2 < rc1 && rc1 < rc2 && rc2 < stable);
         assert_eq!(parse_version("watcher-v0.6.0-beta1"), Some(beta1));
+        assert_eq!(parse_version("watcher-v0.6.0-rc1"), Some(rc1));
         assert_eq!(beta1.to_string(), "0.6.0-beta.1");
+        assert_eq!(rc1.to_string(), "0.6.0-rc.1");
     }
 
     #[test]
@@ -569,7 +604,13 @@ mod tests {
         assert_eq!(stable.family, "python");
         assert!(channel_for_tag("v0.6.0").is_err());
         assert!(channel_for_tag("watcher-").is_err());
-        assert!(channel_for_tag("watcher-v0.6.0-rc.1").is_err());
+        assert!(channel_for_tag("watcher-v0.6.0-alpha.1").is_err());
+        assert!(channel_for_tag("watcher-v0.6.0-rc").is_err());
+        let rc = channel_for_tag("watcher-v0.6.0-rc.1").expect("rc");
+        assert_eq!(rc.name, "beta");
+        assert_eq!(rc.expected_branch, "beta");
+        assert!(rc.prerelease);
+        assert_eq!(rc.version, "0.6.0");
     }
 
     #[test]

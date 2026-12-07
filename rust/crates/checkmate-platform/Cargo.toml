@@ -14,6 +14,7 @@ checkmate-browser.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 time.workspace = true
 ureq.workspace = true
 fs2.workspace = true
@@ -28,6 +29,9 @@ signal-hook.workspace = true
 # jamais une branche. La crate reste optionnelle par cible via ses features
 # internes, elle ne tire ni GTK ni bibliotheque systeme supplementaire.
 notify-rust = { version = "=4.19.0" }
+# Decodage du logo embarque pour l'icone de la zone de notification. Deja
+# present dans l'arbre via l'interface, version epinglee.
+png = "=0.17.16"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # StatusNotifierItem en Rust pur, sans pystray ni XEmbed. La feature tokio est

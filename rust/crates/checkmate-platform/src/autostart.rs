@@ -98,7 +98,7 @@ pub fn enable(spec: &AutostartSpec) -> Result<(), AutostartError> {
     {
         let _ = spec;
         Err(AutostartError::new(
-            "demarrage automatique non pris en charge sur cette plateforme",
+            "démarrage automatique non pris en charge sur cette plateforme",
         ))
     }
 }
@@ -116,7 +116,7 @@ pub fn disable() -> Result<(), AutostartError> {
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(AutostartError::new(
-            "demarrage automatique non pris en charge sur cette plateforme",
+            "démarrage automatique non pris en charge sur cette plateforme",
         ))
     }
 }
@@ -151,7 +151,7 @@ pub fn restart() -> Result<(), AutostartError> {
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(AutostartError::new(
-            "demarrage automatique non pris en charge sur cette plateforme",
+            "démarrage automatique non pris en charge sur cette plateforme",
         ))
     }
 }
@@ -235,7 +235,7 @@ mod linux {
                 .map_err(|error| AutostartError::new(format!("creation de l'unite : {error}")))?;
         }
         std::fs::write(&path, unit_contents(spec))
-            .map_err(|error| AutostartError::new(format!("ecriture de l'unite : {error}")))?;
+            .map_err(|error| AutostartError::new(format!("écriture de l'unite : {error}")))?;
         let Some(reload) = run("systemctl", &["--user", "daemon-reload"]) else {
             return Err(AutostartError::new("systemctl introuvable"));
         };
@@ -317,7 +317,7 @@ mod windows {
         if output.status.success() {
             Ok(())
         } else {
-            Err(failure("ecriture du demarrage automatique", &output))
+            Err(failure("écriture du démarrage automatique", &output))
         }
     }
 
@@ -333,7 +333,7 @@ mod windows {
         if output.status.success() {
             Ok(())
         } else {
-            Err(failure("suppression du demarrage automatique", &output))
+            Err(failure("suppression du démarrage automatique", &output))
         }
     }
 

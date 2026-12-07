@@ -1,23 +1,26 @@
 //! Processus d'icone : `checkmate-ui --tray`.
 //!
-//! L'icone native et le moteur Python vivent dans deux processus. Ce runner
-//! interroge `/api/status`, met a jour l'icone sans la recreer et traduit les
-//! clics en actions de `/api/action` ou en ouverture du tableau de bord.
+//! L'icone native et le moteur vivent dans deux processus. Ce runner lit
+//! l'etat directement dans les fichiers de configuration et d'etat (backend
+//! natif, sans serveur local) et traduit les clics en actions ou en ouverture
+//! du tableau de bord.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
 use checkmate_platform::notify::{self, Notice, NoticeUrgency};
 use checkmate_platform::tray::{TrayEvent, TrayMode, TrayState};
-use checkmate_ui::client::{Backend, LiveBackend};
+use checkmate_ui::client::Backend;
+use checkmate_ui::native_backend::NativeBackend;
 
 const REFRESH_SECONDS: u64 = 10;
 /// Apres six lectures injoignables, le moteur est considere arrete.
 const MAX_FAILURES: u32 = 6;
 
 /// Lance l'icone et boucle jusqu'a « Quitter » ou disparition du moteur.
-pub fn run() -> i32 {
+pub fn run(config_path: Option<PathBuf>) -> i32 {
     let (event_tx, event_rx) = channel();
     let handle =
         match checkmate_platform::tray::start(TrayState::new(TrayMode::Active, ""), event_tx) {
@@ -27,20 +30,24 @@ pub fn run() -> i32 {
                 return 1;
             }
         };
-    let backend = LiveBackend::discover();
+    let backend = config_path.map_or_else(NativeBackend::discover, NativeBackend::new);
     let mut failures = 0;
     let mut next_poll = Instant::now();
     loop {
         if Instant::now() >= next_poll {
-            failures = poll(
-                &backend,
-                |state| {
-                    handle.set_state(state);
-                },
-                failures,
-            );
+            if checkmate_platform::instance::watcher_alive() {
+                failures = poll(
+                    &backend,
+                    |state| {
+                        handle.set_state(state);
+                    },
+                    failures,
+                );
+            } else {
+                failures += 1;
+            }
             if failures >= MAX_FAILURES {
-                checkmate_platform::log::warn("service local muet, arret de l'icone");
+                checkmate_platform::log::warn("moteur muet, arrêt de l'icone");
                 break;
             }
             next_poll = Instant::now() + Duration::from_secs(REFRESH_SECONDS);

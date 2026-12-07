@@ -61,7 +61,7 @@ impl StatusSnapshot {
     /// Ton visuel deduit du mode, sans dependre d'une liste fermee.
     pub fn tone(&self) -> Tone {
         match self.mode.as_str() {
-            "active" | "disabled" | "signed" => Tone::Active,
+            "active" | "disabled" | "signed" | "signing" => Tone::Active,
             "outside" | "absent" => Tone::Idle,
             "error" => Tone::Error,
             "blocked" => Tone::Warning,
@@ -245,7 +245,7 @@ impl ActionResult {
         match (&self.message, self.available) {
             (Some(message), _) if !message.is_empty() => message.clone(),
             (_, Some(true)) => "Mise a jour disponible.".to_owned(),
-            _ => "Action terminee.".to_owned(),
+            _ => "Action terminée.".to_owned(),
         }
     }
 }
@@ -293,6 +293,7 @@ mod tests {
     fn classe_les_modes_connus() {
         use super::Tone;
         assert_eq!(snapshot("active").tone(), Tone::Active);
+        assert_eq!(snapshot("signing").tone(), Tone::Active);
         assert_eq!(snapshot("outside").tone(), Tone::Idle);
         assert_eq!(snapshot("error").tone(), Tone::Error);
         assert_eq!(snapshot("blocked").tone(), Tone::Warning);

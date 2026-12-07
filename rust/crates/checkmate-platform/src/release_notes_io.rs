@@ -47,6 +47,14 @@ mod tests {
     }
 
     #[test]
+    fn le_resume_1_0_rc_est_disponible() {
+        let note = note("1.0.0-rc.1").expect("resume");
+        assert_eq!(note["version"], "1.0.0-rc.1");
+        assert_eq!(note["metrics"].as_array().map(Vec::len), Some(3));
+        assert_eq!(note["features"].as_array().map(Vec::len), Some(7));
+    }
+
+    #[test]
     fn version_inconnue_sans_resume() {
         assert!(note("1.0.0").is_none());
     }

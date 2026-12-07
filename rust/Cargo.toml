@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0-beta.18"
+version = "1.0.0-rc.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -33,6 +33,7 @@ ureq = { version = "3.5.2", features = ["json"] }
 # Tranche T3 : services applicatifs. Toutes les nouvelles dependances externes
 # sont epinglees a une version exacte, comme GPUI, et passent par `cargo deny`.
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "display", "serde"] }
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
 fs2 = "=0.4.3"
 time = { version = "=0.3.55", features = ["formatting", "parsing", "macros", "local-offset"] }
 regex = "=1.13.2"

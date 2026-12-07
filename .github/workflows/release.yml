@@ -167,6 +167,43 @@ jobs:
           path: watcher/dist/*.tar.gz
           if-no-files-found: error
 
+  benchmark:
+    needs: channel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rust
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Dependances systeme
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Benchmark
+        run: python scripts/benchmark.py --runs 10
+
+      - name: Publier le rapport
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-report-${{ matrix.os }}
+          path: rust/benchmarks/report.json
+
   markers:
     runs-on: ubuntu-latest
     outputs:
@@ -178,7 +215,7 @@ jobs:
         run: bash scripts/check-release-markers.sh
 
   release:
-    needs: [channel, windows, linux, markers]
+    needs: [channel, windows, linux, markers, benchmark]
     runs-on: ubuntu-latest
     environment: ${{ needs.markers.outputs.manual == 'true' && 'release-manual' || 'release-auto' }}
 
@@ -211,6 +248,11 @@ jobs:
             cp artifacts/windows-installer/*.exe release-assets/
           fi
           cp artifacts/linux-archive/*.tar.gz release-assets/
+          for report in artifacts/benchmark-report-*/report.json; do
+            [ -e "$report" ] || continue
+            os=$(basename "$(dirname "$report")" | sed 's/benchmark-report-//')
+            cp "$report" "release-assets/benchmark-${os}.json"
+          done
           cd release-assets
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt

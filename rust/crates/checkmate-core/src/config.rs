@@ -278,7 +278,7 @@ pub struct Config {
 /// Canal par defaut selon la version du binaire.
 #[must_use]
 pub fn default_channel(version: &str) -> String {
-    if version.contains("-beta") {
+    if version.contains("-beta") || version.contains("-rc") {
         BETA_CHANNEL.to_owned()
     } else {
         STABLE_CHANNEL.to_owned()
@@ -361,7 +361,7 @@ fn table<'a>(root: &'a toml::Table, name: &str) -> Result<&'a toml::Table, Confi
         None => Ok(empty_table()),
         Some(toml::Value::Table(table)) => Ok(table),
         Some(_) => Err(ConfigError::new(format!(
-            "[{name}] doit etre une table TOML"
+            "[{name}] doit être une table TOML"
         ))),
     }
 }
@@ -389,8 +389,8 @@ fn integer(table: &toml::Table, key: &str, default: i64) -> Result<i64, ConfigEr
         Some(toml::Value::String(value)) => value
             .trim()
             .parse::<i64>()
-            .map_err(|_| ConfigError::new(format!("[{key}] doit etre un entier"))),
-        Some(_) => Err(ConfigError::new(format!("[{key}] doit etre un entier"))),
+            .map_err(|_| ConfigError::new(format!("[{key}] doit être un entier"))),
+        Some(_) => Err(ConfigError::new(format!("[{key}] doit être un entier"))),
     }
 }
 
@@ -403,7 +403,7 @@ fn boolean(table: &toml::Table, key: &str, default: bool) -> Result<bool, Config
             value.trim().to_lowercase().as_str(),
             "" | "0" | "false" | "non" | "off"
         )),
-        Some(_) => Err(ConfigError::new(format!("[{key}] doit etre un booleen"))),
+        Some(_) => Err(ConfigError::new(format!("[{key}] doit être un booléen"))),
     }
 }
 
@@ -432,8 +432,8 @@ fn float(table: &toml::Table, key: &str, default: f64) -> Result<f64, ConfigErro
         Some(toml::Value::String(value)) => value
             .trim()
             .parse::<f64>()
-            .map_err(|_| ConfigError::new(format!("[{key}] doit etre un nombre"))),
-        Some(_) => Err(ConfigError::new(format!("[{key}] doit etre un nombre"))),
+            .map_err(|_| ConfigError::new(format!("[{key}] doit être un nombre"))),
+        Some(_) => Err(ConfigError::new(format!("[{key}] doit être un nombre"))),
     }
 }
 
@@ -566,13 +566,13 @@ fn selector_list(key: &str, raw: Option<&toml::Value>) -> Result<Vec<String>, Co
             .collect::<Vec<_>>(),
         Some(_) => {
             return Err(ConfigError::new(format!(
-                "selecteurs.{key} doit etre une liste de selecteurs CSS non vides"
+                "selecteurs.{key} doit être une liste de selecteurs CSS non vides"
             )));
         }
     };
     if values.is_empty() || values.iter().any(|item| item.trim().is_empty()) {
         return Err(ConfigError::new(format!(
-            "selecteurs.{key} doit etre une liste de selecteurs CSS non vides"
+            "selecteurs.{key} doit être une liste de selecteurs CSS non vides"
         )));
     }
     Ok(values
@@ -834,17 +834,17 @@ fn validate_watcher(watcher: &WatcherConfig) -> Result<(), ConfigError> {
     }
     if watcher.poll_interval < 10 {
         return Err(ConfigError::new(
-            "[watcher] poll_interval doit etre >= 10 secondes",
+            "[watcher] poll_interval doit être >= 10 secondes",
         ));
     }
     if watcher.confirm_timeout < 10 {
         return Err(ConfigError::new(
-            "[watcher] confirm_timeout doit etre >= 10 secondes",
+            "[watcher] confirm_timeout doit être >= 10 secondes",
         ));
     }
     if watcher.prompt_retry < 30 {
         return Err(ConfigError::new(
-            "[watcher] prompt_retry doit etre >= 30 secondes",
+            "[watcher] prompt_retry doit être >= 30 secondes",
         ));
     }
     Ok(())
@@ -1113,10 +1113,213 @@ pub fn set_updates_channel(root: &mut toml::Table, channel: &str) -> Result<(), 
         .entry("updates".to_owned())
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     let toml::Value::Table(table) = value else {
-        return Err(ConfigError::new("[updates] doit etre une table TOML"));
+        return Err(ConfigError::new("[updates] doit être une table TOML"));
     };
     table.insert("channel".to_owned(), toml::Value::String(channel));
     Ok(())
+}
+
+/// Change le canal dans un document TOML existant en preservant commentaires et formatage.
+pub fn set_updates_channel_doc(
+    doc: &mut toml_edit::DocumentMut,
+    channel: &str,
+) -> Result<(), ConfigError> {
+    let channel = validate_channel(&normalize_channel(channel))?;
+    let table = ensure_table(doc, "updates")?;
+    set_string(table, "channel", &channel);
+    Ok(())
+}
+
+fn ensure_table<'a>(
+    doc: &'a mut toml_edit::DocumentMut,
+    name: &str,
+) -> Result<&'a mut toml_edit::Table, ConfigError> {
+    if !doc.contains_key(name) {
+        doc[name] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    doc[name]
+        .as_table_mut()
+        .ok_or_else(|| ConfigError::new(format!("[{name}] doit être une table TOML")))
+}
+
+fn set_string(table: &mut toml_edit::Table, key: &str, value: &str) {
+    set_value(table, key, toml_edit::Value::from(value));
+}
+
+fn set_int(table: &mut toml_edit::Table, key: &str, value: i64) {
+    set_value(table, key, toml_edit::Value::from(value));
+}
+
+fn set_bool(table: &mut toml_edit::Table, key: &str, value: bool) {
+    set_value(table, key, toml_edit::Value::from(value));
+}
+
+fn set_float(table: &mut toml_edit::Table, key: &str, value: f64) {
+    set_value(table, key, toml_edit::Value::from(value));
+}
+
+fn set_string_array(table: &mut toml_edit::Table, key: &str, values: &[String]) {
+    let mut array = toml_edit::Array::new();
+    for value in values {
+        array.push(value.as_str());
+    }
+    set_value(table, key, toml_edit::Value::Array(array));
+}
+
+fn set_value(table: &mut toml_edit::Table, key: &str, value: toml_edit::Value) {
+    if let Some(item) = table.get_mut(key)
+        && let Some(existing) = item.as_value_mut()
+    {
+        let decor = existing.decor().clone();
+        *existing = value;
+        *existing.decor_mut() = decor;
+        return;
+    }
+    // Preserve key formatting when absent as value? no, it's a new item.
+    table.insert(key, toml_edit::Item::Value(value));
+}
+
+fn remove_key(table: &mut toml_edit::Table, key: &str) {
+    table.remove(key);
+}
+
+/// Met a jour un document TOML existant avec la configuration, en preservant
+/// commentaires et formatage des valeurs deja presentes.
+pub fn patch_toml_document(
+    doc: &mut toml_edit::DocumentMut,
+    config: &Config,
+    password: Option<&str>,
+    password_env: Option<&str>,
+) {
+    patch_cesar(doc, config, password, password_env);
+    patch_watcher(doc, config);
+    patch_signature(doc, config);
+    patch_notifications(doc, config);
+    patch_schedule(doc, config);
+    patch_updates(doc, config);
+    patch_analytics(doc, config);
+    patch_broadcast(doc, config);
+    patch_selectors(doc, config);
+}
+
+fn patch_cesar(
+    doc: &mut toml_edit::DocumentMut,
+    config: &Config,
+    password: Option<&str>,
+    password_env: Option<&str>,
+) {
+    let Ok(table) = ensure_table(doc, "cesar") else {
+        return;
+    };
+    set_string(table, "base_url", &config.cesar.base_url);
+    set_string(table, "login_path", &config.cesar.login_path);
+    set_string(table, "dashboard_path", &config.cesar.dashboard_path);
+    set_string(table, "username", &config.cesar.username);
+    set_string(table, "keyring_service", &config.cesar.keyring_service);
+    if let Some(value) = password {
+        set_string(table, "password", value);
+        remove_key(table, "password_env");
+    } else if let Some(value) = password_env {
+        set_string(table, "password_env", value);
+        remove_key(table, "password");
+    } else {
+        remove_key(table, "password");
+        remove_key(table, "password_env");
+    }
+}
+
+fn patch_watcher(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "watcher") else {
+        return;
+    };
+    let watcher = &config.watcher;
+    set_int(table, "poll_interval", watcher.poll_interval);
+    set_int(table, "dedupe_ttl", watcher.dedupe_ttl);
+    set_int(table, "confirm_timeout", watcher.confirm_timeout);
+    set_int(table, "prompt_retry", watcher.prompt_retry);
+    set_string(table, "transport", &watcher.transport);
+    set_bool(table, "auto_sign", watcher.auto_sign);
+    set_int(table, "auto_sign_delay", watcher.auto_sign_delay);
+    set_bool(table, "headless", watcher.headless);
+    set_bool(table, "visible_on_sign", watcher.visible_on_sign);
+    set_string(table, "profile_dir", &watcher.profile_dir.to_string_lossy());
+    set_string(table, "state_file", &watcher.state_file.to_string_lossy());
+    set_string(
+        table,
+        "http_cookies_file",
+        &watcher.http_cookies_file.to_string_lossy(),
+    );
+    if let Some(value) = &watcher.executable_path {
+        set_string(table, "executable_path", value);
+    } else {
+        remove_key(table, "executable_path");
+    }
+}
+
+fn patch_signature(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "signature") else {
+        return;
+    };
+    set_string(table, "file", &config.signature.file.to_string_lossy());
+    set_float(table, "padding_ratio", config.signature.padding_ratio);
+}
+
+fn patch_notifications(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "notifications") else {
+        return;
+    };
+    set_string(table, "app_name", &config.notifications.app_name);
+    set_string(table, "icon", &config.notifications.icon);
+    set_bool(table, "enabled", config.notifications.enabled);
+}
+
+fn patch_schedule(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "schedule") else {
+        return;
+    };
+    set_bool(table, "enabled", config.schedule.enabled);
+    set_string_array(table, "days", &days_to_names(&config.schedule.days));
+    let windows = config
+        .schedule
+        .windows
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    set_string_array(table, "windows", &windows);
+}
+
+fn patch_updates(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "updates") else {
+        return;
+    };
+    set_bool(table, "enabled", config.updates.enabled);
+    set_string(table, "channel", &config.updates.channel);
+}
+
+fn patch_analytics(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "analytics") else {
+        return;
+    };
+    set_bool(table, "enabled", config.analytics.enabled);
+    set_string(table, "endpoint", &config.analytics.endpoint);
+}
+
+fn patch_broadcast(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "broadcast") else {
+        return;
+    };
+    set_bool(table, "enabled", config.broadcast.enabled);
+    set_string(table, "endpoint", &config.broadcast.endpoint);
+}
+
+fn patch_selectors(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "selectors") else {
+        return;
+    };
+    for name in Selectors::NAMES {
+        let values = config.selectors.get(name).unwrap_or_default();
+        set_string_array(table, name, values);
+    }
 }
 
 #[cfg(test)]
@@ -1239,6 +1442,13 @@ mod tests {
     }
 
     #[test]
+    fn le_canal_par_defaut_suit_la_version() {
+        assert_eq!(default_channel("0.7.0-beta.1"), "beta");
+        assert_eq!(default_channel("1.0.0-rc.1"), "beta");
+        assert_eq!(default_channel("1.0.0"), "stable");
+    }
+
+    #[test]
     fn refuse_un_mot_de_passe_absent() {
         let env_name = "ABSENTE";
         let text = format!(
@@ -1273,5 +1483,30 @@ mod tests {
         assert_eq!(root["updates"]["channel"].as_str(), Some("beta"));
         assert_eq!(root["cesar"]["password"].as_str(), Some("secret"));
         assert!(set_updates_channel(&mut root, "nightly").is_err());
+    }
+
+    #[test]
+    fn patch_document_preserve_les_commentaires() {
+        let text = "# En-tête\n[cesar]\nbase_url = \"https://cesar.example.fr/\"\nusername = \"élève\"\npassword = \"secret\"\n\n# Surveillance\n[watcher]\npoll_interval = 30 # personnalise\n";
+        let mut doc = text.parse::<toml_edit::DocumentMut>().expect("toml");
+        let mut config = load(text).expect("config");
+        config.watcher.poll_interval = 60;
+        patch_toml_document(&mut doc, &config, Some("secret"), None);
+        let saved = doc.to_string();
+        assert!(saved.contains("# En-tête"));
+        assert!(saved.contains("# Surveillance"));
+        assert!(saved.contains("# personnalise"));
+        assert!(saved.contains("poll_interval = 60"));
+    }
+
+    #[test]
+    fn set_updates_channel_doc_preserve_les_commentaires() {
+        let text = "# Config\n[updates]\nchannel = \"stable\" # commentaire\n";
+        let mut doc = text.parse::<toml_edit::DocumentMut>().expect("toml");
+        set_updates_channel_doc(&mut doc, "beta").expect("canal");
+        let saved = doc.to_string();
+        assert!(saved.contains("# Config"));
+        assert!(saved.contains("# commentaire"));
+        assert!(saved.contains("channel = \"beta\""));
     }
 }

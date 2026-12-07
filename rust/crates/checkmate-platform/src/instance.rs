@@ -12,14 +12,25 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// Message qu'un second lancement envoie pour demander le premier plan.
 const FOCUS_MESSAGE: &str = "checkmate-focus";
+/// Message d'un second lancement qui demande l'assistant de configuration.
+const SETUP_MESSAGE: &str = "checkmate-setup";
 /// Reponse du processus qui possede la fenetre.
 const FOCUS_REPLY: &str = "ok";
+
+/// Demande adressee a l'instance qui possede la fenetre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstanceRequest {
+    /// Revenir au premier plan.
+    Focus,
+    /// Ouvrir l'assistant de configuration dans la fenetre existante.
+    Setup,
+}
 /// Debut de la plage de ports reservee a l'instance unique de l'interface.
 const PORT_BASE: u16 = 39_000;
 /// Plage distincte pour le moteur de surveillance.
@@ -48,20 +59,17 @@ pub enum Acquisition {
 /// Le champ `events` remonte une demande de focalisation ; le `Drop` arrete le
 /// thread d'ecoute et libere le port.
 pub struct InstanceGuard {
-    events: Receiver<()>,
+    events: Receiver<InstanceRequest>,
     stop: Arc<AtomicBool>,
     port: u16,
     thread: Option<JoinHandle<()>>,
 }
 
 impl InstanceGuard {
-    /// Vrai si une autre instance a demande le premier plan.
+    /// Rend la demande en attente, ou `None` si aucune n'est arrivee.
     #[must_use]
-    pub fn take_focus_request(&self) -> bool {
-        match self.events.try_recv() {
-            Ok(()) => true,
-            Err(TryRecvError::Empty | TryRecvError::Disconnected) => false,
-        }
+    pub fn take_request(&self) -> Option<InstanceRequest> {
+        self.events.try_recv().ok()
     }
 }
 
@@ -100,10 +108,32 @@ pub fn request_focus() -> bool {
     candidate_ports().iter().any(|port| focus_on(*port))
 }
 
+/// Demande a l'instance existante d'ouvrir l'assistant de configuration.
+///
+/// Rend `true` quand un processus a repondu, `false` si aucun ne repond.
+#[must_use]
+pub fn request_setup() -> bool {
+    candidate_ports().iter().any(|port| setup_on(*port))
+}
+
 /// Ports derives du dossier de donnees, stables d'un lancement a l'autre.
 #[must_use]
 pub fn candidate_ports() -> Vec<u16> {
     ports_for(&data_seed())
+}
+
+/// Vrai si un moteur de surveillance ecoute sur ses ports reserves.
+///
+/// Sert a l'icone : depuis la suppression du serveur local, `runtime.json`
+/// n'existe plus, le verrou d'instance reste la seule preuve de vie.
+#[must_use]
+pub fn watcher_alive() -> bool {
+    watcher_ports().iter().any(|port| probe(*port))
+}
+
+fn probe(port: u16) -> bool {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok()
 }
 
 fn watcher_ports() -> Vec<u16> {
@@ -160,7 +190,7 @@ fn bind(port: u16) -> std::io::Result<TcpListener> {
 
 fn spawn_listener(
     listener: TcpListener,
-    events: Sender<()>,
+    events: Sender<InstanceRequest>,
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     std::thread::spawn(move || {
@@ -178,7 +208,7 @@ fn spawn_listener(
     })
 }
 
-fn serve(mut stream: TcpStream, events: &Sender<()>) -> bool {
+fn serve(mut stream: TcpStream, events: &Sender<InstanceRequest>) -> bool {
     let _ = stream.set_read_timeout(Some(CONNECT_TIMEOUT));
     let _ = stream.set_write_timeout(Some(CONNECT_TIMEOUT));
     let mut line = String::new();
@@ -189,10 +219,10 @@ fn serve(mut stream: TcpStream, events: &Sender<()>) -> bool {
     if reader.read_line(&mut line).is_err() {
         return false;
     }
-    if line.trim() != FOCUS_MESSAGE {
+    let Some(request) = request_from_message(line.trim()) else {
         return false;
-    }
-    if events.send(()).is_err() {
+    };
+    if events.send(request).is_err() {
         return false;
     }
     stream
@@ -200,17 +230,30 @@ fn serve(mut stream: TcpStream, events: &Sender<()>) -> bool {
         .is_ok()
 }
 
+fn request_from_message(message: &str) -> Option<InstanceRequest> {
+    match message {
+        FOCUS_MESSAGE => Some(InstanceRequest::Focus),
+        SETUP_MESSAGE => Some(InstanceRequest::Setup),
+        _ => None,
+    }
+}
+
 fn focus_on(port: u16) -> bool {
+    send_request(port, FOCUS_MESSAGE)
+}
+
+fn setup_on(port: u16) -> bool {
+    send_request(port, SETUP_MESSAGE)
+}
+
+fn send_request(port: u16, message: &str) -> bool {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let Ok(mut stream) = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(CONNECT_TIMEOUT));
     let _ = stream.set_write_timeout(Some(CONNECT_TIMEOUT));
-    if stream
-        .write_all(format!("{FOCUS_MESSAGE}\n").as_bytes())
-        .is_err()
-    {
+    if stream.write_all(format!("{message}\n").as_bytes()).is_err() {
         return false;
     }
     let mut reply = String::new();
@@ -222,7 +265,10 @@ fn focus_on(port: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Acquisition, FOCUS_MESSAGE, acquire_on, focus_on, ports_for, serve};
+    use super::{
+        Acquisition, FOCUS_MESSAGE, InstanceRequest, SETUP_MESSAGE, acquire_on, focus_on,
+        ports_for, serve,
+    };
     use std::io::{BufRead, BufReader, Write};
     use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
     use std::sync::mpsc::channel;
@@ -264,10 +310,10 @@ mod tests {
         let Acquisition::Primary(guard) = acquire_on(&[port]) else {
             panic!("le premier processus doit posseder le verrou");
         };
-        assert!(!guard.take_focus_request());
+        assert!(guard.take_request().is_none());
         let second = acquire_on(&[port]);
         assert!(matches!(second, Acquisition::Existing));
-        assert!(guard.take_focus_request());
+        assert_eq!(guard.take_request(), Some(InstanceRequest::Focus));
         drop(guard);
         let after = acquire_on(&[port]);
         assert!(matches!(after, Acquisition::Primary(_)));
@@ -309,6 +355,37 @@ mod tests {
             .read_line(&mut reply)
             .expect("lecture");
         assert_eq!(reply.trim(), "ok");
-        assert!(receiver.recv_timeout(Duration::from_secs(1)).is_ok());
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(1)),
+            Ok(InstanceRequest::Focus)
+        );
+    }
+
+    #[test]
+    fn une_demande_de_configuration_est_acceptee() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("port libre");
+        let port = listener.local_addr().expect("adresse").port();
+        let (events, receiver) = channel();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("connexion");
+            assert!(serve(stream, &events));
+        });
+        let mut stream = TcpStream::connect_timeout(
+            &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            Duration::from_secs(1),
+        )
+        .expect("connexion");
+        stream
+            .write_all(format!("{SETUP_MESSAGE}\n").as_bytes())
+            .expect("envoi");
+        let mut reply = String::new();
+        BufReader::new(stream)
+            .read_line(&mut reply)
+            .expect("lecture");
+        assert_eq!(reply.trim(), "ok");
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(1)),
+            Ok(InstanceRequest::Setup)
+        );
     }
 }

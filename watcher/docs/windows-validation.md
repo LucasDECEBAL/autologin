@@ -10,21 +10,19 @@ Le workflow `Windows validation` construit les binaires Rust, fabrique
 l'installeur Inno puis execute `packaging/verify-installer.ps1` sur le runner. Le
 script installe silencieusement l'installeur et verifie :
 
-- la presence de `checkmate.exe`, `checkmate-ui.exe`, `checkmate.ico`, `LICENSE`,
-  `README.md`, `config.example.toml` et du desinstalleur ;
-- la disparition d'un ancien dossier `_internal` de PyInstaller depose avant
+- [x] la presence de `checkmate.exe`, `checkmate-ui.exe`, `checkmate.ico`,
+  `LICENSE`, `README.md`, `config.example.toml` et du desinstalleur ;
+- [x] la disparition d'un ancien dossier `_internal` de PyInstaller depose avant
   l'installation, ce qui simule une mise a jour depuis une `0.7.x` ;
-- le raccourci du menu Demarrer ;
-- la valeur `CheckMate` dans
+- [x] le raccourci du menu Demarrer ;
+- [x] la valeur `CheckMate` dans
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, qui doit lancer
   `checkmate.exe ... run` ;
-- l'execution de `checkmate.exe --version` depuis le dossier installe ;
-- la desinstallation silencieuse : plus de binaires, plus de raccourci, plus de
-  valeur `Run` et aucun processus restant.
-
-Le meme workflow verifie ensuite le pointage complet contre l'emulateur avec le
-binaire natif, le tableau de bord et son API locale, la notification native et le
-trousseau Windows.
+- [x] l'execution de `checkmate.exe --version` depuis le dossier installe ;
+- [x] la desinstallation silencieuse : plus de binaires, plus de raccourci, plus
+  de valeur `Run` et aucun processus restant ;
+- [x] le pointage complet contre l'emulateur avec le binaire natif, le tableau de
+  bord et son API locale, la notification native et le trousseau Windows.
 
 La CI ne demarre pas de session graphique interactive : elle ne voit ni le rendu
 de la fenetre GPUI, ni le toast affiche a l'ecran, ni le comportement apres une
@@ -32,7 +30,7 @@ deconnexion de session.
 
 ## Ce qui reste a valider sur une vraie machine
 
-1. Windows 10 ou 11, Microsoft Edge installe.
+1. Windows 10 ou 11 avec une connexion Internet pour le premier lancement.
 2. Installer l'installeur publie, sans droits administrateur.
 3. Renseigner la configuration. L'assistant `checkmate-ui --setup` utilise encore
    le service de configuration Python pendant la transition : sur une machine
@@ -41,9 +39,14 @@ deconnexion de session.
    portage natif de l'assistant est suivi dans
    [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
 
+Les cases ci-dessous ne portent que sur ce qu'un runner sans session graphique
+ne peut pas prouver : interaction visuelle, toast affiche a l'ecran, compte CESAR
+reel et comportement apres deconnexion. Elles restent a cocher apres un passage
+sur une machine Windows reelle, et ne doivent pas etre cochees depuis la CI.
+
 Parcours a valider :
 
-- [ ] l'installation ne demande pas de droits administrateur
+- [ ] l'installation interactive ne demande pas de droits administrateur
 - [ ] une mise a jour depuis une `0.7.x` installee conserve configuration,
       signature et mot de passe, puis relance la version Rust
 - [ ] le raccourci du menu Demarrer ouvre le tableau de bord GPUI
@@ -54,11 +57,27 @@ Parcours a valider :
 - [ ] le planning propose bien 09:00-12:00 et 13:30-16:30
 - [ ] le bouton "Tester la notification" affiche un toast Windows
 - [ ] apres deconnexion puis reconnexion, le moteur demarre sans fenetre
-- [ ] les logs existent dans `%LOCALAPPDATA%\checkmate-watcher\logs`
+- [ ] les logs existent dans `%LOCALAPPDATA%\checkmate-watcher\Logs`
 - [ ] au debut d'un creneau, un emargement ouvert declenche la notification
-- [ ] "Je suis present" ouvre Edge en visible, signe, puis referme la fenetre
+- [ ] "Je suis present" ouvre le navigateur en visible, signe, puis le referme
 - [ ] la confirmation d'emargement est bien prise en compte par CESAR
-- [ ] la desinstallation retire le programme, le raccourci et l'autostart
+
+## Commandes de verification
+
+Depuis le dossier d'installation (`%LOCALAPPDATA%\Programs\CheckMate` par
+defaut) :
+
+```powershell
+.\checkmate.exe --version
+.\checkmate-ui.exe --version
+.\checkmate.exe config path
+.\checkmate.exe self-test --notify
+.\checkmate-ui.exe --check
+```
+
+L'installation 1.0 ne contient aucun fichier Python. `checkmate-ui --setup`
+echoue si le service de configuration Python est absent : c'est la limite suivie
+dans [#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
 
 ## Script automatique
 

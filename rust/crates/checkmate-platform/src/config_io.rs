@@ -49,15 +49,29 @@ pub fn load_text(text: &str, require_password: bool) -> Result<Config, ConfigErr
 }
 
 /// Ecrit la configuration, secret inclus si demande.
+///
+/// Si le fichier existe deja, ses commentaires et son formatage sont preserves.
 pub fn save(
     path: &Path,
     config: &Config,
     password: Option<&str>,
     password_env: Option<&str>,
 ) -> Result<PathBuf, ConfigError> {
-    let text = config::config_to_toml_string(config, password, password_env);
     let guard = Lock::acquire(path)?;
-    write_atomic(path, &text).map_err(io_error)?;
+    let mut doc = match fs::read_to_string(path) {
+        Ok(current) => current
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|error| ConfigError(format!("TOML invalide : {error}")))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml_edit::DocumentMut::new(),
+        Err(error) => {
+            return Err(ConfigError(format!(
+                "fichier de configuration introuvable : {} ({error})",
+                path.display()
+            )));
+        }
+    };
+    config::patch_toml_document(&mut doc, config, password, password_env);
+    write_atomic(path, &doc.to_string()).map_err(io_error)?;
     drop(guard);
     Ok(path.to_path_buf())
 }
@@ -71,20 +85,18 @@ pub fn save_channel(path: &Path, channel: &str) -> Result<Config, ConfigError> {
             path.display()
         ))
     })?;
-    let mut root = current
-        .parse::<toml::Table>()
+    let mut doc = current
+        .parse::<toml_edit::DocumentMut>()
         .map_err(|error| ConfigError(format!("TOML invalide : {error}")))?;
-    config::set_updates_channel(&mut root, channel)?;
-    let text = toml::to_string_pretty(&root)
-        .map_err(|error| ConfigError(format!("ecriture TOML impossible : {error}")))?;
-    write_atomic(path, &text).map_err(io_error)?;
+    config::set_updates_channel_doc(&mut doc, channel)?;
+    write_atomic(path, &doc.to_string()).map_err(io_error)?;
     drop(guard);
     load_with(path, false)
 }
 
 #[allow(clippy::needless_pass_by_value)]
 fn io_error(error: std::io::Error) -> ConfigError {
-    ConfigError(format!("ecriture de la configuration impossible : {error}"))
+    ConfigError(format!("écriture de la configuration impossible : {error}"))
 }
 
 /// Verrou exclusif sur `<config>.lock`, relache a la destruction.
@@ -268,6 +280,40 @@ mod tests {
         fs::write(&path, text).expect("ecriture");
         assert!(save_channel(&path, "nightly").is_err());
         assert_eq!(fs::read_to_string(&path).expect("lecture"), text);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_channel_preserve_les_commentaires() {
+        let dir = directory("channel-comments");
+        let path = dir.join("config.toml");
+        let text = "# Configuration CheckMate\n[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"élève\"\npassword = \"secret\"\n\n# Reglages de surveillance\n[watcher]\npoll_interval = 30 # intervalle court\n\n[updates]\nchannel = \"stable\" # canal par défaut\n";
+        fs::write(&path, text).expect("ecriture");
+        let config = save_channel(&path, "beta").expect("canal");
+        assert_eq!(config.updates.channel, "beta");
+        let saved = fs::read_to_string(&path).expect("lecture");
+        assert!(saved.contains("# Configuration CheckMate"));
+        assert!(saved.contains("# Reglages de surveillance"));
+        assert!(saved.contains("# intervalle court"));
+        assert!(saved.contains("# canal par défaut"));
+        assert!(saved.contains("channel = \"beta\""));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_preserve_les_commentaires() {
+        let dir = directory("save-comments");
+        let path = dir.join("config.toml");
+        let text = "# Mon commentaire en tête\n[cesar]\nbase_url = \"https://cesar.example.fr\"\nusername = \"élève\"\npassword = \"secret\"\n\n# Frequence de surveillance\n[watcher]\npoll_interval = 30 # rapide\n";
+        fs::write(&path, text).expect("ecriture");
+        let mut config = load_with(&path, false).expect("lecture");
+        config.watcher.poll_interval = 60;
+        save(&path, &config, Some("secret"), None).expect("ecriture");
+        let saved = fs::read_to_string(&path).expect("lecture");
+        assert!(saved.contains("# Mon commentaire en tête"));
+        assert!(saved.contains("# Frequence de surveillance"));
+        assert!(saved.contains("# rapide"));
+        assert!(saved.contains("poll_interval = 60"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

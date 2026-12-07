@@ -110,10 +110,10 @@ impl ApiError {
     pub fn guidance(&self) -> &'static str {
         match self {
             Self::RuntimeMissing(_) | Self::RuntimeStale(_) | Self::Unreachable(_) => {
-                "Relance CheckMate depuis le menu Demarrer."
+                "Relance CheckMate depuis le menu Démarrer."
             }
-            Self::RuntimeInvalid(_) => "Le fichier d'etat local est illisible. Relance CheckMate.",
-            Self::Unauthorized => "Le jeton local a ete refuse. Relance CheckMate.",
+            Self::RuntimeInvalid(_) => "Le fichier d'état local est illisible. Relance CheckMate.",
+            Self::Unauthorized => "Le jeton local a été refusé. Relance CheckMate.",
             Self::Rejected { .. } | Self::Decode(_) | Self::Setup(_) => "",
         }
     }
@@ -147,6 +147,27 @@ impl std::error::Error for ApiError {}
 pub trait Backend: Send + Sync + 'static {
     fn status(&self) -> Result<StatusSnapshot, ApiError>;
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError>;
+
+    /// Construit l'archive de support et rend son chemin.
+    fn support_bundle(&self) -> Result<PathBuf, ApiError> {
+        Err(ApiError::Rejected {
+            status: 0,
+            message: "archive de support indisponible".to_owned(),
+        })
+    }
+
+    /// Charge la signature enregistree pour l'apercu du tableau de bord.
+    fn signature(&self) -> Result<Vec<checkmate_core::setup::SignaturePoint>, ApiError> {
+        Err(ApiError::Rejected {
+            status: 0,
+            message: "signature indisponible".to_owned(),
+        })
+    }
+
+    /// Derniere signature reellement envoyee, lue dans les diagnostics.
+    fn last_sent_signature(&self) -> Option<(PathBuf, String)> {
+        None
+    }
 }
 
 /// Operations de l'assistant de configuration.
@@ -443,7 +464,7 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let _ = read_request(&mut stream);
-            let body = r#"{"error":"notification impossible sur ce systeme"}"#;
+            let body = r#"{"error":"notification impossible sur ce système"}"#;
             let response = format!(
                 "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
@@ -461,7 +482,7 @@ mod tests {
             error,
             ApiError::Rejected {
                 status: 409,
-                message: "notification impossible sur ce systeme".to_owned()
+                message: "notification impossible sur ce système".to_owned()
             }
         );
         worker.join().unwrap();

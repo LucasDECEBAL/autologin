@@ -44,8 +44,10 @@ def is_significant_update(previous: str, current: str) -> bool:
         after.minor,
         after.patch,
     )
-    if before.is_beta and same_target:
-        return True
+    if same_target:
+        if before.is_beta:
+            return True
+        return before.is_prerelease and not after.is_prerelease
     return (after.major, after.minor) != (before.major, before.minor)
 
 

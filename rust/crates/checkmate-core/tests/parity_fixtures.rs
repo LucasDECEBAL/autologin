@@ -214,7 +214,7 @@ fn run_schedule(defaults: &Value, case: &Value) -> Value {
                         "key": situation.key,
                     })
                 }
-                other => panic!("operation de planning inconnue : {other}"),
+                other => panic!("opération de planning inconnue : {other}"),
             }
         }
     }
@@ -263,7 +263,7 @@ fn run_login(case: &Value) -> Value {
                 Err(message) => json!({"error": "TransportError", "message": message}),
             }
         }
-        other => panic!("operation de connexion inconnue : {other}"),
+        other => panic!("opération de connexion inconnue : {other}"),
     }
 }
 
@@ -294,7 +294,7 @@ fn run_detection(case: &Value) -> Value {
             };
             json!({"key": signal::signal_key(&parsed, date_of(input, "today"))})
         }
-        other => panic!("operation de detection inconnue : {other}"),
+        other => panic!("opération de détection inconnue : {other}"),
     }
 }
 
@@ -304,8 +304,8 @@ fn number(input: &Value, key: &str) -> f64 {
 
 fn run_state(defaults: &Value, case: &Value) -> Value {
     let input = &case["input"];
-    let serialized = serde_json::to_string(&defaults["state"]).expect("etat de fixture");
-    let mut state = State::from_json(&serialized).expect("etat de fixture");
+    let serialized = serde_json::to_string(&defaults["state"]).expect("état de fixture");
+    let mut state = State::from_json(&serialized).expect("état de fixture");
     let ttl = input["ttl"]
         .as_i64()
         .or_else(|| defaults["ttl"].as_i64())
@@ -387,7 +387,7 @@ fn run_broadcast(case: &Value) -> Value {
             })
         }
         "newest_id" => json!({"id": broadcast::newest_id(&messages)}),
-        other => panic!("operation de diffusion inconnue : {other}"),
+        other => panic!("opération de diffusion inconnue : {other}"),
     }
 }
 
@@ -437,7 +437,7 @@ fn run_release_notes(case: &Value) -> Value {
                 "last_version": state.meta(release_notes::LAST_VERSION_KEY),
             })
         }
-        other => panic!("operation de notes inconnue : {other}"),
+        other => panic!("opération de notes inconnue : {other}"),
     }
 }
 
@@ -550,7 +550,7 @@ fn run_updates(case: &Value) -> Value {
                         "install_target_tag": policy.install_target().map(|release| release.tag.clone()),
                     })
                 }
-                other => panic!("operation de mises a jour inconnue : {other}"),
+                other => panic!("opération de mises à jour inconnue : {other}"),
             }
         }
     }

@@ -151,7 +151,13 @@ human validation that did not happen.
 Release tags use the `watcher-v` prefix:
 
 - beta: `watcher-v0.6.0-beta.1`, then `watcher-v0.6.0-beta.2`
+- release candidate: `watcher-v1.0.0-rc.1`, then `watcher-v1.0.0-rc.2`
 - stable: `watcher-v0.6.0`
+
+A beta sorts before its stable version (`0.6.0-beta.1 < 0.6.0`); a release
+candidate sits between them (`0.6.0-beta.2 < 0.6.0-rc.1 < 0.6.0`). Both suffixes
+share the beta channel, are published as prereleases, and are built from
+`beta`.
 
 ### Temporary dual publication for 0.x and 1.0
 
@@ -201,13 +207,15 @@ Release checklist:
    `watcher/uv.lock`, `rust/Cargo.toml` and `rust/Cargo.lock`, plus `BUILD`.
    `python3 scripts/set_version.py --check` verifies alignment, as CI does.
 2. Set the two markers for this release.
-3. For a stable major or minor release, add its summary to
+3. For a stable or release candidate major or minor release, add its summary to
    `watcher/src/checkmate_watcher/release_notes.json`: title, overview, measured
    gains and accessible explanations. The `teaser` field contains the short
    summary shown before installation. A version without a summary does not open
-   the what's-new popup. Betas never open this popup.
+   the what's-new popup. Betas never open this popup; a release candidate may open
+   it to announce a new major or minor version.
 4. Run the local checks.
-5. Tag `beta` for a beta, or `main` for a stable after beta stabilisation.
+5. Tag `beta` for a beta or release candidate, or `main` for a stable after beta
+   stabilisation.
 6. Follow the `Release` workflow and approve `release-manual` when requested.
 7. Verify the prerelease flag, Windows and Linux assets, and `SHA256SUMS.txt`.
 8. Test the published installation, then reset non-zero markers for the next

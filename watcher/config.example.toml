@@ -7,7 +7,7 @@ login_path = "/connexion"
 dashboard_path = "/"
 username = "ton.identifiant"
 # Recommande : garde le mot de passe hors du fichier.
-# Windows : 'checkmate-watcher set-password' l'enregistre dans le Credential Manager.
+# Windows : l'assistant 'checkmate-ui --setup' l'enregistre dans le Credential Manager.
 # Linux : le fichier env du service ou password_env.
 password_env = "CHECKMATE_PASSWORD"
 # password = "motdepasse-en-clair"
@@ -21,8 +21,9 @@ days = ["mon", "tue", "wed", "thu", "fri"]
 windows = ["09:00-12:00", "13:30-16:30"]
 
 [watcher]
-# Detection HTTP legere par defaut, sans Chromium pendant l'attente.
-# "browser" force l'ancien fonctionnement avec Chromium ouvert.
+# Detection HTTP legere, sans Chromium pendant l'attente.
+# "browser" reste accepte pour compatibilite mais n'ouvre plus de navigateur
+# pendant la surveillance.
 transport = "http"
 # Session HTTP persistante, permissions 600. Ne pas partager ce fichier.
 http_cookies_file = "~/.local/share/checkmate-watcher/http-cookies.json"
@@ -43,7 +44,7 @@ headless = true
 # true = le navigateur visible s'ouvre uniquement au moment de signer,
 # puis se referme une fois la confirmation affichee.
 visible_on_sign = true
-# Facultatif : utiliser un Chromium deja installe plutot que celui de Playwright.
+# Facultatif : utiliser un Chrome deja installe plutot que Chrome for Testing.
 # executable_path = "/usr/bin/chromium"
 profile_dir = "~/.local/share/checkmate-watcher/profile"
 state_file = "~/.local/share/checkmate-watcher/state.json"

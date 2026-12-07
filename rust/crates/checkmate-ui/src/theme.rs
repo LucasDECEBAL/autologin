@@ -26,6 +26,7 @@ pub struct Theme {
     pub warning: Rgba,
     pub error: Rgba,
     pub font_family: SharedString,
+    pub font_display: SharedString,
     pub mono_family: SharedString,
     pub motion: Motion,
     pub spacing: Spacing,
@@ -109,20 +110,21 @@ impl Theme {
     pub fn light(motion: Motion) -> Self {
         Self {
             dark: false,
-            background: rgb(0x00F4_F4F1),
-            surface: rgb(0x00FF_FFFE),
-            surface_raised: rgb(0x00FF_FFFF),
-            border: rgb(0x00D8_D8D2),
-            text: rgb(0x001A_1A18),
-            text_muted: rgb(0x0055_554F),
-            accent: rgb(0x001B_6B54),
+            background: rgb(0x00FA_F8F4),
+            surface: rgb(0x00FF_FFFF),
+            surface_raised: rgb(0x00F3_F0EA),
+            border: rgb(0x00E6_E1D8),
+            text: rgb(0x001B_1826),
+            text_muted: rgb(0x006B_6678),
+            accent: rgb(0x006C_5CE7),
             on_accent: rgb(0x00FF_FFFF),
-            focus_ring: rgb(0x001B_6B54),
-            active: rgb(0x001B_6B54),
-            idle: rgb(0x006B_6B63),
+            focus_ring: rgb(0x006C_5CE7),
+            active: rgb(0x002F_7D63),
+            idle: rgb(0x006B_6678),
             warning: rgb(0x008A_5200),
-            error: rgb(0x00A3_231B),
+            error: rgb(0x00B4_453B),
             font_family: font_family(),
+            font_display: font_display(),
             mono_family: mono_family(),
             motion,
             spacing: Spacing::default(),
@@ -133,20 +135,21 @@ impl Theme {
     pub fn dark(motion: Motion) -> Self {
         Self {
             dark: true,
-            background: rgb(0x0012_120F),
-            surface: rgb(0x001D_1D19),
-            surface_raised: rgb(0x0026_2621),
-            border: rgb(0x003A_3A33),
-            text: rgb(0x00F1_F1EC),
-            text_muted: rgb(0x00AD_ADA2),
-            accent: rgb(0x0059_C7A4),
-            on_accent: rgb(0x0006_231B),
-            focus_ring: rgb(0x008C_E3C6),
-            active: rgb(0x0059_C7A4),
-            idle: rgb(0x009C_9C92),
+            background: rgb(0x0014_111F),
+            surface: rgb(0x001C_1829),
+            surface_raised: rgb(0x0024_1F33),
+            border: rgb(0x002E_2842),
+            text: rgb(0x00F3_F0FF),
+            text_muted: rgb(0x00A4_9DBE),
+            accent: rgb(0x008B_7BF0),
+            on_accent: rgb(0x0014_0F26),
+            focus_ring: rgb(0x00A9_9CFF),
+            active: rgb(0x006F_D3B1),
+            idle: rgb(0x009C_96B3),
             warning: rgb(0x00F0_B44C),
-            error: rgb(0x00FF_8A80),
+            error: rgb(0x00FF_968B),
             font_family: font_family(),
+            font_display: font_display(),
             mono_family: mono_family(),
             motion,
             spacing: Spacing::default(),
@@ -166,15 +169,15 @@ impl Theme {
     }
 
     pub fn radius_sm(&self) -> Pixels {
-        px(6.0)
+        px(8.0)
     }
 
     pub fn radius_md(&self) -> Pixels {
-        px(10.0)
+        px(14.0)
     }
 
     pub fn radius_lg(&self) -> Pixels {
-        px(16.0)
+        px(18.0)
     }
 
     pub fn weight_regular() -> FontWeight {
@@ -203,6 +206,16 @@ fn font_family() -> SharedString {
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn font_family() -> SharedString {
     "Inter".into()
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn font_display() -> SharedString {
+    "Georgia".into()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn font_display() -> SharedString {
+    "DejaVu Serif".into()
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

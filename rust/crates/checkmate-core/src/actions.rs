@@ -38,9 +38,9 @@ impl ActionKind {
         match self {
             Self::Configure => "Reconfigurer",
             Self::TestNotification => "Tester la notification",
-            Self::MarkSigned => "J'ai signe a la main",
-            Self::CheckUpdate => "Verifier les mises a jour",
-            Self::InstallUpdate => "Installer la mise a jour",
+            Self::MarkSigned => "J'ai signé à la main",
+            Self::CheckUpdate => "Vérifier les mises à jour",
+            Self::InstallUpdate => "Installer la mise à jour",
             Self::DismissRelease => "Fermer les nouveautes",
             Self::OpenLogs => "Ouvrir les logs",
             Self::SetChannel => "Changer de canal",

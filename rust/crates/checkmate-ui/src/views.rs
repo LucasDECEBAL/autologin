@@ -3,10 +3,12 @@
 //! Les vues ne prennent aucune decision : elles lisent `AppState` et
 //! delèguent les actions a `CheckmateApp`.
 
+use std::time::Duration;
+
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    SharedString, div, px,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, ease_out_quint, px,
 };
 
 use checkmate_core::actions::ActionKind;
@@ -28,6 +30,16 @@ pub struct SignatureHandlers<S, D, U> {
 }
 
 /// En-tete commun.
+/// Logo CheckMate embarque, partage avec le README et les installeurs.
+const LOGO_PNG: &[u8] = include_bytes!("../../../../watcher/assets/checkmate.png");
+
+fn logo() -> gpui::Img {
+    gpui::img(std::sync::Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Png,
+        LOGO_PNG.to_vec(),
+    )))
+}
+
 pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
     let version = state.status.ready().map_or_else(
         || checkmate_core::VERSION.to_owned(),
@@ -57,43 +69,63 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
                 .flex()
                 .items_center()
                 .gap(theme.spacing.md)
+                .child(logo().size(px(36.0)))
                 .child(
                     div()
-                        .text_size(px(18.0))
-                        .font_weight(Theme::weight_bold())
-                        .child(checkmate_core::NAME),
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_size(px(21.0))
+                                .font_family(theme.font_display.clone())
+                                .font_weight(Theme::weight_bold())
+                                .child(checkmate_core::NAME),
+                        )
+                        .child(components::muted(
+                            theme,
+                            format!("version {version} · build {build}"),
+                        )),
                 )
-                .child(components::muted(
-                    theme,
-                    format!("version {version} · build {build}"),
-                ))
                 .when(!channel.is_empty(), |header| {
                     header.child(components::badge(
                         theme,
                         format!("canal {channel}"),
                         checkmate_core::status::Tone::Neutral,
                     ))
+                }),
+        )
+        .when(state.screen == Screen::Dashboard, |header| {
+            header.child(
+                components::button(
+                    theme,
+                    "header-settings",
+                    "Parametres",
+                    ButtonKind::Secondary,
+                    true,
+                )
+                .debug_selector(|| "header-settings".to_owned())
+                .when(state.focus == FocusId::OpenSettings, |button| {
+                    button.border_2().border_color(theme.focus_ring)
                 })
-                .child(components::muted(theme, describe_focus(state))),
-        )
-        .child(
-            components::button(
-                theme,
-                "header-setup",
-                "Assistant",
-                ButtonKind::Secondary,
-                true,
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.open_settings(window, cx);
+                })),
             )
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.open_onboarding(window, cx);
-            })),
-        )
+        })
 }
 
 fn describe_focus(state: &AppState) -> String {
     match &state.focus {
         FocusId::DashboardAction(action) => format!("focus : {}", action.label()),
-        FocusId::Retry => "focus : Reessayer".to_owned(),
+        FocusId::OpenSettings => "focus : parametres".to_owned(),
+        FocusId::SettingsReconfigure => "focus : reconfigurer".to_owned(),
+        FocusId::SettingsCheckUpdate => "focus : vérifier les mises à jour".to_owned(),
+        FocusId::SettingsTestNotification => "focus : tester la notification".to_owned(),
+        FocusId::SettingsOpenLogs => "focus : ouvrir les logs".to_owned(),
+        FocusId::SettingsSupportBundle => "focus : archive de support".to_owned(),
+        FocusId::SettingsQuit => "focus : quitter".to_owned(),
+        FocusId::SupportProposal => "focus : signaler un probleme".to_owned(),
+        FocusId::Retry => "focus : Réessayer".to_owned(),
         FocusId::Channel(channel) => format!("focus : canal {channel}"),
         FocusId::Field(field) => format!("focus : {}", field_label(field)),
         FocusId::Next => "focus : Continuer".to_owned(),
@@ -108,7 +140,7 @@ fn describe_focus(state: &AppState) -> String {
         FocusId::ImportSignature => "focus : importer".to_owned(),
         FocusId::Window(index) => format!("focus : creneau {}", index + 1),
         FocusId::Step(step) => format!("focus : {}", step.title()),
-        FocusId::DialogAccept | FocusId::DialogCancel => "focus : fenetre".to_owned(),
+        FocusId::DialogAccept | FocusId::DialogCancel => "focus : fenêtre".to_owned(),
     }
 }
 
@@ -135,12 +167,12 @@ pub fn footer(state: &AppState, theme: &Theme) -> Div {
         .bg(theme.surface)
         .child(components::hint(
             theme,
-            "Tab et Maj+Tab deplacent le focus, Entree active, Echap ferme.",
+            "Tab et Maj+Tab déplacent le focus, Entrée active, Échap ferme.",
         ))
         .when(state.overlay.is_some(), |footer| {
             footer.child(components::hint(
                 theme,
-                "Fenetre modale : le focus reste a l'interieur.",
+                "Fenêtre modale : le focus reste à l'intérieur.",
             ))
         })
 }
@@ -206,7 +238,7 @@ fn error_screen(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>)
         .child(components::body(theme, detail))
         .child(components::muted(theme, guidance))
         .child(
-            components::button(theme, "retry", "Reessayer", ButtonKind::Primary, true)
+            components::button(theme, "retry", "Réessayer", ButtonKind::Primary, true)
                 .when(state.focus == FocusId::Retry, |button| {
                     button.border_2().border_color(theme.focus_ring)
                 })
@@ -223,49 +255,42 @@ fn dashboard_ready(
     cx: &mut Context<CheckmateApp>,
 ) -> Div {
     let tone = status.tone();
-    let mut column = components::content_column(theme)
-        .child(
-            components::card(theme)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(components::title(theme, status.label.clone()))
-                        .child(components::badge(theme, mode_label(&status.mode), tone)),
-                )
-                .child(components::muted(
+    let hero = components::card(theme)
+        .child(components::section_label(theme, "Aujourd'hui"))
+        .child({
+            let mode = mode_label(&status.mode);
+            let header = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(components::title(theme, status.label.clone()));
+            if mode == status.label {
+                header.child(components::badge(
                     theme,
-                    format!(
-                        "Depuis {} ({})",
-                        timefmt::date_time(&status.started_at),
-                        timefmt::uptime(status.uptime_seconds)
-                    ),
+                    "Tout va bien",
+                    checkmate_core::status::Tone::Active,
                 ))
-                .child(components::divider(theme))
-                .child(
-                    div()
-                        .flex()
-                        .gap(theme.spacing.xl)
-                        .child(detail(
-                            theme,
-                            "Creneau en cours",
-                            status.window.clone().unwrap_or_else(|| "aucun".to_owned()),
-                        ))
-                        .child(detail(
-                            theme,
-                            "Prochaine ouverture",
-                            status
-                                .next_window
-                                .as_deref()
-                                .map_or_else(|| "aucune".to_owned(), timefmt::date_time),
-                        )),
-                ),
-        )
+            } else {
+                header.child(components::badge(theme, mode, tone))
+            }
+        })
+        .child(components::muted(
+            theme,
+            format!(
+                "Surveillance active depuis {}",
+                timefmt::uptime(status.uptime_seconds)
+            ),
+        ))
+        .child(components::divider(theme))
+        .child(next_window_summary(status, theme))
+        .child(facts_row(status, theme));
+    let hero = animate_hero(hero, theme, &status.mode);
+    let mut column = components::content_column(theme)
+        .child(hero)
         .when(status.restart_required, |column| {
             column.child(components::info_banner(
                 theme,
-                "Configuration modifiee. Relance CheckMate pour appliquer les changements.",
+                "Configuration modifiée. Relance CheckMate pour appliquer les changements.",
             ))
         })
         .when_some(status.blocked.clone(), |column, blocked| {
@@ -290,13 +315,46 @@ fn dashboard_ready(
         });
 
     column = column
-        .child(schedule_card(status, theme))
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(theme.spacing.lg)
+                .child(div().flex_1().child(signature_card(state, theme)))
+                .child(div().w(px(300.0)).child(schedule_card(status, theme))),
+        )
         .child(counters_card(status, theme))
         .child(grades_card(status, theme))
-        .child(events_card(status, theme))
-        .child(actions_row(state, theme, cx))
-        .child(channel_card(state, status, theme, cx));
-    column
+        .child(events_card(status, theme));
+    if state.should_offer_support() {
+        column = column.child(support_proposal_card(state, theme, cx));
+    }
+    column.child(actions_row(state, theme, cx))
+}
+
+fn support_proposal_card(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
+    components::card(theme)
+        .child(components::section_label(theme, "Signaler un probleme"))
+        .child(components::body(
+            theme,
+            "Une erreur recente a ete detectee et aucune mise a jour ne la corrige. \
+             Genere l'archive de support, puis envoie-la par mail ou sur le Discord de CheckMate.",
+        ))
+        .child(
+            components::button(
+                theme,
+                "support-bundle",
+                "Generer l'archive de support",
+                ButtonKind::Secondary,
+                true,
+            )
+            .when(state.focus == FocusId::SupportProposal, |button| {
+                button.border_2().border_color(theme.focus_ring)
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.activate_focus(FocusId::SupportProposal, window, cx);
+            })),
+        )
 }
 
 fn detail(theme: &Theme, label: &str, value: String) -> Div {
@@ -304,13 +362,184 @@ fn detail(theme: &Theme, label: &str, value: String) -> Div {
         .flex()
         .flex_col()
         .gap(px(2.0))
-        .child(components::section_label(theme, label.to_owned()))
         .child(
             div()
-                .text_size(px(15.0))
+                .text_size(px(11.5))
+                .text_color(theme.text_muted)
+                .child(label.to_owned()),
+        )
+        .child(
+            div()
+                .text_size(px(14.5))
                 .font_weight(Theme::weight_medium())
                 .child(value),
         )
+}
+
+fn big_value(theme: &Theme, text: String) -> Div {
+    div()
+        .text_size(px(44.0))
+        .font_family(theme.font_display.clone())
+        .font_weight(Theme::weight_bold())
+        .text_color(theme.accent)
+        .child(text)
+}
+
+fn next_window_summary(status: &StatusSnapshot, theme: &Theme) -> Div {
+    let column = div().flex().flex_col().gap(px(4.0));
+    if let Some(window) = status.window.as_deref() {
+        let range = window.split_once('-').map_or_else(
+            || window.to_owned(),
+            |(start, end)| format!("{start} - {end}"),
+        );
+        return column
+            .child(components::section_label(theme, "Créneau en cours"))
+            .child(big_value(theme, range))
+            .when_some(status.next_window.as_deref(), |column, next| {
+                column.child(components::muted(
+                    theme,
+                    format!("Prochain creneau : {}", timefmt::date_long(next)),
+                ))
+            });
+    }
+    match status.next_window.as_deref() {
+        Some(next) => {
+            let delay =
+                timefmt::remaining(next, &status.now).unwrap_or_else(|| timefmt::date_time(next));
+            column
+                .child(components::section_label(theme, "Prochain creneau"))
+                .child(big_value(theme, delay))
+                .child(components::muted(theme, timefmt::date_long(next)))
+        }
+        None => column.child(components::muted(
+            theme,
+            "Aucun créneau programme pour les prochains jours.",
+        )),
+    }
+}
+
+fn facts_row(status: &StatusSnapshot, theme: &Theme) -> Div {
+    let last_error = status.last_error_at.as_deref().map_or_else(
+        || "aucun incident recent".to_owned(),
+        |at| {
+            let fresh = timefmt::age_seconds(at, &status.now)
+                .is_some_and(|age| (0..=86_400).contains(&age));
+            if !fresh {
+                return format!(
+                    "aucun incident recent, le dernier date du {}",
+                    timefmt::date(at)
+                );
+            }
+            let message = status
+                .last_error_message
+                .clone()
+                .filter(|message| !message.is_empty())
+                .unwrap_or_else(|| "erreur sans detail".to_owned());
+            format!("{} : {message}", timefmt::date_long(at))
+        },
+    );
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme.spacing.md)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(theme.spacing.xl)
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere signature",
+                        status
+                            .last_signed_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                )
+                .child(
+                    div().flex_1().min_w(px(0.0)).child(detail(
+                        theme,
+                        "Derniere detection",
+                        status
+                            .last_detection_at
+                            .as_deref()
+                            .map_or_else(|| "aucune".to_owned(), timefmt::date_long),
+                    )),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .w_full()
+                .min_w(px(0.0))
+                .child(components::section_label(theme, "Dernier probleme"))
+                .child(components::body(theme, last_error)),
+        )
+}
+
+fn signature_card(state: &AppState, theme: &Theme) -> Div {
+    if let Some((path, name)) = &state.last_sent_signature {
+        return components::card(theme)
+            .child(components::section_label(
+                theme,
+                "Derniere signature envoyee",
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(170.0))
+                    .rounded(theme.radius_sm())
+                    .overflow_hidden()
+                    .bg(gpui::rgb(0x00F7_F4EE))
+                    .child(
+                        gpui::img(path.clone())
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            .child(components::muted(
+                theme,
+                format!("Image du canvas CESAR, {}.", diagnostic_date(name)),
+            ))
+            .child(components::muted(
+                theme,
+                "Utile pour reperer un trace partiel ou une signature ratee.",
+            ));
+    }
+    components::card(theme)
+        .child(components::section_label(theme, "Signature enregistrée"))
+        .child(trace_canvas(
+            &state.dashboard_signature,
+            theme,
+            "Aucune signature enregistrée",
+            state.signature_animation_start,
+        ))
+        .child(components::muted(
+            theme,
+            "C'est le tracé appliqué à chaque émargement.",
+        ))
+}
+
+fn diagnostic_date(name: &str) -> String {
+    let mut parts = name.split('-');
+    let _ = parts.next();
+    let date = parts.next().unwrap_or_default();
+    let time = parts.next().unwrap_or_default();
+    if date.len() == 8 && time.len() >= 4 {
+        return format!(
+            "le {}/{}/{} à {}:{}",
+            &date[6..8],
+            &date[4..6],
+            &date[0..4],
+            &time[0..2],
+            &time[2..4]
+        );
+    }
+    "envoyee recemment".to_owned()
 }
 
 fn mode_label(mode: &str) -> String {
@@ -364,6 +593,16 @@ fn counters_card(status: &StatusSnapshot, theme: &Theme) -> Div {
         )
 }
 
+fn visible_error(status: &StatusSnapshot) -> Option<String> {
+    if status.mode != "error" {
+        return None;
+    }
+    status
+        .last_error_message
+        .clone()
+        .filter(|message| !message.is_empty())
+}
+
 fn grades_card(status: &StatusSnapshot, theme: &Theme) -> Div {
     let mut card =
         components::card(theme).child(components::section_label(theme, "Dernieres notes"));
@@ -391,16 +630,6 @@ fn grade_row_label(entry: &GradeHistoryView) -> String {
         return timefmt::date_time(&entry.at);
     }
     format!("{} - {}", timefmt::date_time(&entry.at), entry.label)
-}
-
-fn visible_error(status: &StatusSnapshot) -> Option<String> {
-    if status.mode != "error" {
-        return None;
-    }
-    status
-        .last_error_message
-        .clone()
-        .filter(|message| !message.is_empty())
 }
 
 fn events_card(status: &StatusSnapshot, theme: &Theme) -> Div {
@@ -442,7 +671,7 @@ fn event_row(theme: &Theme, label: &str, value: String) -> Div {
 }
 
 fn actions_row(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
-    let actions = state.dashboard_actions();
+    let actions = state.primary_actions();
     div()
         .flex()
         .flex_wrap()
@@ -479,41 +708,31 @@ fn actions_row(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
         }))
 }
 
-fn channel_card(
+fn channel_choice(
     state: &AppState,
-    status: &StatusSnapshot,
     theme: &Theme,
+    current: &str,
     cx: &mut Context<CheckmateApp>,
 ) -> Div {
-    let current = state
-        .channel_saved
-        .clone()
-        .unwrap_or_else(|| status.channel.clone());
-    components::card(theme)
-        .child(components::section_label(theme, "Canal de mise a jour"))
-        .child(
-            div()
-                .flex()
-                .gap(theme.spacing.xs)
-                .children(["stable", "beta"].into_iter().map(|channel| {
-                    let focused = state.focus == FocusId::Channel(channel.to_owned());
-                    let selected = current == channel;
-                    components::chip(
-                        theme,
-                        format!("channel-{channel}"),
-                        channel.to_owned(),
-                        selected,
-                    )
-                    .when(focused, |chip| {
-                        chip.border_2().border_color(theme.focus_ring)
-                    })
-                    .on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| {
-                            this.set_channel(channel.to_owned(), cx);
-                        },
-                    ))
-                })),
-        )
+    div()
+        .flex()
+        .gap(theme.spacing.xs)
+        .children(["stable", "beta"].into_iter().map(|channel| {
+            let focused = state.focus == FocusId::Channel(channel.to_owned());
+            let selected = current == channel;
+            components::chip(
+                theme,
+                format!("channel-{channel}"),
+                channel.to_owned(),
+                selected,
+            )
+            .when(focused, |chip| {
+                chip.border_2().border_color(theme.focus_ring)
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.set_channel(channel.to_owned(), cx);
+            }))
+        }))
 }
 
 /// Assistant en cinq etapes.
@@ -522,7 +741,7 @@ pub fn onboarding<S, D, U>(
     theme: &Theme,
     cx: &mut Context<CheckmateApp>,
     handlers: SignatureHandlers<S, D, U>,
-) -> Div
+) -> gpui::Stateful<Div>
 where
     S: Fn(&MouseDownEvent, &mut gpui::Window, &mut App) + 'static,
     D: Fn(&MouseMoveEvent, &mut gpui::Window, &mut App) + 'static,
@@ -546,18 +765,29 @@ where
         SetupStep::Schedule => column.child(schedule_step(state, theme, cx)),
         SetupStep::Finish => column.child(finish_step(state, theme)),
     };
-    column.child(navigation(state, theme, cx))
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .w_full()
+        .flex_1()
+        .id("onboarding-scroll")
+        .overflow_y_scroll()
+        .child(column.child(navigation(state, theme, cx)))
 }
 
 fn stepper(state: &AppState, theme: &Theme) -> Div {
     div()
         .flex()
         .items_center()
-        .gap(theme.spacing.md)
+        .justify_center()
+        .w_full()
+        .gap(theme.spacing.lg)
+        .py(theme.spacing.sm)
         .children(SetupStep::ALL.into_iter().map(|step| {
             let active = step == state.step;
             let done = step.index() < state.step.index();
-            let color = if active || done {
+            let color = if active {
                 theme.accent
             } else {
                 theme.text_muted
@@ -565,10 +795,13 @@ fn stepper(state: &AppState, theme: &Theme) -> Div {
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
-                .text_size(px(12.0))
-                .text_color(color)
-                .when(active, |item| item.font_weight(Theme::weight_bold()))
+                .gap(px(8.0))
+                .when(active, |item| {
+                    item.rounded(px(999.0))
+                        .px(px(10.0))
+                        .py(px(4.0))
+                        .bg(theme.surface_raised)
+                })
                 .child(
                     div()
                         .flex()
@@ -578,13 +811,28 @@ fn stepper(state: &AppState, theme: &Theme) -> Div {
                         .rounded(px(999.0))
                         .border_1()
                         .border_color(color)
-                        .child(if done {
-                            "ok".to_owned()
+                        .when(done || active, |dot| {
+                            dot.bg(theme.accent).border_color(theme.accent)
+                        })
+                        .text_size(px(11.0))
+                        .text_color(if done || active {
+                            theme.on_accent
                         } else {
-                            (step.index() + 1).to_string()
-                        }),
+                            color
+                        })
+                        .child((step.index() + 1).to_string()),
                 )
-                .child(step.title())
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(if active { theme.text } else { color })
+                        .font_weight(if active {
+                            Theme::weight_bold()
+                        } else {
+                            Theme::weight_regular()
+                        })
+                        .child(step.title()),
+                )
         }))
 }
 
@@ -594,20 +842,19 @@ fn presentation(state: &AppState, theme: &Theme) -> Div {
         .child(components::title(theme, "Bienvenue dans CheckMate"))
         .child(components::body(
             theme,
-            "CheckMate surveille tes creneaux CESAR et signe ta presence a ta place.",
+            "CheckMate surveille tes créneaux CESAR et signe ta présence à ta place.",
         ))
         .child(components::muted(
             theme,
-            "Cet assistant configure le compte, la signature et le planning. Rien n'est envoye avant la fin.",
+            "Cet assistant configure le compte, la signature et le planning. Rien n'est envoyé avant la fin.",
         ))
         .child(components::muted(
             theme,
-            "Deux minutes suffisent. Tab et Maj+Tab naviguent, Entree valide.",
+            "Deux minutes suffisent. Tab et Maj+Tab naviguent, Entrée valide.",
         ))
 }
 
 fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
-    let eye = password_eye(state, theme, cx);
     components::card(theme)
         .child(components::heading(theme, "Identifiants CESAR"))
         .child(text_field(
@@ -618,7 +865,6 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             "Adresse du site",
             &state.form.base_url,
             false,
-            None,
         ))
         .child(text_field(
             state,
@@ -628,7 +874,6 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             "Identifiant",
             &state.form.username,
             false,
-            None,
         ))
         .child(text_field(
             state,
@@ -637,12 +882,11 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
             Field::Password,
             "Mot de passe",
             &state.form.password,
-            !state.form.password_visible,
-            Some(eye),
+            true,
         ))
         .child(components::muted(
             theme,
-            "Le mot de passe part directement au service local Python. Il n'est jamais ecrit par cette interface.",
+            "Le mot de passe part directement au service local Python. Il n'est jamais écrit par cette interface.",
         ))
         .child(
             div()
@@ -675,7 +919,6 @@ fn credentials(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) 
         )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn text_field(
     state: &AppState,
     theme: &Theme,
@@ -684,10 +927,10 @@ fn text_field(
     label: &str,
     value: &str,
     masked: bool,
-    trailing: Option<AnyElement>,
 ) -> Div {
     let focused = state.focus == FocusId::Field(field.clone());
-    let display = if masked {
+    let hidden = masked && !state.show_password;
+    let display = if hidden {
         "*".repeat(value.chars().count())
     } else {
         value.to_owned()
@@ -713,6 +956,7 @@ fn text_field(
                 .px(theme.spacing.md)
                 .flex()
                 .items_center()
+                .gap(theme.spacing.sm)
                 .rounded(theme.radius_sm())
                 .border_1()
                 .border_color(if focused {
@@ -727,36 +971,33 @@ fn text_field(
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.set_focus(FocusId::Field(field.clone()), window, cx);
                 }))
-                .child(div().flex_1().child(display))
-                .children(trailing),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .when(hidden, |text| text.font_family(theme.mono_family.clone()))
+                        .child(display),
+                )
+                .when(masked, |input| {
+                    input.child(
+                        div()
+                            .id("toggle-password")
+                            .cursor_pointer()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_muted)
+                            .hover(|style| style.text_color(theme.text))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.state.show_password = !this.state.show_password;
+                                cx.notify();
+                            }))
+                            .child(if state.show_password {
+                                "Masquer"
+                            } else {
+                                "Afficher"
+                            }),
+                    )
+                }),
         )
-}
-
-fn password_eye(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> AnyElement {
-    let label = if state.form.password_visible {
-        "🙈"
-    } else {
-        "👁"
-    };
-    div()
-        .id("toggle-password")
-        .debug_selector(|| "toggle-password".to_owned())
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(28.0))
-        .w(px(32.0))
-        .rounded(theme.radius_sm())
-        .cursor_pointer()
-        .text_size(px(16.0))
-        .text_color(theme.accent)
-        .child(label)
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.set_focus(FocusId::Field(Field::Password), window, cx);
-            this.state.toggle_password_visible();
-            cx.notify();
-        }))
-        .into_any_element()
 }
 
 fn signature_step<S, D, U>(
@@ -774,10 +1015,12 @@ where
         .child(components::heading(theme, "Signature"))
         .child(components::muted(
             theme,
-            "Dessine ta signature au doigt ou a la souris, ou importe une image PNG ou JPG.",
+            "Dessine ta signature au doigt ou à la souris, ou importe une image PNG ou JPG.",
         ))
         .child(signature_pad(state, theme, cx, handlers))
-        .child(signature_preview(state, theme))
+        .when(state.form.has_signature(), |card| {
+            card.child(signature_preview(state, theme))
+        })
         .child(signature_tools(state, theme, cx))
         .child(signature_buttons(state, theme, cx))
 }
@@ -800,7 +1043,7 @@ where
         .flex()
         .items_center()
         .justify_center()
-        .h(px(140.0))
+        .h(px(120.0))
         .w_full()
         .rounded(theme.radius_md())
         .border_1()
@@ -842,7 +1085,6 @@ fn signature_tools(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateAp
                     "Importer une image",
                     &state.form.import_path,
                     false,
-                    None,
                 )),
         )
         .child(
@@ -863,63 +1105,82 @@ fn signature_tools(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateAp
 }
 
 fn signature_buttons(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
-    div()
-        .flex()
-        .gap(theme.spacing.sm)
-        .child(
-            components::button(theme, "signature-clear", "Effacer", ButtonKind::Ghost, true)
-                .when(state.focus == FocusId::SignatureClear, |button| {
-                    button.border_2().border_color(theme.focus_ring)
-                })
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.clear_signature(window, cx);
-                })),
-        )
-        .child(
-            components::button(
-                theme,
-                "signature-confirm",
-                "Valider la signature",
-                ButtonKind::Primary,
-                signature::is_usable(&state.form.signature),
-            )
-            .when(state.focus == FocusId::SignatureConfirm, |button| {
+    div().flex().gap(theme.spacing.sm).child(
+        components::button(theme, "signature-clear", "Effacer", ButtonKind::Ghost, true)
+            .when(state.focus == FocusId::SignatureClear, |button| {
                 button.border_2().border_color(theme.focus_ring)
             })
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.confirm_signature(window, cx);
+                this.clear_signature(window, cx);
             })),
-        )
+    )
 }
 
 fn signature_preview(state: &AppState, theme: &Theme) -> Div {
-    let points = signature::fit_points(
-        &state.form.signature,
-        signature::PREVIEW_WIDTH,
-        signature::PREVIEW_HEIGHT,
-    );
+    trace_canvas(&state.form.signature, theme, "Aperçu de la signature", None)
+}
+
+fn trace_canvas(
+    trace: &[checkmate_core::setup::SignaturePoint],
+    theme: &Theme,
+    empty_label: &'static str,
+    start: Option<std::time::Instant>,
+) -> Div {
+    let trace = trace.to_vec();
+    let has_trace = trace.len() >= 2;
+    let color = theme.accent;
     div()
         .relative()
         .w_full()
         .h(px(signature::PREVIEW_HEIGHT))
         .rounded(theme.radius_sm())
         .bg(theme.surface_raised)
-        .when(points.is_empty(), |preview| {
+        .when(!has_trace, |preview| {
             preview
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(components::muted(theme, "Apercu de la signature"))
+                .child(components::muted(theme, empty_label))
         })
-        .children(points.into_iter().map(|(x, y)| {
-            div()
+        .when(has_trace, |preview| {
+            preview.child(
+                gpui::canvas(
+                    move |bounds, _, _| {
+                        let width = f32::from(bounds.size.width);
+                        let height = f32::from(bounds.size.height);
+                        (bounds, signature::fit_points(&trace, width, height))
+                    },
+                    move |_, (bounds, points), window, _| {
+                        let visible = start.map_or(points.len(), |start| {
+                            let total = u128::try_from(points.len()).unwrap_or(u128::MAX);
+                            let elapsed = start.elapsed().as_millis().saturating_mul(total);
+                            let visible = usize::try_from(elapsed / 1_200).unwrap_or(usize::MAX);
+                            if visible < points.len() {
+                                window.request_animation_frame();
+                            }
+                            visible.max(1)
+                        });
+                        let points = &points[..visible.min(points.len())];
+                        let Some(first) = points.first() else {
+                            return;
+                        };
+                        let origin = bounds.origin;
+                        let place =
+                            |(x, y): (f32, f32)| gpui::point(origin.x + px(x), origin.y + px(y));
+                        let mut path = gpui::PathBuilder::stroke(px(2.0));
+                        path.move_to(place(*first));
+                        for point in &points[1..] {
+                            path.line_to(place(*point));
+                        }
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, color);
+                        }
+                    },
+                )
                 .absolute()
-                .left(px(x))
-                .top(px(y))
-                .size(px(2.5))
-                .rounded(px(999.0))
-                .bg(theme.accent)
-        }))
+                .size_full(),
+            )
+        })
 }
 
 fn schedule_step(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
@@ -953,14 +1214,14 @@ fn schedule_step(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>
         ))
         .child(components::muted(
             theme,
-            "Format attendu : 08:00-12:30, plusieurs creneaux separes par une virgule.",
+            "Format attendu : 08:00-12:30, plusieurs créneaux séparés par une virgule.",
         ))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(theme.spacing.sm)
-                .child(components::body(theme, "Demarrer avec la session"))
+                .child(components::body(theme, "Démarrer avec la session"))
                 .child(toggle(
                     state,
                     theme,
@@ -1062,7 +1323,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
         .child(components::body(
             theme,
             format!(
-                "Compte {} : {} creneaux sur {} jours.",
+                "Compte {} : {} créneaux sur {} jours.",
                 state.form.username,
                 state.form.windows.len(),
                 state.form.days.len()
@@ -1075,7 +1336,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
                 .gap(theme.spacing.sm)
                 .child(components::body(
                     theme,
-                    "Ouvrir CheckMate a l'ouverture de session",
+                    "Ouvrir CheckMate à l'ouverture de session",
                 ))
                 .child(toggle(
                     state,
@@ -1086,7 +1347,7 @@ fn finish_step(state: &AppState, theme: &Theme) -> Div {
         )
         .child(components::muted(
             theme,
-            "Le demarrage automatique est propose et son resultat est affiche apres validation.",
+            "Le démarrage automatique est proposé et son résultat est affiché après validation.",
         ))
 }
 
@@ -1094,7 +1355,7 @@ fn navigation(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
     let next_label = match state.step {
         SetupStep::Presentation => "Commencer",
         SetupStep::Credentials => "Tester et continuer",
-        SetupStep::Signature => "Valider",
+        SetupStep::Signature => "Valider la signature",
         SetupStep::Schedule => "Enregistrer le planning",
         SetupStep::Finish => "Terminer",
     };
@@ -1130,7 +1391,7 @@ pub fn modal(
     theme: &Theme,
     overlay: &Overlay,
     cx: &mut Context<CheckmateApp>,
-) -> Div {
+) -> AnyElement {
     let content = match overlay {
         Overlay::ReleaseNotes(note) => release_card(state, theme, note, cx),
         Overlay::SignatureConfirmation => signature_confirmation(state, theme, cx),
@@ -1139,9 +1400,92 @@ pub fn modal(
             title,
             body,
         } => confirm_card(state, theme, *action, title.clone(), body.clone(), cx),
+        Overlay::Settings => settings_card(state, theme, cx),
+    };
+    let settings = matches!(overlay, Overlay::Settings);
+    let content = animate_modal_content(content, theme, settings);
+    let container = div()
+        .debug_selector(|| "modal".to_owned())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .bg(gpui::rgba(0x0000_00AA));
+    let container = if settings {
+        container.items_start().justify_end().child(content)
+    } else {
+        container.items_center().justify_center().child(content)
+    };
+    if theme.motion.reduced {
+        return container.into_any_element();
+    }
+    container
+        .with_animation(
+            "modal-backdrop",
+            Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()),
+            gpui::Styled::opacity,
+        )
+        .into_any_element()
+}
+
+fn animate_hero(hero: Div, theme: &Theme, mode: &str) -> AnyElement {
+    if theme.motion.reduced {
+        return hero.into_any_element();
+    }
+    hero.with_animation(
+        SharedString::from(format!("hero-{mode}")),
+        Animation::new(theme.motion.normal).with_easing(ease_out_quint()),
+        |element, delta| element.opacity(0.3 + 0.7 * delta),
+    )
+    .into_any_element()
+}
+
+fn animate_modal_content(content: gpui::Stateful<Div>, theme: &Theme, slide: bool) -> AnyElement {
+    if theme.motion.reduced {
+        return content.into_any_element();
+    }
+    content
+        .with_animation(
+            "modal-content-in",
+            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            move |element, delta| {
+                let element = element.opacity(delta);
+                if slide {
+                    element.mr(px(-(1.0 - delta) * 120.0))
+                } else {
+                    element.mt(px((1.0 - delta) * 18.0))
+                }
+            },
+        )
+        .into_any_element()
+}
+
+/// Fenetre d'attente pendant que le moteur rejoue la signature.
+pub fn signing_overlay(theme: &Theme) -> AnyElement {
+    let card = components::card(theme)
+        .w(px(420.0))
+        .items_center()
+        .gap(theme.spacing.md)
+        .child(signing_mark(theme))
+        .child(components::heading(theme, "Signature en cours"))
+        .child(components::muted(
+            theme,
+            "CheckMate rejoue ta signature dans CESAR en arrière-plan. Ça prend quelques secondes.",
+        ))
+        .child(signing_bar(theme));
+    let card = if theme.motion.reduced {
+        card.into_any_element()
+    } else {
+        card.with_animation(
+            "signing-card",
+            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
+        )
+        .into_any_element()
     };
     div()
-        .debug_selector(|| "modal".to_owned())
+        .debug_selector(|| "signing-overlay".to_owned())
         .absolute()
         .top_0()
         .left_0()
@@ -1150,7 +1494,78 @@ pub fn modal(
         .items_center()
         .justify_center()
         .bg(gpui::rgba(0x0000_00AA))
-        .child(content)
+        .child(card)
+        .into_any_element()
+}
+
+/// Logo qui respire dans un halo, sans points.
+#[allow(clippy::cast_precision_loss)]
+fn signing_mark(theme: &Theme) -> Div {
+    const BOX: f32 = 104.0;
+    let mark = div()
+        .relative()
+        .size(px(BOX))
+        .flex()
+        .items_center()
+        .justify_center();
+    if theme.motion.reduced {
+        return mark.child(logo().size(px(64.0)));
+    }
+    let halo = div()
+        .absolute()
+        .rounded(px(20.0))
+        .bg(theme.accent)
+        .with_animation(
+            "signing-halo",
+            Animation::new(Duration::from_millis(2400)).repeat(),
+            move |element, delta| {
+                let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                let size = 64.0 + 30.0 * wave;
+                element
+                    .size(px(size))
+                    .top(px((BOX - size) / 2.0))
+                    .left(px((BOX - size) / 2.0))
+                    .opacity(0.10 + 0.22 * wave)
+            },
+        );
+    let picture = logo().size(px(64.0)).with_animation(
+        "signing-logo",
+        Animation::new(Duration::from_millis(2400)).repeat(),
+        |element, delta| {
+            let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+            element
+                .size(px(62.0 + 6.0 * wave))
+                .opacity(0.85 + 0.15 * wave)
+        },
+    );
+    mark.child(halo).child(picture)
+}
+
+fn signing_bar(theme: &Theme) -> Div {
+    let track = div()
+        .w(px(220.0))
+        .h(px(4.0))
+        .rounded(px(2.0))
+        .bg(theme.border)
+        .overflow_hidden();
+    if theme.motion.reduced {
+        return track;
+    }
+    track.child(
+        div()
+            .h_full()
+            .rounded(px(2.0))
+            .bg(theme.accent)
+            .with_animation(
+                "signing-bar",
+                Animation::new(Duration::from_millis(1200)).repeat(),
+                |element, delta| {
+                    let sweep = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                    let width = 36.0 + 64.0 * sweep;
+                    element.w(px(width)).ml(px((220.0 - width) * delta))
+                },
+            ),
+    )
 }
 
 fn modal_card(theme: &Theme) -> gpui::Stateful<Div> {
@@ -1178,7 +1593,7 @@ fn release_card(
             theme,
             note.title
                 .clone()
-                .unwrap_or_else(|| "Mise a jour terminee.".to_owned()),
+                .unwrap_or_else(|| "Mise a jour terminée.".to_owned()),
         ))
         .when_some(note.summary.clone(), |card, summary| {
             card.child(components::body(theme, summary))
@@ -1241,7 +1656,7 @@ fn signature_confirmation(
         .child(components::body(
             theme,
             format!(
-                "{} points dessines. Utiliser cette signature pour les prochains emargements ?",
+                "{} points dessinés. Utiliser cette signature pour les prochains émargements ?",
                 state.form.signature.len()
             ),
         ))
@@ -1264,7 +1679,7 @@ fn confirm_card(
 ) -> gpui::Stateful<Div> {
     let accept = match action {
         ActionKind::Quit => "Quitter".to_owned(),
-        ActionKind::MarkSigned => "J'ai signe a la main".to_owned(),
+        ActionKind::MarkSigned => "J'ai signé à la main".to_owned(),
         ActionKind::InstallUpdate => "Installer".to_owned(),
         _ => "Confirmer".to_owned(),
     };
@@ -1278,6 +1693,202 @@ fn confirm_card(
             accept,
             "Annuler".to_owned(),
         ))
+}
+
+#[allow(clippy::too_many_lines)]
+fn settings_card(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> gpui::Stateful<Div> {
+    let current = state
+        .channel_saved
+        .clone()
+        .or_else(|| state.status.ready().map(|status| status.channel.clone()))
+        .unwrap_or_default();
+    let mut card = components::card(theme)
+        .id("settings-panel")
+        .debug_selector(|| "settings-panel".to_owned())
+        .w(px(520.0))
+        .h_full()
+        .rounded(px(0.0))
+        .border_t_0()
+        .border_r_0()
+        .border_b_0()
+        .p(theme.spacing.xl)
+        .overflow_y_scroll()
+        .child(components::heading(theme, "Parametres"))
+        .child(components::muted(
+            theme,
+            "Compte, mises à jour et diagnostic",
+        ))
+        .child(components::divider(theme))
+        .child(components::section_label(theme, "Configuration"))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-reconfigure",
+            "Reconfigurer",
+            Some("Compte, signature et planning"),
+            "Ouvrir",
+            &FocusId::SettingsReconfigure,
+            ButtonKind::Secondary,
+        ))
+        .child(components::divider(theme))
+        .child(components::section_label(theme, "Mises a jour"))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .py(theme.spacing.sm)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(Theme::weight_medium())
+                                .child("Canal"),
+                        )
+                        .child(components::muted(theme, "Versions stables ou beta")),
+                )
+                .child(if current.is_empty() {
+                    div()
+                } else {
+                    channel_choice(state, theme, &current, cx)
+                }),
+        )
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-check-update",
+            "Vérifier les mises à jour",
+            Some("Rechercher une nouvelle version"),
+            "Verifier",
+            &FocusId::SettingsCheckUpdate,
+            ButtonKind::Secondary,
+        ))
+        .child(components::divider(theme))
+        .child(components::section_label(theme, "Avance"))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-test-notification",
+            "Tester la notification",
+            None,
+            "Tester",
+            &FocusId::SettingsTestNotification,
+            ButtonKind::Secondary,
+        ))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-open-logs",
+            "Ouvrir les logs",
+            None,
+            "Ouvrir",
+            &FocusId::SettingsOpenLogs,
+            ButtonKind::Secondary,
+        ))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-support-bundle",
+            "Archive de support",
+            Some("A envoyer par mail ou sur Discord"),
+            "Generer",
+            &FocusId::SettingsSupportBundle,
+            ButtonKind::Secondary,
+        ))
+        .child(components::divider(theme))
+        .child(settings_row(
+            state,
+            theme,
+            cx,
+            "settings-quit",
+            "Quitter CheckMate",
+            Some("La surveillance s'arrete"),
+            "Quitter",
+            &FocusId::SettingsQuit,
+            ButtonKind::Danger,
+        ));
+    card = card.child(
+        div().flex().justify_end().child(
+            components::button(theme, "settings-close", "Fermer", ButtonKind::Primary, true)
+                .when(state.focus == FocusId::DialogCancel, |button| {
+                    button.border_2().border_color(theme.focus_ring)
+                })
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.cancel_modal(window, cx);
+                })),
+        ),
+    );
+    card
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settings_row(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    id: &'static str,
+    title: &'static str,
+    description: Option<&'static str>,
+    action: &'static str,
+    focus: &FocusId,
+    kind: ButtonKind,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme.spacing.md)
+        .py(theme.spacing.sm)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(Theme::weight_medium())
+                        .child(title),
+                )
+                .when_some(description, |column, text| {
+                    column.child(components::muted(theme, text))
+                }),
+        )
+        .child(settings_button(state, theme, cx, id, action, focus, kind))
+}
+
+fn settings_button(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    id: &'static str,
+    label: &'static str,
+    focus: &FocusId,
+    kind: ButtonKind,
+) -> gpui::Stateful<Div> {
+    let target = (*focus).clone();
+    components::button(theme, id, label, kind, true)
+        .debug_selector(move || id.to_owned())
+        .when(state.focus == *focus, |button| {
+            button.border_2().border_color(theme.focus_ring)
+        })
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.activate_focus(target.clone(), window, cx);
+        }))
 }
 
 fn new_modal(theme: &Theme) -> gpui::Stateful<Div> {
@@ -1354,6 +1965,7 @@ pub fn screen_name(state: &AppState) -> String {
             Overlay::ReleaseNotes(_) => "nouveautes".to_owned(),
             Overlay::SignatureConfirmation => "confirmation-signature".to_owned(),
             Overlay::ConfirmAction { .. } => "confirmation".to_owned(),
+            Overlay::Settings => "parametres".to_owned(),
         };
     }
     match state.screen {

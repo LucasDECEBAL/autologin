@@ -54,9 +54,9 @@ enabled = false
 | Donnée | Emplacement | Remarque |
 |--------|-------------|----------|
 | Identifiant CESAR | configuration | en clair, fichier lisible par toi seul |
-| Mot de passe | trousseau du système ou fichier env | voir ci-dessous |
+| Mot de passe | trousseau du système, fichier env ou repli chiffré | voir ci-dessous |
 | Signature | `signature.json` | points du tracé, pas une image |
-| Session CESAR | profil Chromium local et `http-cookies.json` | cookies du navigateur et de la detection HTTP, permissions `600` pour le fichier HTTP |
+| Session CESAR | profil Chrome for Testing et `http-cookies.json` | cookies du navigateur et de la detection HTTP, permissions `600` pour le fichier HTTP |
 | Planning et état | configuration et `state.json` | créneaux et émargements traités |
 | Notes CESAR et historique | `state.json` | libellés et valeurs des notes détectées, permissions `600` sous Linux |
 | Logs | dossier de logs | horodatés, sans mot de passe ni note |
@@ -69,7 +69,7 @@ quelqu'un d'autre.
 Les chemins exacts s'affichent avec :
 
 ```bash
-checkmate-watcher check-config
+checkmate config path
 ```
 
 ## Mot de passe
@@ -78,17 +78,21 @@ checkmate-watcher check-config
   système.
 - **Linux** : fichier `~/.config/checkmate-watcher/env`, permissions `600`,
   utilisé par le service systemd.
-- Si le trousseau est indisponible sur Windows, le mot de passe est écrit dans
-  la configuration, fichier protégé par les permissions de ton compte.
+- Si le trousseau est indisponible, CheckMate utilise un fichier local chiffré
+  dans le dossier de données, limité aux permissions `600`. Ce repli protège
+  contre une lecture accidentelle, pas contre un attaquant qui exécute déjà du
+  code sous ton compte.
 
 Le mot de passe n'apparaît jamais dans les logs, les notifications ou les
 messages d'erreur.
 
 ## Page d'onboarding
 
-La page de configuration est servie uniquement sur `127.0.0.1`, avec un jeton
-aléatoire dans l'URL. Elle ne charge aucune ressource externe et ne peut pas
-être ouverte depuis une autre machine.
+L'assistant s'ouvre dans une fenêtre GPUI. Le service de configuration Python
+qu'il utilise encore est servi uniquement sur `127.0.0.1`, avec un jeton
+aléatoire dans l'URL. Il ne charge aucune ressource externe et ne peut pas être
+ouvert depuis une autre machine. Son portage natif est suivi dans
+[#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
 
 ## Suppression
 
@@ -100,7 +104,9 @@ Pour tout effacer :
 
 ```bash
 rm -rf ~/.config/checkmate-watcher ~/.local/share/checkmate-watcher
+rm -rf ~/.local/state/checkmate-watcher
 ```
 
-Le profil Chromium local se trouve dans le dossier de données affiché par
-`check-config`.
+Le profil Chrome for Testing se trouve dans le dossier de données
+(`~/.local/share/checkmate-watcher/profile` sous Linux,
+`%LOCALAPPDATA%\checkmate-watcher\profile` sous Windows).

@@ -98,13 +98,13 @@ pub fn fetch_releases(client: &Http, cache_path: &Path) -> Result<Vec<Release>, 
     }
     if response.rate_limited() {
         if let Some(releases) = read_stale_cache(cache_path) {
-            crate::log::warn("rate limit GitHub, cache de releases utilise");
+            crate::log::warn("rate limit GitHub, cache de releases utilisé");
             return Ok(releases);
         }
         return Err(UpdateError("rate limit GitHub atteint".to_owned()));
     }
     if let Some(releases) = read_stale_cache(cache_path) {
-        crate::log::warn("GitHub indisponible, cache de releases utilise");
+        crate::log::warn("GitHub indisponible, cache de releases utilisé");
         return Ok(releases);
     }
     Err(UpdateError(format!("GitHub a repondu {}", response.status)))

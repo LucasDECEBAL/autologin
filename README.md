@@ -3,7 +3,7 @@
   <h1>CheckMate</h1>
   <p><strong>Surveille CESAR et signe l'émargement sans y penser.</strong></p>
 
-  ![Python](https://img.shields.io/badge/Python-3.11%2B-blue)
+  ![Rust](https://img.shields.io/badge/Rust-2024-000000)
   ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
   ![Linux](https://img.shields.io/badge/Linux-systemd-FCC624)
   ![Licence](https://img.shields.io/badge/licence-MIT-green)
@@ -85,7 +85,8 @@ signature et du respect des règles de ton école. Voir les
 ### Ce qu'il te faut
 
 - Windows 10 ou Windows 11
-- Microsoft Edge ou Google Chrome
+- une connexion Internet au premier lancement, pour télécharger Chrome for
+  Testing
 - l'ordinateur allumé et ta session ouverte au moment des cours
 
 ### Les étapes
@@ -153,17 +154,19 @@ Le format des tags et la procédure de stabilisation sont décrits dans
 Si une mise à jour casse quelque chose, réinstalle la version précédente depuis
 la page des releases.
 
-L'installation automatique des mises à jour arrivera après la mise en place de
-la signature de code, pour ne pas exécuter un binaire non signé.
+L'installeur publié n'est pas encore signé : Windows SmartScreen affiche un
+avertissement au premier lancement.
 
 ## Installation sur Linux
 
 ### Ce qu'il te faut
 
 - une distribution avec systemd
-- Chromium, Google Chrome ou Microsoft Edge
-- aucune dépendance Python : l'archive contient les binaires `checkmate` et
-  `checkmate-ui`
+- une connexion Internet au premier lancement, pour télécharger Chrome for
+  Testing
+- l'archive fournit les binaires `checkmate` et `checkmate-ui`, sans interpréteur
+  Python ; l'assistant de configuration en a encore besoin jusqu'au portage
+  natif
 
 ### Les étapes
 
@@ -182,7 +185,11 @@ Le tableau de bord s'ouvre dans une fenêtre CheckMate native.
 
 ## L'assistant de configuration
 
-L'assistant t'accompagne en cinq écrans.
+L'assistant t'accompagne en cinq écrans. Il s'appuie encore sur le service de
+configuration Python, dont le portage natif est suivi dans
+[#211](https://github.com/MattiaPARRINELLO/autologin/issues/211). Sur une
+installation sans Python, renseigne `config.toml` à la main à partir de
+`config.example.toml`.
 
 ### 1. Mise en route
 
@@ -253,9 +260,8 @@ reprise en quelques minutes et reprend la surveillance.
 ## Tableau de bord et icône
 
 Le raccourci "CheckMate" du menu Démarrer ouvre le tableau de bord, pas
-l'onboarding. Il s'affiche dans une fenêtre CheckMate native, sans onglet ni
-barre d'adresse, via WebView2. Si WebView2 est absent, CheckMate retombe sur le
-navigateur par défaut.
+l'onboarding. Il s'affiche dans une fenêtre CheckMate native GPUI, sans onglet
+ni barre d'adresse.
 
 Le tableau de bord affiche l'état de la surveillance, le créneau en cours, la
 prochaine ouverture, les compteurs, la dernière détection et la dernière
@@ -305,23 +311,18 @@ La politique complète est dans [PRIVACY.md](PRIVACY.md) et
 
 ## Modifier la configuration
 
-- **Windows** : raccourci "CheckMate" du menu Démarrer.
-- **Linux** : `checkmate-watcher setup`.
+- **Windows** : raccourci "CheckMate" du menu Démarrer, puis "Reconfigurer".
+- **Linux** : `checkmate-ui --setup`.
 
 Tu peux ainsi changer le mot de passe, redessiner la signature, modifier le
-planning ou retester la notification.
+planning ou retester la notification. L'assistant s'appuie encore sur le service
+de configuration Python ; son portage natif est suivi dans
+[#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
 
-Pour changer uniquement le mot de passe, en terminal sur Linux :
-
-```bash
-checkmate-watcher set-password
-```
-
-Pour oublier les émargements déjà traités après un test, en terminal sur Linux :
+Pour marquer le créneau courant comme signé à la main sur CESAR :
 
 ```bash
-checkmate-watcher reset-state
-systemctl --user restart checkmate-watcher
+checkmate mark-signed
 ```
 
 ## Vérifier que tout fonctionne
@@ -329,10 +330,10 @@ systemctl --user restart checkmate-watcher
 Sur Linux et en développement :
 
 ```bash
-checkmate-watcher self-test --notify
+checkmate self-test --notify
 ```
 
-Le diagnostic vérifie le mot de passe, la signature, le navigateur, le
+Le diagnostic vérifie la configuration, la signature, le navigateur, le
 trousseau, le démarrage automatique, le planning et le dossier de données.
 
 Sur Windows, relance le raccourci "CheckMate" et utilise "Tester la
@@ -346,7 +347,7 @@ notification" dans l'assistant.
 ### Paquet de support
 
 ```bash
-checkmate-watcher support-bundle
+checkmate support-bundle
 ```
 
 L'archive contient un diagnostic, la configuration sans mot de passe et les
@@ -377,13 +378,13 @@ bouton n'a été trouvé.
 
 ### Pourquoi un autre navigateur s'ouvre-t-il au moment de signer ?
 
-C'est normal. Pour signer, CheckMate a besoin de piloter lui-même un
-navigateur : il remplit le formulaire CESAR, reproduit la signature puis ferme
-la fenêtre. Cela passe par Chromium, le seul moteur que l'automatisation
-utilise ici, avec un profil dédié à CheckMate. Ton navigateur par défaut et ton
-profil personnel ne sont donc ni ouverts ni modifiés.
+C'est normal. Pour signer, CheckMate pilote lui-même un navigateur : il remplit
+le formulaire CESAR, reproduit la signature puis ferme la fenêtre. Il utilise
+Chrome for Testing, téléchargé au premier lancement dans son dossier de données,
+avec un profil dédié à CheckMate. Ton navigateur par défaut et ton profil
+personnel ne sont donc ni ouverts ni modifiés.
 
-Si plusieurs Chromium sont installés, tu peux imposer celui qui s'ouvre :
+Tu peux imposer un exécutable déjà installé :
 
 ```toml
 [watcher]
@@ -391,8 +392,7 @@ executable_path = "/usr/bin/chromium"
 ```
 
 Le tableau de bord et l'assistant ne sont pas concernés : ils s'affichent dans
-une fenêtre CheckMate native. `CHECKMATE_BROWSER=1` force leur ouverture dans
-le navigateur par défaut.
+une fenêtre CheckMate native.
 
 ### Est-ce que je peux utiliser plusieurs comptes CESAR ?
 
@@ -401,8 +401,8 @@ autre configuration.
 
 ### Où sont mes données ?
 
-Sur ton ordinateur uniquement. Les chemins exacts sont affichés par
-`check-config`.
+Sur ton ordinateur uniquement. L'emplacement de la configuration s'affiche avec
+`checkmate config path`.
 
 ### Est-ce que l'installeur est signé ?
 
@@ -439,9 +439,8 @@ rm -rf ~/.config/checkmate-watcher
 - macOS : **pas encore supporté**. Le code contient des chemins `darwin`, mais
   il n'existe ni release, ni démarrage automatique (`launchd` prévu), ni
   validation réelle. Ne l'installe pas en pensant que c'est pris en charge.
-- Validation Windows effectuée sur un runner GitHub Actions : bundle,
-  connexion, signature, toast, Credential Manager, tâche planifiée et
-  installeur.
+- Validation Windows effectuée sur un runner GitHub Actions : binaires,
+  connexion, signature, toast, Credential Manager, entrée `Run` et installeur.
 - Vérification visuelle du toast et de l'installeur sur un Windows réel :
   à faire.
 - Signature de code Windows : dossier SignPath en cours. Tant qu'elle n'est pas
@@ -465,44 +464,42 @@ Le dépôt contient plusieurs surfaces, avec des statuts différents :
 
 | Surface | Contenu | Statut |
 |---------|---------|--------|
-| [`watcher/`](watcher/) | application Python, CLI et tableau de bord local | maintenue, produit publié |
+| [`rust/`](rust/) | moteur, CLI `checkmate` et interface `checkmate-ui` | produit publié |
+| [`watcher/`](watcher/) | application Python historique | maintenue pendant la transition, plus livrée |
 | [`emulator/`](emulator/) | serveur CESAR de test | maintenue, outil de test |
-| [`ui/`](ui/) | tableau de bord expérimental en Rust (egui) | expérimentale, hors release |
+| [`ui/`](ui/) | interface expérimentale en Rust (egui) | expérimentale, hors release |
 
-L'application de bureau (`watcher/`) est le seul produit publié. `ui/` explore
-une interface native alternative ; elle n'est pas livrée avec les releases et
-peut casser sans préavis.
+Les releases 1.0 livrent les deux binaires Rust `checkmate` et `checkmate-ui`.
+`watcher/` reste la référence Python pour les tests de parité et l'émulateur,
+mais les installeurs ne l'embarquent plus. `ui/` explore une interface
+alternative ; elle n'est pas livrée.
 
-## Architecture du watcher
+## Architecture
 
-Le code de l'application est dans [`watcher/`](watcher/). Son architecture est
-décrite dans [watcher/docs/architecture.md](watcher/docs/architecture.md) : carte
-des modules, déroulé d'un cycle de surveillance, état persistant, tableau de
-bord, onboarding et mises à jour.
+L'architecture de la 1.0 est décrite dans
+[watcher/docs/architecture.md](watcher/docs/architecture.md) : crates Rust,
+déroulé d'un cycle de surveillance, état persistant, tableau de bord, onboarding
+et mises à jour.
 
-En résumé, `watcher.py` porte la boucle, `http_session.py` détecte les
-émargements en HTTP léger, `cesar.py` pilote la signature dans Chrome,
-`browser.py` choisit le navigateur, `schedule.py` décide des créneaux,
-`status_server.py` sert le tableau de bord local, et `self_update.py` installe
-les mises à jour vérifiées. Depuis la version 1.0, les binaires Rust
-`checkmate` et `checkmate-ui` remplacent l'application Python dans les
-installeurs ; l'assistant de configuration est natif et ne demande ni Python,
-ni `setup_server.py`.
+En résumé, `checkmate` porte la boucle, la détection HTTP, la signature CDP, le
+planning, l'état, les mises à jour et l'API locale. `checkmate-ui` porte la
+fenêtre GPUI, l'icône et les notifications.
 
 ## Développement
 
 ```bash
-cd watcher
-uv sync
-uv run pytest
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 L'émulateur permet de tester tout le parcours sans le vrai CESAR :
 
 ```bash
 python3 emulator/server.py --port 8787
-cd watcher
-uv run checkmate-watcher --config ../emulator/watcher.toml run -v
+cd rust
+cargo run -p checkmate-cli --bin checkmate -- run --config ../emulator/watcher.toml -v
 ```
 
 Pour contribuer, lire [CONTRIBUTING.md](CONTRIBUTING.md) : environnement,

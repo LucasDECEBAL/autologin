@@ -48,7 +48,8 @@ pub fn card(theme: &Theme) -> Div {
 /// Titre de page.
 pub fn title(theme: &Theme, text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(24.0))
+        .text_size(px(28.0))
+        .font_family(theme.font_display.clone())
         .font_weight(Theme::weight_bold())
         .text_color(theme.text)
         .child(text.into())
@@ -57,7 +58,8 @@ pub fn title(theme: &Theme, text: impl Into<SharedString>) -> Div {
 /// Titre de section.
 pub fn heading(theme: &Theme, text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(17.0))
+        .text_size(px(20.0))
+        .font_family(theme.font_display.clone())
         .font_weight(Theme::weight_bold())
         .text_color(theme.text)
         .child(text.into())
@@ -187,7 +189,8 @@ pub fn stat(theme: &Theme, label: impl Into<SharedString>, value: impl Into<Shar
         .child(section_label(theme, label))
         .child(
             div()
-                .text_size(px(22.0))
+                .text_size(px(26.0))
+                .font_family(theme.font_display.clone())
                 .font_weight(Theme::weight_bold())
                 .text_color(theme.text)
                 .child(value.into()),

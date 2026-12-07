@@ -12,11 +12,15 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use checkmate_ui::app::{headless_summary, run, run_setup, run_setup_at};
-use checkmate_ui::client::LiveBackend;
+use checkmate_ui::native_backend::NativeBackend;
 
 fn config_argument(args: &[String]) -> Option<std::path::PathBuf> {
     let position = args.iter().position(|argument| argument == "--config")?;
     args.get(position + 1).map(std::path::PathBuf::from)
+}
+
+fn native_backend(args: &[String]) -> NativeBackend {
+    config_argument(args).map_or_else(NativeBackend::discover, NativeBackend::new)
 }
 
 fn main() {
@@ -29,6 +33,7 @@ fn main() {
             "checkmate-ui : coquille native de CheckMate\n\n\
              --setup      ouvre directement l'assistant\n\
              --tray       lance l'icone de zone de notification\n\
+             --config     chemin du fichier de configuration\n\
              --headless   ne cree aucune fenetre, affiche l'etat\n\
              --check      comme --headless, code 1 si le service est absent\n\
              --version    affiche la version\n\n\
@@ -46,7 +51,7 @@ fn main() {
         return;
     }
     if args.first().is_some_and(|argument| argument == "--tray") {
-        std::process::exit(checkmate_cli::tray_runner::run());
+        std::process::exit(checkmate_cli::tray_runner::run(config_argument(&args)));
     }
     if args.first().is_some_and(|argument| argument == "notify") {
         std::process::exit(checkmate_cli::integrations::notify(&args[1..]));
@@ -69,7 +74,7 @@ fn main() {
         }
         return;
     }
-    let backend = LiveBackend::discover();
+    let backend = native_backend(&args);
     match headless_summary(&backend) {
         Ok(summary) => println!("{summary}"),
         Err(error) => {
