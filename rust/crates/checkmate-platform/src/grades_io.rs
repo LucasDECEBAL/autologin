@@ -262,17 +262,14 @@ pub fn check(
     snapshot.record(&parsed.items, now());
     // Le premier passage (ou un ancien etat sans historique) remplit
     // l'historique sans notifier. Les changements suivants notifient.
-    let to_remember = if new_items.is_empty() && snapshot.history().is_empty() {
-        &parsed.items
-    } else {
-        &new_items
-    };
+    let backfill = new_items.is_empty() && snapshot.history().is_empty();
+    let to_remember = if backfill { &parsed.items } else { &new_items };
     if !to_remember.is_empty() {
         snapshot.remember(to_remember, &stamp);
     }
-    // Le premier passage sans notification, ou des notifications desactivees,
-    // ne doit pas laisser une file d'attente qui serait envoyee plus tard.
-    if (first_run && !config.grades.notify_existing) || !config.notifications.enabled {
+    // Le remplissage initial, ou des notifications desactivees, ne doit pas
+    // laisser une file d'attente qui serait envoyee plus tard.
+    if backfill || (first_run && !config.grades.notify_existing) || !config.notifications.enabled {
         snapshot.mark_notified();
     }
     if let Err(error) = state.set_extra_merged(STATE_KEY, snapshot.to_value()) {
