@@ -212,6 +212,10 @@ pub struct AppState {
     pub update_checked: bool,
     /// Mot de passe affiche en clair dans l'assistant.
     pub show_password: bool,
+    /// Vrai apres une tentative de lancement automatique du moteur.
+    pub auto_start_attempted: bool,
+    /// Debut d'une demande de demarrage, tant que le moteur n'a pas repondu.
+    pub engine_starting: Option<std::time::Instant>,
     /// Etape d'entree quand on reconfigure depuis les reglages.
     pub reconfigure_from: Option<SetupStep>,
     /// Signature enregistree, affichee en apercu sur le tableau de bord.
@@ -239,6 +243,8 @@ impl Default for AppState {
             pending_update: None,
             update_checked: false,
             show_password: false,
+            auto_start_attempted: false,
+            engine_starting: None,
             reconfigure_from: None,
             dashboard_signature: Vec::new(),
             signature_animation_start: None,

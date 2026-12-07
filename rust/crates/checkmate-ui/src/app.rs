@@ -113,7 +113,7 @@ impl CheckmateApp {
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                let redraw = app.apply_status(result);
+                let redraw = app.apply_status(result, cx);
                 let signature_changed = signature.is_some_and(|points| {
                     if app.state.dashboard_signature == points {
                         return false;
@@ -135,7 +135,11 @@ impl CheckmateApp {
         .detach();
     }
 
-    fn apply_status(&mut self, result: Result<StatusSnapshot, ApiError>) -> bool {
+    fn apply_status(
+        &mut self,
+        result: Result<StatusSnapshot, ApiError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let previous = self.state.status.clone();
         self.state.status = match result {
             Ok(status) => {
@@ -144,8 +148,17 @@ impl CheckmateApp {
             }
             Err(error) => Loadable::Failed(error),
         };
+        if self
+            .state
+            .status
+            .ready()
+            .is_some_and(|status| status.engine_running)
+        {
+            self.state.engine_starting = None;
+        }
         let overlay = self.state.overlay.clone();
         self.show_release_note();
+        self.start_engine_once(cx);
         self.state.ensure_focus();
         if matches!(previous, Loadable::Loading) && !matches!(self.state.status, Loadable::Loading)
         {
@@ -161,6 +174,25 @@ impl CheckmateApp {
             _ => true,
         };
         redraw || self.state.overlay != overlay
+    }
+
+    /// Lance le moteur s'il est arrete, une seule fois par session de l'interface.
+    ///
+    /// Le demarrage automatique de session passe par la cle Run ; ceci couvre
+    /// le cas ou l'utilisateur ouvre CheckMate alors que le moteur est absent.
+    fn start_engine_once(&mut self, cx: &mut Context<Self>) {
+        if self.state.auto_start_attempted
+            || self.state.screen != Screen::Dashboard
+            || self
+                .state
+                .status
+                .ready()
+                .is_none_or(|status| status.engine_running)
+        {
+            return;
+        }
+        self.state.auto_start_attempted = true;
+        self.restart_action(cx);
     }
 
     /// Ouvre les nouveautes une seule fois, au premier instantane qui les porte.
@@ -268,7 +300,12 @@ impl CheckmateApp {
                             app.state.overlay = None;
                         }
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        if kind == ActionKind::Restart {
+                            app.state.engine_starting = None;
+                        }
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -346,7 +383,9 @@ impl CheckmateApp {
                         app.state.channel_saved = Some(channel);
                         app.state.message = Some(response.display_message());
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -417,7 +456,9 @@ impl CheckmateApp {
                         }
                         app.state.ensure_focus();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -439,7 +480,9 @@ impl CheckmateApp {
                 app.state.form.password.clear();
                 match result {
                     Ok(response) => app.state.message = Some(response.message),
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -464,7 +507,9 @@ impl CheckmateApp {
                         app.state.message = Some(response.message);
                         app.state.ensure_focus();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -509,7 +554,9 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 match result {
                     Ok(response) => app.state.message = Some(response.message),
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -539,7 +586,9 @@ impl CheckmateApp {
                         }
                         app.state.ensure_focus();
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -615,7 +664,9 @@ impl CheckmateApp {
                         // bloque sur « Connexion au service... ».
                         app.start(cx);
                     }
-                    Err(error) => app.state.error = Some(error.to_string()),
+                    Err(error) => {
+                        app.state.error = Some(error.to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -668,6 +719,22 @@ impl CheckmateApp {
         self.run_effect(effect, window, cx);
         self.state.ensure_focus();
         cx.notify();
+    }
+
+    /// Redemarre le service pour appliquer la configuration.
+    ///
+    /// Ignore un second clic tant que le moteur n'a pas repondu : le
+    /// demarrage prend quelques secondes et le bouton reste visible.
+    pub fn restart_action(&mut self, cx: &mut Context<Self>) {
+        if self
+            .state
+            .engine_starting
+            .is_some_and(|start| start.elapsed() < std::time::Duration::from_secs(30))
+        {
+            return;
+        }
+        self.state.engine_starting = Some(std::time::Instant::now());
+        self.run_action(ActionKind::Restart, cx);
     }
 
     /// Change de canal de mise a jour.

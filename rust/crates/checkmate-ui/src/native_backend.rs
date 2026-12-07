@@ -92,8 +92,10 @@ impl Backend for NativeBackend {
             now,
             blocked: blocked.as_ref(),
         });
-        serde_json::from_value::<StatusSnapshot>(value)
-            .map_err(|error| ApiError::Decode(error.to_string()))
+        let mut status = serde_json::from_value::<StatusSnapshot>(value)
+            .map_err(|error| ApiError::Decode(error.to_string()))?;
+        status.engine_running = checkmate_platform::instance::watcher_alive();
+        Ok(status)
     }
 
     fn last_sent_signature(&self) -> Option<(PathBuf, String)> {
@@ -275,6 +277,60 @@ impl Backend for NativeBackend {
                     ok: true,
                     channel: Some(channel.clone()),
                     message: Some(format!("Canal {channel} enregistre.")),
+                    ..Default::default()
+                })
+            }
+            "restart" => {
+                #[cfg(target_os = "windows")]
+                {
+                    // Pas de gestionnaire de service : demander l'arret au
+                    // moteur, attendre la liberation de l'instance, relancer.
+                    let state_path = config.watcher.state_file.clone();
+                    let ttl = config.watcher.dedupe_ttl;
+                    let config_path = self.config_path.clone();
+                    StateStore::open(&state_path, ttl)
+                        .set_meta("stop_requested", "1")
+                        .map_err(|error| ApiError::Rejected {
+                            status: 500,
+                            message: format!("arret non demande : {error}"),
+                        })?;
+                    std::thread::spawn(move || {
+                        let limite = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                        while checkmate_platform::instance::watcher_alive()
+                            && std::time::Instant::now() < limite
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        let mut store = StateStore::open(&state_path, ttl);
+                        let _ = store.remove_meta("stop_requested");
+                        let mut command = std::process::Command::new(checkmate_cli_binary());
+                        command
+                            .arg("run")
+                            .arg("--config")
+                            .arg(&config_path)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null());
+                        {
+                            use std::os::windows::process::CommandExt;
+                            command.creation_flags(0x0800_0000);
+                        }
+                        let _ = command.spawn();
+                    });
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    checkmate_platform::autostart::restart().map_err(|error| {
+                        ApiError::Rejected {
+                            status: 500,
+                            message: format!("redémarrage impossible : {error}"),
+                        }
+                    })?;
+                }
+                Ok(ActionResult {
+                    ok: true,
+                    message: Some("CheckMate redémarre.".to_owned()),
                     ..Default::default()
                 })
             }

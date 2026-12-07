@@ -320,6 +320,7 @@ fn deux_traits_de_signature_restent_tous_les_deux(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[gpui::test]
 fn le_bouton_autostart_bascule_au_clic(cx: &mut TestAppContext) {
     let (view, visual) = harness(cx);
     view.update(&mut visual.cx, |app, cx| {
@@ -342,4 +343,38 @@ fn le_bouton_autostart_bascule_au_clic(cx: &mut TestAppContext) {
         avant, apres,
         "le clic n'a pas bascule le demarrage automatique"
     );
+}
+
+#[gpui::test]
+fn la_banniere_de_redemarrage_propose_le_bouton(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("restart-now").is_none());
+    view.update(&mut visual.cx, |app, cx| {
+        if let Loadable::Ready(status) = &mut app.state.status {
+            status.engine_running = true;
+            status.restart_required = true;
+        }
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("restart-now").is_some());
+}
+
+#[gpui::test]
+fn le_moteur_arrete_propose_de_le_demarrer(cx: &mut TestAppContext) {
+    let (_, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("start-engine").is_some());
+}
+
+#[gpui::test]
+fn le_demarrage_du_moteur_affiche_l_attente(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.engine_starting = Some(std::time::Instant::now());
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("engine-starting").is_some());
 }

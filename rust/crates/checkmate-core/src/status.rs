@@ -21,6 +21,9 @@ pub struct StatusSnapshot {
     pub now: String,
     #[serde(default)]
     pub uptime_seconds: u64,
+    /// Vrai si un moteur repond sur son port d'instance.
+    #[serde(default)]
+    pub engine_running: bool,
     #[serde(default)]
     pub mode: String,
     #[serde(default)]
