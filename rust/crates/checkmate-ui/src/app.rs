@@ -73,6 +73,9 @@ impl CheckmateApp {
     /// Demarre le chargement initial et la boucle de rafraichissement.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.refresh_status(cx);
+        if self.refresh.is_some() {
+            return;
+        }
         self.refresh = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(REFRESH_INTERVAL).await;
@@ -565,6 +568,10 @@ impl CheckmateApp {
                     Ok(response) => {
                         app.state.message = Some(finish_message(&response));
                         app.state.finish_onboarding();
+                        // La fenetre de configuration n'avait jamais demarre la
+                        // boucle de statut : sans cela le tableau de bord reste
+                        // bloque sur « Connexion au service... ».
+                        app.start(cx);
                     }
                     Err(error) => app.state.error = Some(error.to_string()),
                 }

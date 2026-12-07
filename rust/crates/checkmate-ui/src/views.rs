@@ -206,7 +206,7 @@ pub fn dashboard(
                         .child(components::empty_state(
                             theme,
                             "Connexion au service...",
-                            "Lecture de runtime.json",
+                            "Lecture de l'état local",
                         ))
                         .into_any_element(),
                     Loadable::Failed(_) => error_screen(state, theme, cx).into_any_element(),
