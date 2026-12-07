@@ -43,6 +43,10 @@ pub struct Options {
 
 const SIGNATURE_TIMEOUT: Duration = Duration::from_mins(15);
 
+/// Ecart mural au-dela duquel on considere une reprise (veille, hibernation).
+/// Il doit rester superieur a la duree normale d'un cycle de surveillance.
+const GRADES_RESUME_GAP_SECONDS: f64 = 300.0;
+
 /// Point d'entree de la boucle. Rend le code de sortie du processus.
 #[allow(clippy::too_many_lines)]
 pub fn run(options: &Options, logger: &Logger) -> i32 {
@@ -183,7 +187,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 &mut grade_monitor,
                 logger,
                 options.dry_run,
-                30.0,
+                GRADES_RESUME_GAP_SECONDS,
             );
             return 0;
         }
@@ -376,7 +380,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             &mut grade_monitor,
             logger,
             options.dry_run,
-            poll_seconds(&config) + 5.0,
+            GRADES_RESUME_GAP_SECONDS,
         ) {
             publish(
                 &snapshot,
@@ -657,11 +661,19 @@ fn maybe_check_grades(
     dry_run: bool,
     max_gap_seconds: f64,
 ) -> bool {
-    if dry_run || !config.grades.enabled || !monitor.due(max_gap_seconds) {
+    if dry_run || !config.grades.enabled {
         return false;
     }
-    let _ = grades_io::check(config, state, session, logger);
-    monitor.defer();
+    let started = local_now();
+    if !monitor.due(&config.schedule, started, max_gap_seconds) {
+        return false;
+    }
+    let result = grades_io::check(config, state, session, logger);
+    let finished = local_now();
+    match result {
+        Ok(_) => monitor.defer_success(&config.schedule, finished),
+        Err(_) => monitor.defer_error(&config.schedule, finished),
+    }
     true
 }
 
@@ -686,7 +698,15 @@ fn wait_for_new_window(
             return;
         }
         let _ = state.reload();
-        if maybe_check_grades(config, state, session, grades, logger, dry_run, 30.0) {
+        if maybe_check_grades(
+            config,
+            state,
+            session,
+            grades,
+            logger,
+            dry_run,
+            GRADES_RESUME_GAP_SECONDS,
+        ) {
             publish(snapshot, config, state, config_path, started_at, None);
         }
         let now = local_now();

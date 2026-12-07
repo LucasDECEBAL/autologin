@@ -44,7 +44,8 @@ enabled = true
 
 [grades]
 enabled = true
-poll_interval = 900
+slot_interval = 7200
+outside_interval = 900
 path = "/mes-notes"
 # Genere une notification avec les notes de demonstration au premier test.
 notify_existing = true

@@ -6,10 +6,11 @@
 //! `state.json`, sous une cle de premier niveau conservee par Python : une note
 //! publiee alors que l'ordinateur etait eteint est donc notifiee au redemarrage.
 
-use std::time::{Duration, Instant};
-
 use checkmate_core::config::Config;
 use checkmate_core::grades::{self, GradeSnapshot};
+use checkmate_core::schedule::Schedule;
+use time::Duration as TimeDuration;
+use time::PrimitiveDateTime;
 use time::macros::format_description;
 
 use crate::cesar_http::CesarHttp;
@@ -20,12 +21,37 @@ use crate::state_io::{StateStore, now};
 /// Cle de l'instantane dans `state.json`.
 pub const STATE_KEY: &str = "grades";
 
+/// Ce qui declenche une verification due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DueKind {
+    /// Debut de creneau, ou premier passage.
+    Start,
+    /// Rappel apres `slot_interval` depuis le debut du creneau.
+    Second,
+    /// Reprise apres veille, hibernation ou correction d'horloge.
+    Resume,
+    /// Verification hors creneau.
+    Outside,
+}
+
 /// Planificateur de la prochaine verification.
+///
+/// Le rythme suit le planning : une verification au debut de chaque creneau,
+/// une deuxieme `slot_interval` plus tard, puis `outside_interval` hors
+/// creneau. Une erreur impose un delai croissant, plafonne a
+/// `outside_interval`, sans jamais declencher de notification d'erreur.
 #[derive(Debug)]
 pub struct Monitor {
-    next_check: Instant,
-    last_wall: f64,
-    interval_seconds: f64,
+    next_wall: f64,
+    last_wall: Option<f64>,
+    outside_seconds: i64,
+    slot_seconds: i64,
+    window_key: Option<String>,
+    start_checked: bool,
+    second_checked: bool,
+    first: bool,
+    failures: u32,
+    pending: Option<DueKind>,
 }
 
 impl Monitor {
@@ -33,35 +59,157 @@ impl Monitor {
     #[must_use]
     pub fn new(config: &Config) -> Self {
         Self {
-            next_check: Instant::now(),
-            last_wall: now(),
-            interval_seconds: interval_seconds(config),
+            next_wall: 0.0,
+            last_wall: None,
+            outside_seconds: config.grades.outside_interval.max(60),
+            slot_seconds: config.grades.slot_interval.max(60),
+            window_key: None,
+            start_checked: false,
+            second_checked: false,
+            first: true,
+            failures: 0,
+            pending: None,
         }
     }
 
     /// Vrai si une verification est due.
     ///
-    /// `max_gap_seconds` est le delai normal entre deux appels. Un saut
-    /// d'horloge murale plus grand (veille, hibernation, changement d'heure)
-    /// declenche aussi une verification immediate.
-    pub fn due(&mut self, max_gap_seconds: f64) -> bool {
-        let wall = now();
-        if wall > self.last_wall + max_gap_seconds.max(1.0) {
-            self.next_check = Instant::now();
+    /// Pendant un creneau : au debut puis apres `slot_interval` (2 h par
+    /// defaut). Hors creneau : toutes les `outside_interval` (3 h par defaut).
+    /// Un saut d'horloge murale plus grand que `max_gap_seconds` (veille,
+    /// hibernation, changement d'heure) declenche aussi une verification
+    /// immediate.
+    pub fn due(
+        &mut self,
+        schedule: &Schedule,
+        now: PrimitiveDateTime,
+        max_gap_seconds: f64,
+    ) -> bool {
+        let wall = epoch(now);
+        let resumed = self
+            .last_wall
+            .is_some_and(|last| (wall - last).abs() > max_gap_seconds.max(1.0));
+        self.last_wall = Some(wall);
+
+        let window = schedule.active_window(now);
+        let key = schedule.window_key(now);
+        let changed = key != self.window_key;
+        if changed {
+            self.window_key = key;
+            self.start_checked = false;
+            self.second_checked = false;
         }
-        self.last_wall = wall;
-        Instant::now() >= self.next_check
+
+        let mut kind = None;
+        if resumed {
+            // Reveil ou correction d'horloge : on repart immediatement et on
+            // efface le backoff precedent.
+            self.failures = 0;
+            self.next_wall = wall;
+        } else if self.failures > 0 {
+            // Le backoff reste prioritaire : un debut de creneau ou un
+            // changement de planning ne doit pas le contourner.
+        } else if self.first {
+            self.next_wall = wall;
+        } else if changed {
+            self.next_wall = if window.is_some() {
+                wall
+            } else {
+                wall + seconds(self.outside_seconds)
+            };
+        }
+
+        if !resumed
+            && self.failures == 0
+            && let Some(window) = window
+        {
+            let start = PrimitiveDateTime::new(now.date(), window.start);
+            let end = PrimitiveDateTime::new(now.date(), window.end);
+            let second = start + TimeDuration::seconds(self.slot_seconds);
+            if !self.start_checked {
+                self.next_wall = wall;
+                kind = Some(DueKind::Start);
+            } else if !self.second_checked {
+                if now >= second || second >= end {
+                    self.next_wall = wall;
+                    kind = Some(DueKind::Second);
+                } else {
+                    self.next_wall = epoch(second);
+                }
+            } else {
+                self.next_wall = epoch(end).max(wall + 1.0);
+            }
+        }
+
+        if resumed {
+            kind = Some(DueKind::Resume);
+        }
+
+        self.first = false;
+        let due = wall >= self.next_wall;
+        self.pending = due.then_some(kind.unwrap_or(DueKind::Outside));
+        due
     }
 
-    /// Repousse la prochaine verification.
-    pub fn defer(&mut self) {
-        self.next_check = Instant::now() + Duration::from_secs_f64(self.interval_seconds);
+    /// Repousse la prochaine verification apres un succes.
+    pub fn defer_success(&mut self, schedule: &Schedule, now: PrimitiveDateTime) {
+        self.failures = 0;
+        let Some(kind) = self.pending.take() else {
+            return;
+        };
+        match kind {
+            DueKind::Start => self.start_checked = true,
+            DueKind::Second => {
+                self.start_checked = true;
+                self.second_checked = true;
+            }
+            DueKind::Resume | DueKind::Outside => {}
+        }
+        self.plan_next(schedule, now);
+    }
+
+    /// Repousse la verification apres une erreur, avec backoff exponentiel.
+    ///
+    /// Le delai part de 5 minutes et double a chaque echec, sans depasser
+    /// `outside_interval`. Aucune notification n'est envoyee : l'erreur est
+    /// seulement journalisee par `check`.
+    pub fn defer_error(&mut self, _schedule: &Schedule, now: PrimitiveDateTime) {
+        self.pending = None;
+        self.failures = self.failures.saturating_add(1);
+        let exponent = i32::try_from(self.failures.min(10)).unwrap_or(10);
+        let delay = (300.0 * 2_f64.powi(exponent - 1)).min(seconds(self.outside_seconds));
+        self.next_wall = epoch(now) + delay;
+    }
+
+    fn plan_next(&mut self, schedule: &Schedule, now: PrimitiveDateTime) {
+        let wall = epoch(now);
+        let Some(window) = schedule.active_window(now) else {
+            self.next_wall = wall + seconds(self.outside_seconds);
+            return;
+        };
+        let start = PrimitiveDateTime::new(now.date(), window.start);
+        let end = PrimitiveDateTime::new(now.date(), window.end);
+        let second = start + TimeDuration::seconds(self.slot_seconds);
+        if !self.start_checked {
+            self.start_checked = true;
+        }
+        if !self.second_checked && second > now && second < end {
+            self.next_wall = epoch(second);
+        } else {
+            self.second_checked = true;
+            self.next_wall = epoch(end).max(wall + 1.0);
+        }
     }
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn interval_seconds(config: &Config) -> f64 {
-    config.grades.poll_interval.max(60) as f64
+fn seconds(value: i64) -> f64 {
+    value.max(60) as f64
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn epoch(moment: PrimitiveDateTime) -> f64 {
+    moment.assume_utc().unix_timestamp() as f64
 }
 
 /// Verifie les notes et notifie les nouvelles.
@@ -199,40 +347,158 @@ fn now_iso() -> String {
 mod tests {
     use super::*;
     use checkmate_core::config::{DefaultPaths, default_config};
+    use checkmate_core::schedule::Window;
+    use time::{Date, Month, Time};
+
+    /// Ecart maximal entre deux appels : assez grand pour ne jamais simuler
+    /// une reprise dans les tests de cadence.
+    const NO_RESUME: f64 = f64::INFINITY;
 
     fn config() -> Config {
         default_config(&DefaultPaths::placeholder(), "1.0.0-beta.18")
     }
 
-    #[test]
-    fn la_premiere_verification_est_immediate() {
-        let mut monitor = Monitor::new(&config());
-        assert!(monitor.due(30.0));
-        monitor.defer();
-        assert!(!monitor.due(30.0));
+    fn window(start: (u8, u8), end: (u8, u8)) -> Window {
+        Window {
+            start: Time::from_hms(start.0, start.1, 0).unwrap(),
+            end: Time::from_hms(end.0, end.1, 0).unwrap(),
+        }
+    }
+
+    /// Lundi 7 decembre 2026, jour couvert par `schedule()`.
+    fn schedule() -> Schedule {
+        Schedule {
+            enabled: true,
+            days: vec![0],
+            windows: vec![window((9, 0), (12, 0)), window((13, 30), (16, 30))],
+        }
+    }
+
+    /// Planning sans creneau : la veille suit seulement `outside_interval`.
+    fn outside_schedule() -> Schedule {
+        Schedule {
+            enabled: true,
+            days: Vec::new(),
+            windows: vec![window((9, 0), (12, 0))],
+        }
+    }
+
+    fn at(day: u8, hour: u8, minute: u8) -> PrimitiveDateTime {
+        PrimitiveDateTime::new(
+            Date::from_calendar_date(2026, Month::December, day).unwrap(),
+            Time::from_hms(hour, minute, 0).unwrap(),
+        )
     }
 
     #[test]
-    fn detecte_une_reprise_plus_courte_que_l_intervalle() {
+    fn la_premiere_verification_est_immediate() {
         let mut monitor = Monitor::new(&config());
-        monitor.defer();
-        monitor.last_wall = now() - 45.0;
-        assert!(monitor.due(30.0));
+        let schedule = schedule();
+        assert!(monitor.due(&schedule, at(7, 8, 0), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 8, 0));
+        assert!(!monitor.due(&schedule, at(7, 8, 1), NO_RESUME));
+    }
+
+    #[test]
+    fn le_debut_de_creneau_declenche_une_verification() {
+        let mut monitor = Monitor::new(&config());
+        let schedule = schedule();
+        assert!(monitor.due(&schedule, at(7, 9, 0), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 9, 0));
+        assert!(!monitor.due(&schedule, at(7, 10, 59), NO_RESUME));
+        assert!(monitor.due(&schedule, at(7, 11, 0), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 11, 0));
+        assert!(!monitor.due(&schedule, at(7, 11, 59), NO_RESUME));
+        assert!(!monitor.due(&schedule, at(7, 12, 0), NO_RESUME));
+    }
+
+    #[test]
+    fn un_second_creneau_redemarre_la_cadence() {
+        let mut monitor = Monitor::new(&config());
+        let schedule = schedule();
+        assert!(monitor.due(&schedule, at(7, 9, 0), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 9, 0));
+        assert!(monitor.due(&schedule, at(7, 13, 30), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 13, 30));
+        assert!(!monitor.due(&schedule, at(7, 15, 29), NO_RESUME));
+        assert!(monitor.due(&schedule, at(7, 15, 30), NO_RESUME));
+    }
+
+    #[test]
+    fn hors_creneau_la_verification_revient_toutes_les_trois_heures() {
+        let mut monitor = Monitor::new(&config());
+        let schedule = outside_schedule();
+        assert!(monitor.due(&schedule, at(7, 8, 0), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 8, 0));
+        assert!(!monitor.due(&schedule, at(7, 10, 59), NO_RESUME));
+        assert!(monitor.due(&schedule, at(7, 11, 0), NO_RESUME));
+        monitor.defer_success(&schedule, at(7, 11, 0));
+        assert!(!monitor.due(&schedule, at(7, 13, 59), NO_RESUME));
+        assert!(monitor.due(&schedule, at(7, 14, 0), NO_RESUME));
+    }
+
+    #[test]
+    fn une_reprise_apres_veille_declenche_une_verification() {
+        let mut monitor = Monitor::new(&config());
+        let schedule = schedule();
+        assert!(monitor.due(&schedule, at(7, 8, 0), 300.0));
+        monitor.defer_success(&schedule, at(7, 8, 0));
+        // L'ordinateur dort jusqu'a 10:00 : l'ecart mural depasse le seuil.
+        assert!(monitor.due(&schedule, at(7, 10, 0), 300.0));
+        monitor.defer_success(&schedule, at(7, 10, 0));
+        assert!(!monitor.due(&schedule, at(7, 10, 1), 300.0));
+        assert!(monitor.due(&schedule, at(7, 11, 0), 300.0));
     }
 
     #[test]
     fn un_cycle_normal_ne_declenche_pas_de_reprise() {
         let mut monitor = Monitor::new(&config());
-        monitor.defer();
-        monitor.last_wall = now() - 10.0;
-        assert!(!monitor.due(30.0));
+        let schedule = schedule();
+        assert!(monitor.due(&schedule, at(7, 8, 0), 300.0));
+        monitor.defer_success(&schedule, at(7, 8, 0));
+        assert!(!monitor.due(&schedule, at(7, 8, 4), 300.0));
+    }
+
+    #[test]
+    fn une_erreur_impose_un_backoff_croissant() {
+        let mut monitor = Monitor::new(&config());
+        let schedule = outside_schedule();
+        assert!(monitor.due(&schedule, at(7, 8, 0), NO_RESUME));
+        monitor.defer_error(&schedule, at(7, 8, 0));
+        // Premiere erreur : 5 minutes.
+        assert!(!monitor.due(&schedule, at(7, 8, 4), NO_RESUME));
+        assert!(monitor.due(&schedule, at(7, 8, 5), NO_RESUME));
+        monitor.defer_error(&schedule, at(7, 8, 5));
+        // Deuxieme erreur : 10 minutes.
+        assert!(!monitor.due(&schedule, at(7, 8, 14), NO_RESUME));
+        assert!(monitor.due(&schedule, at(7, 8, 15), NO_RESUME));
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation)]
+    fn le_backoff_ne_depasse_pas_l_intervalle_hors_creneau() {
+        let mut configuration = config();
+        configuration.grades.outside_interval = 3_600;
+        let mut monitor = Monitor::new(&configuration);
+        let schedule = outside_schedule();
+        let mut moment = at(7, 8, 0);
+        assert!(monitor.due(&schedule, moment, NO_RESUME));
+        for _ in 0..10 {
+            monitor.defer_error(&schedule, moment);
+            let delay = (monitor.next_wall - epoch(moment)).round();
+            assert!((300.0..=3_600.0).contains(&delay));
+            moment += TimeDuration::seconds(delay as i64);
+            assert!(monitor.due(&schedule, moment, NO_RESUME));
+        }
     }
 
     #[test]
     fn un_intervalle_court_reste_borne() {
         let mut configuration = config();
-        configuration.grades.poll_interval = 1;
+        configuration.grades.outside_interval = 1;
+        configuration.grades.slot_interval = 1;
         let monitor = Monitor::new(&configuration);
-        assert!((monitor.interval_seconds - 60.0).abs() < f64::EPSILON);
+        assert_eq!(monitor.outside_seconds, 60);
+        assert_eq!(monitor.slot_seconds, 60);
     }
 }

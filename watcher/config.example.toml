@@ -73,8 +73,12 @@ enabled = true
 # Une note publiee pendant que l'ordinateur etait eteint est notifiee au
 # demarrage suivant, des que la session utilisateur est ouverte.
 enabled = true
-# Intervalle entre deux verifications, en secondes (minimum 60).
-poll_interval = 900
+# Rythme pendant un creneau : verification au debut, puis apres ce delai
+# (en secondes, minimum 60). Defaut : 2 h.
+slot_interval = 7200
+# Rythme hors creneau et plafond du backoff en cas d'erreur reseau
+# (en secondes, minimum 60). Defaut : 3 h.
+outside_interval = 10800
 # Page CESAR personnelle des notes. Ne pas pointer vers une page de classe.
 path = "/mes-notes"
 # true = notifier aussi les notes deja presentes au premier lancement.

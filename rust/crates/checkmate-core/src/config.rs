@@ -234,7 +234,8 @@ pub struct NotificationConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GradesConfig {
     pub enabled: bool,
-    pub poll_interval: i64,
+    pub outside_interval: i64,
+    pub slot_interval: i64,
     pub path: String,
     pub notify_existing: bool,
 }
@@ -330,7 +331,8 @@ pub fn default_config(paths: &DefaultPaths, version: &str) -> Config {
         },
         grades: GradesConfig {
             enabled: true,
-            poll_interval: 900,
+            outside_interval: 10_800,
+            slot_interval: 7_200,
             path: crate::grades::DEFAULT_PATH.to_owned(),
             notify_existing: false,
         },
@@ -745,9 +747,16 @@ fn load_notifications(root: &toml::Table) -> Result<NotificationConfig, ConfigEr
 
 fn load_grades(root: &toml::Table) -> Result<GradesConfig, ConfigError> {
     let raw = table(root, "grades")?;
+    let outside = integer(raw, "outside_interval", 0)?;
+    let outside_interval = if outside > 0 {
+        outside
+    } else {
+        integer(raw, "poll_interval", 10_800)?
+    };
     Ok(GradesConfig {
         enabled: boolean(raw, "enabled", true)?,
-        poll_interval: integer(raw, "poll_interval", 900)?,
+        outside_interval,
+        slot_interval: integer(raw, "slot_interval", 7_200)?,
         path: text(raw, "path", crate::grades::DEFAULT_PATH)
             .trim()
             .to_owned(),
@@ -756,9 +765,14 @@ fn load_grades(root: &toml::Table) -> Result<GradesConfig, ConfigError> {
 }
 
 fn validate_grades(grades: &GradesConfig) -> Result<(), ConfigError> {
-    if grades.poll_interval < 60 {
+    if grades.outside_interval < 60 {
         return Err(ConfigError::new(
-            "[grades] poll_interval doit etre >= 60 secondes",
+            "[grades] outside_interval doit etre >= 60 secondes",
+        ));
+    }
+    if grades.slot_interval < 60 {
+        return Err(ConfigError::new(
+            "[grades] slot_interval doit etre >= 60 secondes",
         ));
     }
     if !grades.path.starts_with('/') {
@@ -1041,8 +1055,12 @@ pub fn config_to_toml(
         toml_table(vec![
             ("enabled", toml::Value::Boolean(config.grades.enabled)),
             (
-                "poll_interval",
-                toml::Value::Integer(config.grades.poll_interval),
+                "outside_interval",
+                toml::Value::Integer(config.grades.outside_interval),
+            ),
+            (
+                "slot_interval",
+                toml::Value::Integer(config.grades.slot_interval),
             ),
             ("path", toml::Value::String(config.grades.path.clone())),
             (
@@ -1195,6 +1213,7 @@ pub fn patch_toml_document(
     patch_watcher(doc, config);
     patch_signature(doc, config);
     patch_notifications(doc, config);
+    patch_grades(doc, config);
     patch_schedule(doc, config);
     patch_updates(doc, config);
     patch_analytics(doc, config);
@@ -1271,6 +1290,18 @@ fn patch_notifications(doc: &mut toml_edit::DocumentMut, config: &Config) {
     set_string(table, "app_name", &config.notifications.app_name);
     set_string(table, "icon", &config.notifications.icon);
     set_bool(table, "enabled", config.notifications.enabled);
+}
+
+fn patch_grades(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "grades") else {
+        return;
+    };
+    set_bool(table, "enabled", config.grades.enabled);
+    set_int(table, "outside_interval", config.grades.outside_interval);
+    set_int(table, "slot_interval", config.grades.slot_interval);
+    set_string(table, "path", &config.grades.path);
+    set_bool(table, "notify_existing", config.grades.notify_existing);
+    remove_key(table, "poll_interval");
 }
 
 fn patch_schedule(doc: &mut toml_edit::DocumentMut, config: &Config) {
@@ -1365,7 +1396,8 @@ mod tests {
         );
         assert_eq!(config.updates.channel, "beta");
         assert!(config.grades.enabled);
-        assert_eq!(config.grades.poll_interval, 900);
+        assert_eq!(config.grades.outside_interval, 10_800);
+        assert_eq!(config.grades.slot_interval, 7_200);
         assert_eq!(config.grades.path, "/mes-notes");
         assert!(!config.grades.notify_existing);
     }
@@ -1373,6 +1405,8 @@ mod tests {
     #[test]
     fn refuse_une_veille_de_notes_invalide() {
         assert!(load(&format!("{MINIMAL}[grades]\npoll_interval = 5")).is_err());
+        assert!(load(&format!("{MINIMAL}[grades]\noutside_interval = 5")).is_err());
+        assert!(load(&format!("{MINIMAL}[grades]\nslot_interval = 5")).is_err());
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"mes-notes\"")).is_err());
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"/../admin\"")).is_err());
         assert!(load(&format!("{MINIMAL}[grades]\npath = \"//admin\"")).is_err());
@@ -1467,7 +1501,8 @@ mod tests {
         config.watcher.transport = "browser".to_owned();
         config.notifications.enabled = false;
         config.grades.enabled = false;
-        config.grades.poll_interval = 1800;
+        config.grades.outside_interval = 3600;
+        config.grades.slot_interval = 1800;
         config.grades.path = "/notes".to_owned();
         config.grades.notify_existing = true;
         config.updates.channel = "beta".to_owned();

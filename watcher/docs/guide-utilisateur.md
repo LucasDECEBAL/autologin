@@ -114,9 +114,13 @@ CheckMate peut aussi surveiller tes notes CESAR. Cette veille est indépendante
 des créneaux d'émargement : elle continue hors des heures de cours, pendant les
 vacances et pendant l'attente du prochain créneau.
 
-Par défaut, CheckMate vérifie la page des notes toutes les 15 minutes. Quand une
-note apparaît, une notification indique le cours et la valeur publiée.
+Par défaut, CheckMate vérifie au début de chaque créneau, puis 2 heures plus
+tard. Hors créneau, il vérifie toutes les 3 heures. Quand une note apparaît,
+une notification indique le cours et la valeur publiée.
 
+- Après une erreur réseau ou une session CESAR expirée, la vérification suivante
+  attend 5 minutes, puis 10, 20… sans dépasser 3 heures. Ces erreurs ne
+  déclenchent pas de notification : seules les nouvelles notes en produisent.
 - Au premier lancement, les notes déjà présentes sont mémorisées sans
   notification, pour ne pas envoyer tout l'historique d'un coup.
 - Si l'ordinateur était éteint, les notes publiées entre-temps sont comparées au
@@ -133,8 +137,10 @@ Les réglages sont dans `[grades]` :
 [grades]
 # false = aucune veille des notes.
 enabled = true
-# Intervalle entre deux vérifications, en secondes (minimum 60).
-poll_interval = 900
+# Rythme pendant un créneau : au début, puis après ce délai (minimum 60 s).
+slot_interval = 7200
+# Rythme hors créneau et plafond du backoff après une erreur (minimum 60 s).
+outside_interval = 10800
 # Page CESAR personnelle des notes. Ne pas pointer vers une page de classe.
 path = "/mes-notes"
 # true = notifier aussi les notes présentes au premier lancement.

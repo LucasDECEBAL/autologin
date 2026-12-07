@@ -106,6 +106,14 @@ dernières notes détectées. L'historique est exposé à l'interface native et
 rempli au premier passage sans notification. Les textes stockés sont bornés et
 les lignes de journal du module `notes` ne contiennent que des compteurs.
 
+Le planificateur `checkmate-platform::grades_io::Monitor` suit le créneau
+courant : vérification au début, puis après `slot_interval` (2 h par défaut).
+Hors créneau, il vérifie toutes les `outside_interval` (3 h par défaut). Un
+réveil après veille ou hibernation, détecté par un saut d'horloge murale,
+déclenche une vérification immédiate. Après une erreur réseau ou de session, le
+délai double à partir de 5 minutes, plafonné à `outside_interval` ; aucune
+notification d'erreur n'est émise.
+
 ## Signature CDP
 
 `checkmate-browser` télécharge et épingle une version de Chrome for Testing avec
