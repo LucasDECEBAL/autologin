@@ -617,6 +617,13 @@ impl AppState {
         }
     }
 
+    /// Ouvre la confirmation d'installation quand une mise a jour vient d'etre trouvee.
+    pub fn propose_pending_update(&mut self) {
+        if self.pending_update.is_some() {
+            let _ = self.dashboard_action(ActionKind::InstallUpdate);
+        }
+    }
+
     fn dashboard_action(&mut self, action: ActionKind) -> Effect {
         if action.needs_confirmation() {
             self.overlay = Some(Overlay::ConfirmAction {
@@ -939,6 +946,40 @@ mod tests {
                 .dashboard_actions()
                 .contains(&ActionKind::InstallUpdate)
         );
+    }
+
+    #[test]
+    fn une_mise_a_jour_trouvee_ouvre_la_confirmation_d_installation() {
+        let mut state = AppState::default();
+        state.apply_action_result(
+            ActionKind::CheckUpdate,
+            &checkmate_core::status::ActionResult {
+                available: Some(true),
+                version: Some("1.0.0-rc.2".to_owned()),
+                ..checkmate_core::status::ActionResult::default()
+            },
+        );
+
+        state.propose_pending_update();
+
+        assert_eq!(
+            state.overlay,
+            Some(Overlay::ConfirmAction {
+                action: ActionKind::InstallUpdate,
+                title: "Installer la mise a jour ?".to_owned(),
+                body: "CheckMate redemarre apres l'installation.".to_owned(),
+            })
+        );
+        assert_eq!(state.focus, FocusId::DialogCancel);
+    }
+
+    #[test]
+    fn aucune_mise_a_jour_ne_ferme_pas_la_confirmation() {
+        let mut state = AppState::default();
+
+        state.propose_pending_update();
+
+        assert_eq!(state.overlay, None);
     }
 
     #[test]
