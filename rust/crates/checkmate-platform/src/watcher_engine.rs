@@ -750,7 +750,9 @@ fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0008);
+        // CREATE_NO_WINDOW : pas de console visible, mais les handles
+        // standard restent heritables pour journaliser les erreurs de l'icone.
+        command.creation_flags(0x0800_0000);
     }
     command.spawn().ok()
 }

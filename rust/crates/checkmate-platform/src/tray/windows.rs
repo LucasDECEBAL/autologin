@@ -2,7 +2,7 @@
 //!
 //! `tray-icon` dessine l'icone native et son menu. `winit` fournit la boucle
 //! de messages Win32 exigeE par la zone de notification, sans unsafe dans
-//! notre crate. Un double-clic ouvre le tableau de bord.
+//! notre crate. Un clic gauche ou un double-clic ouvre le tableau de bord.
 
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -12,6 +12,8 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+
+use checkmate_core::actions::ActionKind;
 
 use super::{TRAY_ACTIONS, TrayError, TrayEvent, TrayState};
 use crate::icon;
@@ -63,11 +65,19 @@ struct TrayApp {
     proxy: EventLoopProxy<UserEvent>,
 }
 
+/// Actions du menu Windows : celles du tray partage, plus l'ouverture des logs.
+fn menu_actions() -> Vec<ActionKind> {
+    let mut actions = TRAY_ACTIONS.to_vec();
+    actions.push(ActionKind::OpenLogs);
+    actions
+}
+
 impl TrayApp {
     fn build_menu(&mut self) -> Menu {
+        let actions = menu_actions();
         let open = MenuItem::with_id(OPEN_ID, "Ouvrir le statut", true, None);
         self.menu_items.push(open);
-        for kind in TRAY_ACTIONS {
+        for kind in &actions {
             let id = format!("{ACTION_PREFIX}{}", kind.name());
             self.menu_items
                 .push(MenuItem::with_id(id, kind.label(), true, None));
@@ -80,7 +90,7 @@ impl TrayApp {
         if let Some(first) = self.menu_items.first() {
             refs.push(first);
         }
-        for item in self.menu_items.iter().skip(1).take(TRAY_ACTIONS.len()) {
+        for item in self.menu_items.iter().skip(1).take(actions.len()) {
             refs.push(item);
         }
         refs.push(&separator);
@@ -216,7 +226,16 @@ fn run(
     })));
     let tray_events = events.clone();
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-        if matches!(event, TrayIconEvent::DoubleClick { .. }) {
+        let open = matches!(
+            event,
+            TrayIconEvent::DoubleClick { .. }
+                | TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    button_state: tray_icon::MouseButtonState::Up,
+                    ..
+                }
+        );
+        if open {
             let _ = tray_events.send(TrayEvent::OpenDashboard);
         }
     }));
@@ -237,6 +256,19 @@ fn run(
     }
 }
 
-fn action_from_name(name: &str) -> Option<checkmate_core::actions::ActionKind> {
-    TRAY_ACTIONS.into_iter().find(|kind| kind.name() == name)
+fn action_from_name(name: &str) -> Option<ActionKind> {
+    menu_actions().into_iter().find(|kind| kind.name() == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::menu_actions;
+    use checkmate_core::actions::ActionKind;
+
+    #[test]
+    fn le_menu_ajoute_l_ouverture_des_logs() {
+        let actions = menu_actions();
+        assert!(actions.contains(&ActionKind::OpenLogs));
+        assert!(actions.contains(&ActionKind::CheckUpdate));
+    }
 }
