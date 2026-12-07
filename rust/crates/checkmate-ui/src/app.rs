@@ -38,6 +38,8 @@ pub struct CheckmateApp {
     setup: Arc<dyn SetupBackend>,
     refresh: Option<Task<()>>,
     drawing_signature: bool,
+    /// Modale deja fermee, gardee le temps de son animation de sortie.
+    closing_overlay: Option<Overlay>,
 }
 
 impl CheckmateApp {
@@ -65,6 +67,7 @@ impl CheckmateApp {
             setup,
             refresh: None,
             drawing_signature: false,
+            closing_overlay: None,
         };
         app.state.ensure_focus();
         app
@@ -166,6 +169,7 @@ impl CheckmateApp {
     }
 
     fn apply_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let overlay = self.state.overlay.clone();
         let key = match translate_key(event) {
             Key::Copy => {
                 if let Some(text) = self.state.focused_text() {
@@ -183,6 +187,9 @@ impl CheckmateApp {
         let effect = self.state.handle_key(key);
         self.state.ensure_focus();
         cx.notify();
+        if effect == Effect::CloseOverlay {
+            self.animate_closing(overlay, cx);
+        }
         self.run_effect(effect, window, cx);
     }
 
@@ -271,7 +278,10 @@ impl CheckmateApp {
     fn generate_support_bundle(&mut self, cx: &mut Context<Self>) {
         let backend = self.backend.clone();
         self.state.error = None;
-        self.state.message = Some("Preparation de l'archive de support...".to_owned());
+        self.state.overlay = Some(Overlay::Progress(
+            "Création de l'archive de support".to_owned(),
+        ));
+        self.state.focus = FocusId::DialogCancel;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -279,15 +289,21 @@ impl CheckmateApp {
                 .spawn(async move { backend.support_bundle() })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                match result {
-                    Ok(path) => {
-                        app.state.message = Some(format!(
-                            "Archive de support : {}. Envoie-la par mail ou sur le Discord de CheckMate.",
+                app.state.overlay = Some(match result {
+                    Ok(path) => Overlay::Notice {
+                        title: "Archive de support créée".to_owned(),
+                        body: format!(
+                            "{}\n\nEnvoie-la par mail ou sur le Discord de CheckMate.",
                             path.display()
-                        ));
-                    }
-                    Err(error) => app.state.error = Some(error.to_string()),
-                }
+                        ),
+                        failed: false,
+                    },
+                    Err(error) => Overlay::Notice {
+                        title: "Archive impossible".to_owned(),
+                        body: error.to_string(),
+                        failed: true,
+                    },
+                });
                 cx.notify();
             });
         })
@@ -700,10 +716,36 @@ impl CheckmateApp {
 
     /// Refuse la fenetre modale courante.
     pub fn cancel_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let overlay = self.state.overlay.clone();
         self.state.focus = FocusId::DialogCancel;
         let effect = self.state.handle_key(Key::Enter);
         self.state.ensure_focus();
+        if effect == Effect::CloseOverlay {
+            self.animate_closing(overlay, cx);
+        }
         self.run_effect(effect, window, cx);
+    }
+
+    /// Garde la modale fermee a l'ecran le temps de son animation de sortie.
+    fn animate_closing(&mut self, overlay: Option<Overlay>, cx: &mut Context<Self>) {
+        let Some(overlay) = overlay else {
+            return;
+        };
+        if self.theme.motion.reduced || matches!(overlay, Overlay::Progress(_)) {
+            return;
+        }
+        self.closing_overlay = Some(overlay);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.closing_overlay = None;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Accepte la fenetre modale courante.

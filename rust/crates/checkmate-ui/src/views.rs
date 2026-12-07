@@ -153,30 +153,6 @@ fn field_label(field: &Field) -> &'static str {
     }
 }
 
-/// Pied de page.
-pub fn footer(state: &AppState, theme: &Theme) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .w_full()
-        .px(theme.spacing.xl)
-        .py(theme.spacing.sm)
-        .border_t_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-        .child(components::hint(
-            theme,
-            "Tab et Maj+Tab déplacent le focus, Entrée active, Échap ferme.",
-        ))
-        .when(state.overlay.is_some(), |footer| {
-            footer.child(components::hint(
-                theme,
-                "Fenêtre modale : le focus reste à l'intérieur.",
-            ))
-        })
-}
-
 /// Tableau de bord.
 pub fn dashboard(
     state: &AppState,
@@ -820,7 +796,7 @@ fn presentation(state: &AppState, theme: &Theme) -> Div {
         ))
         .child(components::muted(
             theme,
-            "Deux minutes suffisent. Tab et Maj+Tab naviguent, Entrée valide.",
+            "Deux minutes suffisent.",
         ))
 }
 
@@ -1361,6 +1337,7 @@ pub fn modal(
     theme: &Theme,
     overlay: &Overlay,
     cx: &mut Context<CheckmateApp>,
+    closing: bool,
 ) -> AnyElement {
     let content = match overlay {
         Overlay::ReleaseNotes(note) => release_card(state, theme, note, cx),
@@ -1417,20 +1394,31 @@ fn animate_hero(hero: Div, theme: &Theme, mode: &str) -> AnyElement {
     .into_any_element()
 }
 
-fn animate_modal_content(content: gpui::Stateful<Div>, theme: &Theme, slide: bool) -> AnyElement {
+fn animate_modal_content(
+    content: gpui::Stateful<Div>,
+    theme: &Theme,
+    slide: bool,
+    closing: bool,
+) -> AnyElement {
     if theme.motion.reduced {
         return content.into_any_element();
     }
+    let (id, duration, sens) = if closing {
+        ("modal-content-out", 180, -1.0)
+    } else {
+        ("modal-content-in", 320, 1.0)
+    };
     content
         .with_animation(
-            "modal-content-in",
-            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            id,
+            Animation::new(Duration::from_millis(duration)).with_easing(ease_out_quint()),
             move |element, delta| {
-                let element = element.opacity(delta);
+                let avancement = if sens > 0.0 { delta } else { 1.0 - delta };
+                let element = element.opacity(avancement);
                 if slide {
-                    element.mr(px(-(1.0 - delta) * 120.0))
+                    element.mr(px(-(1.0 - avancement) * 120.0))
                 } else {
-                    element.mt(px((1.0 - delta) * 18.0))
+                    element.mt(px((1.0 - avancement) * 18.0))
                 }
             },
         )
