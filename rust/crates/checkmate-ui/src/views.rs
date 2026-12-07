@@ -276,10 +276,14 @@ fn dashboard_ready(
         })
         .child(components::muted(
             theme,
-            format!(
-                "Surveillance active depuis {}",
-                timefmt::uptime(status.uptime_seconds)
-            ),
+            if status.started_at.is_empty() {
+                "Moteur non démarré".to_owned()
+            } else {
+                format!(
+                    "Surveillance active depuis {}",
+                    timefmt::uptime(status.uptime_seconds)
+                )
+            },
         ))
         .child(components::divider(theme))
         .child(next_window_summary(status, theme))
@@ -609,7 +613,11 @@ fn events_card(status: &StatusSnapshot, theme: &Theme) -> Div {
         .child(event_row(
             theme,
             "Demarre le",
-            timefmt::date_time(&status.started_at),
+            if status.started_at.is_empty() {
+                "inconnu".to_owned()
+            } else {
+                timefmt::date_time(&status.started_at)
+            },
         ))
         .child(event_row(
             theme,
