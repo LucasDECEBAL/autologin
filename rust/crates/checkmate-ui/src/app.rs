@@ -241,6 +241,9 @@ impl CheckmateApp {
             app_id: Some(checkmate_platform::APP_ID.to_owned()),
             titlebar: Some(gpui::TitlebarOptions {
                 title: Some("CheckMate - signature".into()),
+                // Windows et macOS : masque la barre de titre systeme. Sous
+                // Linux, c'est `window_decorations` qui s'en charge.
+                appears_transparent: true,
                 ..gpui::TitlebarOptions::default()
             }),
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),

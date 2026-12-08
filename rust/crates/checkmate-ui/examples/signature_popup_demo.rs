@@ -85,6 +85,7 @@ fn main() {
             app_id: Some(checkmate_platform::APP_ID.to_owned()),
             titlebar: Some(gpui::TitlebarOptions {
                 title: Some("CheckMate - signature".into()),
+                appears_transparent: true,
                 ..gpui::TitlebarOptions::default()
             }),
             window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
