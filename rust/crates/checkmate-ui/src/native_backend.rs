@@ -148,6 +148,9 @@ impl Backend for NativeBackend {
                     status: 500,
                     message: format!("etat non enregistre : {error}"),
                 })?;
+                // Arret explicite : systemd ne relance pas, meme avec
+                // Restart=always. Sans service installe, le marqueur suffit.
+                let _ = checkmate_platform::autostart::stop();
                 Ok(ActionResult {
                     ok: true,
                     message: Some("Arret demande.".to_owned()),

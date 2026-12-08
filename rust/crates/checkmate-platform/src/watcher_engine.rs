@@ -73,6 +73,12 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     }
     let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
     let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+    if state.meta("stop_requested") == Some("1") {
+        // Marqueur laisse par une instance precedente : le nouveau processus
+        // demarre parce qu'on veut qu'il tourne.
+        let _ = state.remove_meta("stop_requested");
+        logger.info("watcher", "marqueur d'arret perime ignore");
+    }
     let _ = state.increment("stats.starts", 1);
     logger.info(
         "watcher",
@@ -241,6 +247,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         let _ = state.reload();
         if state.meta("stop_requested") == Some("1") {
             logger.info("watcher", "arrêt demandé par l'interface");
+            // Sans effacement, un service relancé automatiquement s'arreterait
+            // aussitot, en boucle.
+            let _ = state.remove_meta("stop_requested");
             stop.store(true, Ordering::Release);
         }
         if let Some(guard) = tray.as_mut() {

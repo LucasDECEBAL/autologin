@@ -138,6 +138,27 @@ pub fn is_enabled() -> bool {
     }
 }
 
+/// Arrete le service, sans redemarrage automatique.
+///
+/// Un arret explicite n'est jamais relance par systemd, meme avec
+/// `Restart=always`.
+pub fn stop() -> Result<(), AutostartError> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::stop()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Err(AutostartError::new(
+            "démarrage automatique non pris en charge sur cette plateforme",
+        ))
+    }
+}
+
 /// Relance le service apres un changement de configuration.
 pub fn restart() -> Result<(), AutostartError> {
     #[cfg(target_os = "linux")]
@@ -212,7 +233,7 @@ mod linux {
         WorkingDirectory=%h\n\
         EnvironmentFile=-{env_file}\n\
         ExecStart={command}\n\
-        Restart=always\n\
+        Restart=on-failure\n\
         RestartSec=10\n\
         \n\
         [Install]\n\
@@ -270,6 +291,17 @@ mod linux {
         run("systemctl", &["--user", "is-enabled", UNIT_NAME]).is_some_and(|output| {
             output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "enabled"
         })
+    }
+
+    pub(super) fn stop() -> Result<(), AutostartError> {
+        let Some(output) = run("systemctl", &["--user", "stop", UNIT_NAME]) else {
+            return Err(AutostartError::new("systemctl introuvable"));
+        };
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(failure("arret systemd", &output))
+        }
     }
 
     pub(super) fn restart() -> Result<(), AutostartError> {
@@ -383,7 +415,7 @@ mod tests {
             std::path::Path::new("/home/test/.config/checkmate-watcher/config.toml"),
         );
         assert!(unit.contains("EnvironmentFile=-"));
-        assert!(unit.contains("Restart=always"));
+        assert!(unit.contains("Restart=on-failure"));
         assert!(unit.contains("WantedBy=graphical-session.target"));
         assert!(unit.contains("ExecStart=/opt/checkmate/checkmate-watcher run --config"));
     }
