@@ -242,6 +242,10 @@ pub fn run(options: ConfirmOptions) -> i32 {
 /// Lance la fenetre depuis les arguments du binaire.
 #[must_use]
 pub fn run_from_args(args: &[String]) -> i32 {
+    if checkmate_platform::headless_by_environment() {
+        eprintln!("confirmation : mode sans fenêtre actif");
+        return i32::from(EXIT_UNAVAILABLE);
+    }
     match ConfirmOptions::from_args(args) {
         Ok(options) => run(options),
         Err(message) => {
