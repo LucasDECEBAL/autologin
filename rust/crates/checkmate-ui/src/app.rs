@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnimationExt, App, Application, ClipboardItem, Context, FocusHandle, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Render, Task,
-    Window, WindowOptions, px,
+    AnimationExt, App, Application, ClipboardItem, Context, Entity, FocusHandle, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions,
+    Render, Task, Window, WindowOptions, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -46,6 +46,8 @@ pub struct CheckmateApp {
     drawing_signature: bool,
     /// Modale deja fermee, gardee le temps de son animation de sortie.
     closing_overlay: Option<Overlay>,
+    /// Fenetre d'animation ouverte pendant la signature.
+    signature_window: Option<gpui::WindowHandle<SignaturePopup>>,
 }
 
 impl CheckmateApp {
@@ -74,6 +76,7 @@ impl CheckmateApp {
             refresh: None,
             drawing_signature: false,
             closing_overlay: None,
+            signature_window: None,
         };
         app.state.ensure_focus();
         app
@@ -121,7 +124,16 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 let previous_mode = app.state.status.ready().map(|status| status.mode.clone());
                 let redraw = app.apply_status(result, cx);
+                if signing_started(
+                    previous_mode.as_deref(),
+                    app.state.status.ready().map(|status| status.mode.as_str()),
+                ) {
+                    app.open_signature_popup(cx);
+                }
                 app.finish_signature(previous_mode.as_deref(), cx);
+                if !app.state.is_signing() && app.state.signature_result.is_none() {
+                    app.close_signature_popup(cx);
+                }
                 let signature_changed = signature.is_some_and(|points| {
                     if app.state.dashboard_signature == points {
                         return false;
@@ -203,11 +215,57 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 if app.state.signature_result == Some(result) {
                     app.state.signature_result = None;
+                    app.close_signature_popup(cx);
                     cx.notify();
                 }
             });
         })
         .detach();
+    }
+
+    /// Ouvre la petite fenetre d'animation de signature, au premier plan sans
+    /// voler le focus clavier.
+    fn open_signature_popup(&mut self, cx: &mut Context<Self>) {
+        if self.signature_window.is_some() {
+            return;
+        }
+        let bounds = gpui::Bounds::centered(
+            None,
+            gpui::Size {
+                width: px(470.0),
+                height: px(340.0),
+            },
+            cx,
+        );
+        let options = WindowOptions {
+            app_id: Some(checkmate_platform::APP_ID.to_owned()),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("CheckMate - signature".into()),
+                ..gpui::TitlebarOptions::default()
+            }),
+            window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+            kind: gpui::WindowKind::PopUp,
+            is_resizable: false,
+            focus: false,
+            ..WindowOptions::default()
+        };
+        let app = cx.entity();
+        match cx.open_window(options, |_window, cx| {
+            cx.new(|cx| SignaturePopup::new(app, cx))
+        }) {
+            Ok(handle) => self.signature_window = Some(handle),
+            Err(error) => checkmate_platform::log::warn(&format!(
+                "fenetre d'animation indisponible : {error}"
+            )),
+        }
+    }
+
+    /// Ferme la fenetre d'animation de signature si elle est ouverte.
+    fn close_signature_popup(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.signature_window.take() else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
 
     /// Lance le moteur s'il est arrete, une seule fois par session de l'interface.
@@ -1238,7 +1296,41 @@ impl Render for CheckmateApp {
     }
 }
 
-/// Resultat a afficher quand la signature vient de se terminer.
+/// Fenetre d'animation affichee pendant la signature.
+pub struct SignaturePopup {
+    app: Entity<CheckmateApp>,
+}
+
+impl SignaturePopup {
+    /// Construit la fenetre et suit les changements de l'application.
+    pub fn new(app: Entity<CheckmateApp>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&app, |_, _, cx| cx.notify()).detach();
+        Self { app }
+    }
+}
+
+impl Render for SignaturePopup {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let motion = Motion::from_environment();
+        let theme = Theme::for_appearance(window.appearance(), motion);
+        let state = &self.app.read(cx).state;
+        let mut root = components::page(&theme)
+            .debug_selector(|| "signature-popup".to_owned())
+            .flex()
+            .items_center()
+            .justify_center();
+        if let Some(card) = views::signature_stage_card(state, &theme) {
+            root = root.child(card);
+        }
+        root
+    }
+}
+
+/// Vrai quand le moteur vient d'entrer en signature.
+fn signing_started(previous: Option<&str>, current: Option<&str>) -> bool {
+    previous != Some("signing") && current == Some("signing")
+}
+
 fn signing_outcome(previous: Option<&str>, current: Option<&str>) -> Option<SignatureOutcome> {
     if previous != Some("signing") {
         return None;
@@ -1531,6 +1623,17 @@ mod tests {
         );
         assert_eq!(signing_outcome(Some("signed"), Some("signed")), None);
         assert_eq!(signing_outcome(Some("signing"), Some("signing")), None);
+    }
+
+    #[test]
+    fn la_fenetre_est_mise_en_avant_au_debut_de_la_signature() {
+        use super::signing_started;
+
+        assert!(signing_started(Some("watching"), Some("signing")));
+        assert!(signing_started(None, Some("signing")));
+        assert!(!signing_started(Some("signing"), Some("signing")));
+        assert!(!signing_started(Some("signing"), Some("signed")));
+        assert!(!signing_started(Some("watching"), Some("watching")));
     }
 
     #[test]

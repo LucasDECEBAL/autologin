@@ -1693,6 +1693,28 @@ fn animate_modal_content(
 /// Carte commune a l'attente et au resultat, pour que la transition reste
 /// continue : le logo s'efface sous le cercle pendant que le texte change.
 pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
+    let card = signature_stage_card(state, theme)?;
+    let overlay = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::rgba(0x0000_00AA))
+        .child(card);
+    let overlay = if state.signature_result.is_some() {
+        overlay.debug_selector(|| "signature-result-overlay".to_owned())
+    } else {
+        overlay.debug_selector(|| "signing-overlay".to_owned())
+    };
+    Some(overlay.into_any_element())
+}
+
+/// Carte d'attente ou de resultat de signature, partagee par l'overlay du
+/// tableau de bord et la fenetre d'animation.
+pub fn signature_stage_card(state: &AppState, theme: &Theme) -> Option<AnyElement> {
     let result = state.signature_result;
     if result.is_none() && !state.is_signing() {
         return None;
@@ -1717,22 +1739,7 @@ pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
         )
         .into_any_element()
     };
-    let overlay = div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(gpui::rgba(0x0000_00AA))
-        .child(card);
-    let overlay = if result.is_some() {
-        overlay.debug_selector(|| "signature-result-overlay".to_owned())
-    } else {
-        overlay.debug_selector(|| "signing-overlay".to_owned())
-    };
-    Some(overlay.into_any_element())
+    Some(card)
 }
 
 /// Zone visuelle : logo qui respire, puis cercle et coche ou croix.
