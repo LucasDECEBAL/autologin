@@ -30,36 +30,33 @@ are out of scope.
 
 Requirements:
 
-- Python 3.11 or newer;
-- [uv](https://docs.astral.sh/uv/getting-started/installation/);
+- a recent Rust toolchain (edition 2024), for `rust/` and `ui/`;
+- Python 3.13 for the CESAR emulator and tooling scripts;
 - Chromium, Google Chrome or Microsoft Edge for browser tests;
 - on Windows, Inno Setup only to build the installer.
 
 Install and check:
 
 ```bash
-cd watcher
-uv sync
-uv run checkmate-watcher --version
-uvx ruff check src tests
-uvx ruff format --check src tests
-uv run pytest -q
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 To iterate on a real page without an attendance slot,
 `./scripts/dev-scenario.sh path/to/capture` serves a capture and runs a full
 watcher cycle: see [Tester avec une capture CESAR](emulator/docs/tester-sans-cesar.md).
 
-End-to-end tests (`tests/test_emulator_e2e.py`) are skipped by default. They
-need Chromium and start the CESAR emulator themselves:
+End-to-end signature tests need Chromium and start the CESAR emulator
+themselves. CI runs them:
 
 ```bash
-cd watcher
-uv run playwright install chromium   # or install a system Chromium/Chrome/Edge
-CHECKMATE_E2E=1 uv run pytest -q tests/test_emulator_e2e.py
+cd rust
+chrome="$(cargo run -q -p checkmate-browser --example install_chromium -- target/chromium)"
+CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$chrome" \
+  cargo test -p checkmate-browser --test sign_emulator -- --test-threads=1
 ```
-
-CI runs these tests with `CHECKMATE_E2E=1`; without it, pytest skips them.
 
 ## Capturing a real CESAR session
 
@@ -68,13 +65,8 @@ point, clicks interrupting the stroke, Windows animations) are reproduced from
 captures of real pages. This is a maintainer task: it needs a CESAR account and
 an attendance slot whose presence does not matter.
 
-```bash
-cd watcher
-uv run python -m checkmate_watcher.capture \
-  --base-url https://cesar.example.fr \
-  --output captures/2026-11-20 \
-  --mask ".student-name"
-```
+The capture command is not ported to the Rust CLI yet (known gap: the
+sanitizing helpers live in `checkmate-core/src/capture.rs`).
 
 Five steps are captured, each confirmed with Enter: login page, dashboard with
 the attendance button, signature popup opened, confirmation message shown, then
@@ -170,9 +162,9 @@ While 1.0 ships, two artifact families coexist:
 
 The release workflow derives one family per version from the major number:
 `python` for `0.x`, `rust` from `1.0`. A `0.x` tag pushed on `beta` is rejected,
-so an existing Python release is never replaced. The `family` value is printed
-by `python3 -m checkmate_watcher.release_channel watcher-vX.Y.Z`, and the two
-families never share a tag.
+so an existing Python release is never replaced. The same rule is available
+through `checkmate release-channel watcher-vX.Y.Z` (the `family` field), and the
+two families never share a tag.
 
 Every version bump must update `.github/release-markers.txt` in the same commit:
 
@@ -202,13 +194,12 @@ rules, which disables the manual approval gate. The full setup commands are in
 Release checklist:
 
 1. `VERSION` is the single source of truth: run
-   `python3 scripts/set_version.py X.Y.Z` to update
-   `watcher/src/checkmate_watcher/__init__.py`, `watcher/pyproject.toml`,
-   `watcher/uv.lock`, `rust/Cargo.toml` and `rust/Cargo.lock`, plus `BUILD`.
-   `python3 scripts/set_version.py --check` verifies alignment, as CI does.
+   `python3 scripts/set_version.py X.Y.Z` to update `rust/Cargo.toml` and
+   `rust/Cargo.lock`. `python3 scripts/set_version.py --check` verifies
+   alignment, as CI does.
 2. Set the two markers for this release.
 3. For a stable or release candidate major or minor release, add its summary to
-   `watcher/src/checkmate_watcher/release_notes.json`: title, overview, measured
+   `rust/crates/checkmate-platform/assets/release_notes.json`: title, overview, measured
    gains and accessible explanations. The `teaser` field contains the short
    summary shown before installation. A version without a summary does not open
    the what's-new popup. Betas never open this popup; a release candidate may open

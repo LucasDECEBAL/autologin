@@ -12,9 +12,9 @@ Décris le changement et le problème qu'il résout.
 
 ## Vérifications
 
-- [ ] `uvx ruff check src tests` passe dans `watcher`
-- [ ] `uvx ruff format --check src tests` passe dans `watcher`
-- [ ] `uv run pytest -q` passe dans `watcher`
+- [ ] `cargo fmt --check` passe dans `rust`
+- [ ] `cargo clippy --all-targets -- -D warnings` passe dans `rust`
+- [ ] `cargo test` passe dans `rust`
 - [ ] La documentation est mise à jour si le comportement change
 - [ ] Aucun secret, identifiant ou donnée personnelle n'est ajouté
 

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_NOTES = ROOT / "watcher/src/checkmate_watcher/release_notes.json"
+DEFAULT_NOTES = ROOT / "rust/crates/checkmate-platform/assets/release_notes.json"
 MAX_TEASER = 240
 
 

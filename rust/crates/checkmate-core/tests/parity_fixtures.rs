@@ -393,8 +393,7 @@ fn run_broadcast(case: &Value) -> Value {
 
 fn notes_payload() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .join("watcher/src/checkmate_watcher/release_notes.json");
+        .join("../checkmate-platform/assets/release_notes.json");
     let text = std::fs::read_to_string(path).expect("release_notes.json");
     serde_json::from_str(&text).expect("resumes")
 }
