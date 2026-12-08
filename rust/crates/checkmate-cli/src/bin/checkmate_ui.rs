@@ -25,6 +25,9 @@ fn native_backend(args: &[String]) -> NativeBackend {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|argument| argument == "--confirm") {
+        std::process::exit(checkmate_ui::confirm::run_from_args(&args[1..]));
+    }
     if args
         .iter()
         .any(|argument| argument == "--help" || argument == "-h")
@@ -50,9 +53,6 @@ fn main() {
     {
         println!("checkmate-ui {}", checkmate_core::VERSION);
         return;
-    }
-    if args.first().is_some_and(|argument| argument == "--confirm") {
-        std::process::exit(checkmate_ui::confirm::run_from_args(&args[1..]));
     }
     if args.first().is_some_and(|argument| argument == "--tray") {
         std::process::exit(checkmate_cli::tray_runner::run(config_argument(&args)));

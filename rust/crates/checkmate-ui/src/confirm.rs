@@ -634,6 +634,22 @@ mod tests {
     }
 
     #[test]
+    fn les_valeurs_qui_ressemblent_a_des_options_sont_acceptees() {
+        let options = ConfirmOptions::from_args(&args(&[
+            "--app-name",
+            "--help",
+            "--label",
+            "--version",
+            "--timeout",
+            "30",
+        ]))
+        .expect("les valeurs sont prises telles quelles");
+        assert_eq!(options.app_name, "--help");
+        assert_eq!(options.label, "--version");
+        assert_eq!(options.timeout, Duration::from_secs(30));
+    }
+
+    #[test]
     fn les_options_ont_des_valeurs_sures() {
         let options = ConfirmOptions::from_args(&args(&["--label", "  E14\nWINDOWS  "]))
             .expect("options valides");
