@@ -78,6 +78,14 @@ pub fn date(value: &str) -> String {
     }
 }
 
+/// `27/11`, ou la valeur brute si elle n'est pas analysable.
+pub fn date_short(value: &str) -> String {
+    match LocalStamp::parse(value) {
+        Some(stamp) => format!("{:02}/{:02}", stamp.day, stamp.month),
+        None => value.to_owned(),
+    }
+}
+
 /// Duree lisible : `42 s`, `3 min`, `2 h 05`, `4 j`.
 pub fn uptime(seconds: u64) -> String {
     if seconds < 60 {
@@ -173,7 +181,7 @@ fn primitive(stamp: LocalStamp) -> Option<time::PrimitiveDateTime> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LocalStamp, date, date_time, remaining, uptime};
+    use super::{LocalStamp, date, date_short, date_time, remaining, uptime};
 
     #[test]
     fn analyse_une_date_complete() {
@@ -203,6 +211,7 @@ mod tests {
     fn affiche_la_date_francaise() {
         assert_eq!(date_time("2026-11-27T14:05:00"), "27/11/2026 a 14:05");
         assert_eq!(date("2026-11-27T14:05:00"), "27/11/2026");
+        assert_eq!(date_short("2026-11-27T14:05:00"), "27/11");
         assert_eq!(date("inconnue"), "inconnue");
     }
 
