@@ -31,8 +31,8 @@ fichier de donnees. `CHECKMATE_HEADLESS=1` interdit toute fenetre.
 ### Integrations systeme
 
 `checkmate-ui --tray` porte l'icone native, `checkmate-ui notify` envoie une
-notification et `checkmate-ui autostart` gere le demarrage automatique. Python
-les appelle ; les details de plateforme sont dans
+notification et `checkmate-ui autostart` gere le demarrage automatique. Les
+details de plateforme sont dans
 [`watcher/docs/architecture.md`](../watcher/docs/architecture.md#integrations-systeme-t2).
 
 ## Services applicatifs (T3)
@@ -42,9 +42,9 @@ Le binaire `checkmate` porte les services annexes : `config`, `state`, `update`,
 `notes`, `analytics`, `broadcast`, `selectors`, `support-bundle` et
 `credentials`. `checkmate help` liste les sous-commandes, analysées par clap.
 
-Depuis T4, `checkmate run` exécute la boucle de surveillance : planning,
-détection HTTP, déduplication, confirmation, signature par CDP Rust,
-migration des fichiers et API locale. Python n'est plus utilisé pour la signature.
+`checkmate run` exécute la boucle de surveillance : planning, détection HTTP,
+déduplication, confirmation, signature par CDP Rust, migration des fichiers et
+API locale. Le code applicatif est entièrement Rust depuis la 1.0.
 
 - `checkmate-core` contient les regles pures : configuration, planning, etat,
   versions, politique, notes, analytics, diffusion, selecteurs et support.
@@ -52,23 +52,17 @@ migration des fichiers et API locale. Python n'est plus utilisé pour la signatu
   atomique, journal tournant, trousseau et repli chiffre, client GitHub avec
   cache court, telechargement verifie, installation detachee, archive ZIP.
 
-Pendant T3, Python relit `config.toml`, `state.json` et les journaux au
-demarrage. Un redemarrage est necessaire apres une modification faite par Rust.
-
 ## Fixtures de parite
 
-`fixtures/parity/` contient les cas partages entre Python et Rust : `config`,
-`schedule`, `release_notes`, `updates`. Chaque fichier liste des cas nommes avec
-une entree et une attente, y compris les cas d'erreur.
+`fixtures/parity/` contient les cas de reference : `config`, `schedule`,
+`release_notes`, `updates`. Chaque fichier liste des cas nommes avec une entree
+et une attente, y compris les cas d'erreur.
 
-- `watcher/tests/test_parity_fixtures.py` rejoue chaque cas avec les
-  implementations Python et garantit que les fixtures decrivent le comportement
-  reel.
-- `crates/checkmate-core/tests/parity_fixtures.rs` rejoue chaque cas avec les
-  implementations Rust et compare les memes valeurs attendues.
+`crates/checkmate-core/tests/parity_fixtures.rs` rejoue chaque cas avec les
+implementations Rust et compare les valeurs attendues.
 
-Quand un comportement change, la fixture et son test Python evoluent ensemble,
-puis l'implementation Rust doit satisfaire la meme attente.
+Quand un comportement change, la fixture et l'implementation Rust evoluent
+ensemble.
 
 ## Benchmark
 
@@ -95,8 +89,8 @@ La memoire est lue dans `/proc/<pid>/status` (`VmHWM`) sous Linux et via
 
 ## Version
 
-La version du workspace reste `0.0.0` tant que le binaire n'est pas publie. La
-tache T0.5 alignera `Cargo.toml`, `pyproject.toml`, `__init__.py` et `BUILD`.
+La version du workspace suit `VERSION`, propagee par
+`python3 scripts/set_version.py` dans `rust/Cargo.toml` et `rust/Cargo.lock`.
 
 Le toolchain est epingle dans `rust-toolchain.toml`.
 

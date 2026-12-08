@@ -111,8 +111,8 @@ attend ta confirmation, ce qui permet de regarder la fenetre de signature.
 ## 3. Lancer un cycle
 
 ```bash
-cd watcher
-uv run checkmate-watcher --config /tmp/capture.toml run --once -v
+cd rust
+cargo run -p checkmate-cli --bin checkmate -- run --config /tmp/capture.toml --once -v
 ```
 
 Sortie attendue quand tout va bien :
