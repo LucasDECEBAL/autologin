@@ -1294,6 +1294,7 @@ fn text_field(
                     input.child(
                         div()
                             .id("toggle-password")
+                            .debug_selector(|| "toggle-password".to_owned())
                             .cursor_pointer()
                             .text_size(px(12.0))
                             .text_color(theme.text_muted)
