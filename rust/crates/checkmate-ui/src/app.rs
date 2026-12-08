@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnimationExt, App, Application, ClipboardItem, Context, FocusHandle, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Render, Task,
-    Window, WindowOptions, px,
+    AnimationExt, App, Application, ClipboardItem, Context, Entity, FocusHandle, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions,
+    Render, Task, Window, WindowOptions, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -32,10 +32,15 @@ use crate::views;
 /// Intervalle de rafraichissement du tableau de bord.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
+/// Intervalle de surveillance du fichier d'etat, pour suivre de pres le debut
+/// et la fin d'une signature sans interroger le moteur plus souvent.
+const STATE_WATCH_INTERVAL: Duration = Duration::from_millis(200);
+
 /// Duree d'affichage de l'animation de fin de signature.
 const SIGNATURE_RESULT_DURATION: Duration = Duration::from_millis(2600);
 
 /// Application racine.
+#[allow(clippy::struct_excessive_bools)]
 pub struct CheckmateApp {
     pub state: AppState,
     pub theme: Theme,
@@ -43,9 +48,23 @@ pub struct CheckmateApp {
     backend: Arc<dyn Backend>,
     setup: Arc<dyn SetupBackend>,
     refresh: Option<Task<()>>,
+    /// Surveillance du fichier d'etat du moteur.
+    state_watch: Option<Task<()>>,
     drawing_signature: bool,
     /// Modale deja fermee, gardee le temps de son animation de sortie.
     closing_overlay: Option<Overlay>,
+    /// Fenetre d'animation ouverte pendant la signature.
+    signature_window: Option<gpui::WindowHandle<SignaturePopup>>,
+    /// Vrai quand le moteur a ete vu en signature depuis la derniere fin.
+    signature_seen: bool,
+    /// Faux pour la fenetre de signature : elle ne doit pas demarrer le moteur.
+    auto_start: bool,
+    /// Derniere signature connue avant le debut de celle en cours.
+    signing_signed_before: Option<String>,
+    /// Derniere erreur connue avant le debut de celle en cours.
+    signing_error_before: Option<String>,
+    /// Fermeture differee deja programmee apres une signature sans resultat.
+    signature_close_scheduled: bool,
 }
 
 impl CheckmateApp {
@@ -72,8 +91,15 @@ impl CheckmateApp {
             backend,
             setup,
             refresh: None,
+            state_watch: None,
             drawing_signature: false,
             closing_overlay: None,
+            signature_window: None,
+            signature_seen: false,
+            auto_start: true,
+            signing_signed_before: None,
+            signing_error_before: None,
+            signature_close_scheduled: false,
         };
         app.state.ensure_focus();
         app
@@ -82,6 +108,7 @@ impl CheckmateApp {
     /// Demarre le chargement initial et la boucle de rafraichissement.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.refresh_status(cx);
+        self.start_state_watch(cx);
         if self.refresh.is_some() {
             return;
         }
@@ -95,6 +122,37 @@ impl CheckmateApp {
                     })
                     .unwrap_or(false);
                 if !running {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Suit le fichier d'etat du moteur et rafraichit des qu'il change, pour
+    /// ouvrir la fenetre de signature au vrai debut au lieu du prochain poll.
+    fn start_state_watch(&mut self, cx: &mut Context<Self>) {
+        if self.state_watch.is_some() {
+            return;
+        }
+        let Some(path) = self.backend.state_file() else {
+            return;
+        };
+        self.state_watch = Some(cx.spawn(async move |this, cx| {
+            let mut stamp = state_stamp(&path);
+            loop {
+                cx.background_executor().timer(STATE_WATCH_INTERVAL).await;
+                let current = state_stamp(&path);
+                if current == stamp {
+                    continue;
+                }
+                stamp = current;
+                let alive = this
+                    .update(cx, |app, cx| {
+                        app.refresh_status(cx);
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
                     break;
                 }
             }
@@ -121,7 +179,30 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 let previous_mode = app.state.status.ready().map(|status| status.mode.clone());
                 let redraw = app.apply_status(result, cx);
-                app.finish_signature(previous_mode.as_deref(), cx);
+                if signing_started(
+                    previous_mode.as_deref(),
+                    app.state.status.ready().map(|status| status.mode.as_str()),
+                ) {
+                    app.signature_seen = true;
+                    app.signing_signed_before = app
+                        .state
+                        .status
+                        .ready()
+                        .and_then(|status| status.last_signed_at.clone());
+                    app.signing_error_before = app
+                        .state
+                        .status
+                        .ready()
+                        .and_then(|status| status.last_error_at.clone());
+                    app.open_signature_popup(cx);
+                }
+                app.finish_signature(cx);
+                // Le moteur passe par un etat intermediaire avant de marquer le
+                // creneau : on ne referme pas la fenetre au premier changement,
+                // le resultat arrive juste apres.
+                if !app.state.is_signing() && app.signature_seen {
+                    app.schedule_signature_close(cx);
+                }
                 let signature_changed = signature.is_some_and(|points| {
                     if app.state.dashboard_signature == points {
                         return false;
@@ -185,11 +266,32 @@ impl CheckmateApp {
     }
 
     /// Affiche la fin de signature quand le moteur quitte l'etat `signing`.
-    fn finish_signature(&mut self, previous_mode: Option<&str>, cx: &mut Context<Self>) {
-        let current = self.state.status.ready().map(|status| status.mode.as_str());
-        let Some(outcome) = signing_outcome(previous_mode, current) else {
+    fn finish_signature(&mut self, cx: &mut Context<Self>) {
+        if !self.signature_seen || self.state.signature_result.is_some() {
+            return;
+        }
+        let Some(status) = self.state.status.ready() else {
             return;
         };
+        // Le moteur quitte `signing` avant d'ecrire la signature dans l'etat :
+        // on conclut sur le mode, sinon sur l'horodatage de la derniere
+        // signature ou de la derniere erreur.
+        let mode = status.mode.as_str();
+        if mode == "signing" {
+            return;
+        }
+        // Une lecture vide pendant une ecriture atomique ne doit pas passer
+        // pour une nouvelle signature : il faut un horodatage present.
+        let signed_now =
+            status.last_signed_at.is_some() && status.last_signed_at != self.signing_signed_before;
+        let failed_now =
+            status.last_error_at.is_some() && status.last_error_at != self.signing_error_before;
+        let outcome = signature_outcome(mode, signed_now, failed_now);
+        let Some(outcome) = outcome else {
+            return;
+        };
+        self.signature_seen = false;
+        self.signature_close_scheduled = false;
         let result = SignatureResult {
             outcome,
             start: std::time::Instant::now(),
@@ -203,6 +305,7 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 if app.state.signature_result == Some(result) {
                     app.state.signature_result = None;
+                    app.close_signature_popup(cx);
                     cx.notify();
                 }
             });
@@ -210,12 +313,91 @@ impl CheckmateApp {
         .detach();
     }
 
+    /// Ferme la fenetre si la signature se termine sans resultat affichable.
+    fn schedule_signature_close(&mut self, cx: &mut Context<Self>) {
+        if self.signature_close_scheduled {
+            return;
+        }
+        self.signature_close_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RESULT_GRACE).await;
+            let _ = this.update(cx, |app, cx| {
+                app.signature_close_scheduled = false;
+                if app.state.signature_result.is_some() || app.state.is_signing() {
+                    return;
+                }
+                app.signature_seen = false;
+                app.close_signature_popup(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Ouvre la petite fenetre d'animation de signature, au premier plan sans
+    /// voler le focus clavier.
+    fn open_signature_popup(&mut self, cx: &mut Context<Self>) {
+        if self.signature_window.is_some() {
+            return;
+        }
+        let bounds = gpui::Bounds::centered(
+            None,
+            gpui::Size {
+                width: px(470.0),
+                height: px(340.0),
+            },
+            cx,
+        );
+        let options = WindowOptions {
+            app_id: Some(checkmate_platform::APP_ID.to_owned()),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("CheckMate - signature".into()),
+                // Windows et macOS : masque la barre de titre systeme. Sous
+                // Linux, c'est `window_decorations` qui s'en charge.
+                appears_transparent: true,
+                ..gpui::TitlebarOptions::default()
+            }),
+            window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+            kind: gpui::WindowKind::PopUp,
+            is_resizable: false,
+            focus: false,
+            // Sans decoration, la petite fenetre ressemble a une carte posee
+            // sur le bureau ; elle se ferme d'elle-meme a la fin du resultat.
+            window_decorations: Some(gpui::WindowDecorations::Client),
+            ..WindowOptions::default()
+        };
+        let app = cx.entity();
+        let stage = views::SignatureStage::from_state(&self.state);
+        match cx.open_window(options, |_window, cx| {
+            cx.new(|cx| SignaturePopup::new(&app, stage, cx))
+        }) {
+            Ok(handle) => self.signature_window = Some(handle),
+            Err(error) => checkmate_platform::log::warn(&format!(
+                "fenetre d'animation indisponible : {error}"
+            )),
+        }
+    }
+
+    /// Ferme la fenetre d'animation de signature si elle est ouverte.
+    fn close_signature_popup(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.signature_window.take() else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
+
+    /// Empeche la fenetre de demarrer le moteur, en mode signature seule.
+    pub fn disable_auto_start(&mut self) {
+        self.auto_start = false;
+    }
+
     /// Lance le moteur s'il est arrete, une seule fois par session de l'interface.
     ///
     /// Le demarrage automatique de session passe par la cle Run ; ceci couvre
     /// le cas ou l'utilisateur ouvre CheckMate alors que le moteur est absent.
     fn start_engine_once(&mut self, cx: &mut Context<Self>) {
-        if self.state.auto_start_attempted
+        if !self.auto_start
+            || self.state.auto_start_attempted
             || self.state.screen != Screen::Dashboard
             || self
                 .state
@@ -1238,14 +1420,65 @@ impl Render for CheckmateApp {
     }
 }
 
-/// Resultat a afficher quand la signature vient de se terminer.
-fn signing_outcome(previous: Option<&str>, current: Option<&str>) -> Option<SignatureOutcome> {
-    if previous != Some("signing") {
-        return None;
+/// Fenetre d'animation affichee pendant la signature.
+///
+/// Elle garde sa propre copie des donnees a afficher : lire l'etat de
+/// l'application pendant le rendu est interdit quand l'entite est deja tenue
+/// par la mise a jour qui vient d'ouvrir la fenetre.
+pub struct SignaturePopup {
+    stage: views::SignatureStage,
+}
+
+impl SignaturePopup {
+    /// Construit la fenetre et suit les changements de l'application.
+    pub fn new(
+        app: &Entity<CheckmateApp>,
+        stage: views::SignatureStage,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(app, |popup, app, cx| {
+            popup.stage = views::SignatureStage::from_state(&app.read(cx).state);
+            cx.notify();
+        })
+        .detach();
+        Self { stage }
     }
-    match current {
-        Some("signed") => Some(SignatureOutcome::Succeeded),
-        Some("error") => Some(SignatureOutcome::Failed),
+}
+
+impl Render for SignaturePopup {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let motion = Motion::from_environment();
+        let theme = Theme::for_appearance(window.appearance(), motion);
+        let mut root = components::page(&theme)
+            .debug_selector(|| "signature-popup".to_owned())
+            .flex()
+            .items_center()
+            .justify_center();
+        if let Some(card) = views::signature_stage_card(&self.stage, &theme) {
+            root = root.child(card);
+        }
+        root
+    }
+}
+
+/// Date de derniere modification du fichier d'etat, si le fichier existe.
+fn state_stamp(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+/// Vrai quand le moteur vient d'entrer en signature.
+fn signing_started(previous: Option<&str>, current: Option<&str>) -> bool {
+    previous != Some("signing") && current == Some("signing")
+}
+
+fn signature_outcome(mode: &str, signed_now: bool, failed_now: bool) -> Option<SignatureOutcome> {
+    match mode {
+        "signed" => Some(SignatureOutcome::Succeeded),
+        "error" => Some(SignatureOutcome::Failed),
+        _ if signed_now => Some(SignatureOutcome::Succeeded),
+        _ if failed_now => Some(SignatureOutcome::Failed),
         _ => None,
     }
 }
@@ -1272,6 +1505,84 @@ fn status_changed(before: &StatusSnapshot, after: &StatusSnapshot) -> bool {
 /// Lance l'application en fenetre sur le tableau de bord.
 pub fn run() {
     run_screen(false, None);
+}
+
+/// Duree sans signature au bout de laquelle la fenetre lancee par le moteur
+/// s'arrete d'elle-meme, pour ne pas laisser un processus perdu.
+const SIGNATURE_WINDOW_IDLE: Duration = Duration::from_secs(30);
+
+/// Duree maximale de vie de la fenetre lansee pour une signature.
+const SIGNATURE_WINDOW_MAX: Duration = Duration::from_secs(300);
+
+/// Delai accorde au resultat apres la fin de la signature avant de quitter.
+const RESULT_GRACE: Duration = Duration::from_secs(4);
+
+/// Lance la fenetre d'animation seule, pour une signature en cours.
+///
+/// Le moteur demarre ce processus au debut d'une signature, pour que la
+/// fenetre apparaisse meme quand le tableau de bord est ferme. Si un tableau
+/// de bord tourne deja, c'est lui qui affiche la fenetre et ce processus
+/// s'arrete aussitot.
+pub fn run_signature(config_path: Option<std::path::PathBuf>) {
+    // Ne pas appeler `acquire()` ici : il enverrait une demande de focus au
+    // tableau de bord deja ouvert, alors que sa propre fenetre suffit.
+    if checkmate_platform::instance::dashboard_running() {
+        return;
+    }
+    let instance = checkmate_platform::instance::acquire();
+    if matches!(
+        instance,
+        checkmate_platform::instance::Acquisition::Existing
+    ) {
+        return;
+    }
+    Application::new().run(move |cx: &mut App| {
+        // Garde le verrou pendant la signature : aucune autre fenetre ne prend
+        // la main tant que l'animation tourne.
+        let _guard = match instance {
+            checkmate_platform::instance::Acquisition::Primary(guard) => Some(guard),
+            _ => None,
+        };
+        let backend = config_path.map_or_else(NativeBackend::discover, NativeBackend::new);
+        let app = cx.new(|cx| {
+            CheckmateApp::with_backend(cx, Arc::new(backend), Arc::new(NativeSetup::discover()))
+        });
+        app.update(cx, |app, _| app.disable_auto_start());
+        app.update(cx, CheckmateApp::start);
+        cx.spawn(async move |cx| {
+            // Sans fenetre, rien d'autre ne retient l'entite.
+            let _app = app.clone();
+            let started = std::time::Instant::now();
+            let mut seen = false;
+            let mut ended: Option<std::time::Instant> = None;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                let signing = cx
+                    .update(|cx| app.read(cx).state.is_signing())
+                    .unwrap_or(false);
+                if signing {
+                    seen = true;
+                }
+                // Une fois la signature finie, laisse le resultat s'afficher
+                // et se refermer avant de quitter : le rafraichissement qui
+                // pose ce resultat peut arriver juste apres cette lecture.
+                if seen && !signing {
+                    let ended_at = *ended.get_or_insert_with(std::time::Instant::now);
+                    if ended_at.elapsed() > RESULT_GRACE {
+                        break;
+                    }
+                }
+                let elapsed = started.elapsed();
+                if (!seen && elapsed > SIGNATURE_WINDOW_IDLE) || elapsed > SIGNATURE_WINDOW_MAX {
+                    break;
+                }
+            }
+            let _ = cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
 }
 
 /// Lance l'application directement sur l'assistant.
@@ -1369,14 +1680,30 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
                 None
             }
         };
+        // La fenetre d'animation est un enfant de cette application : la
+        // fermer ne doit pas quitter le tableau de bord.
+        let dashboard = window_handle.as_ref().map(|handle| handle.window_id());
         if let checkmate_platform::instance::Acquisition::Primary(guard) = instance
             && let Some(handle) = window_handle
         {
             watch_instance(guard, handle, cx);
         }
-        cx.on_window_closed(|cx| cx.quit()).detach();
+        cx.on_window_closed(move |cx| {
+            if !dashboard_still_open(cx, dashboard) {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.activate(true);
     });
+}
+
+/// Vrai quand la fenetre principale est encore ouverte.
+///
+/// GPUI signale la fermeture de n'importe quelle fenetre ; seule celle du
+/// tableau de bord doit arreter l'application.
+fn dashboard_still_open(cx: &App, dashboard: Option<gpui::WindowId>) -> bool {
+    dashboard.is_some_and(|id| cx.windows().iter().any(|window| window.window_id() == id))
 }
 
 /// Repond aux demandes d'un second lancement : focus ou assistant.
@@ -1521,19 +1848,48 @@ mod tests {
 
     #[test]
     fn la_fin_de_signature_donne_le_bon_resultat() {
-        use super::signing_outcome;
         use crate::state::SignatureOutcome;
 
         assert_eq!(
-            signing_outcome(Some("signing"), Some("signed")),
+            super::signature_outcome("signed", false, false),
             Some(SignatureOutcome::Succeeded)
         );
         assert_eq!(
-            signing_outcome(Some("signing"), Some("error")),
+            super::signature_outcome("error", false, false),
             Some(SignatureOutcome::Failed)
         );
-        assert_eq!(signing_outcome(Some("signed"), Some("signed")), None);
-        assert_eq!(signing_outcome(Some("signing"), Some("signing")), None);
+        assert_eq!(
+            super::signature_outcome("active", true, false),
+            Some(SignatureOutcome::Succeeded)
+        );
+        assert_eq!(
+            super::signature_outcome("active", false, true),
+            Some(SignatureOutcome::Failed)
+        );
+        assert_eq!(super::signature_outcome("active", false, false), None);
+    }
+
+    #[test]
+    fn la_fenetre_est_mise_en_avant_au_debut_de_la_signature() {
+        use super::signing_started;
+
+        assert!(signing_started(Some("watching"), Some("signing")));
+        assert!(signing_started(None, Some("signing")));
+        assert!(!signing_started(Some("signing"), Some("signing")));
+        assert!(!signing_started(Some("signing"), Some("signed")));
+        assert!(!signing_started(Some("watching"), Some("watching")));
+    }
+
+    #[test]
+    fn le_fichier_d_etat_est_suivi_par_sa_date() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-state-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("dossier");
+        let path = directory.join("state.json");
+        assert!(super::state_stamp(&path).is_none());
+        std::fs::write(&path, "{}").expect("etat");
+        assert!(super::state_stamp(&path).is_some());
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

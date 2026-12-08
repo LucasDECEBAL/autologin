@@ -148,6 +148,11 @@ pub trait Backend: Send + Sync + 'static {
     fn status(&self) -> Result<StatusSnapshot, ApiError>;
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError>;
 
+    /// Fichier d'etat du moteur, surveille pour rafraichir au bon moment.
+    fn state_file(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// Construit l'archive de support et rend son chemin.
     fn support_bundle(&self) -> Result<PathBuf, ApiError> {
         Err(ApiError::Rejected {

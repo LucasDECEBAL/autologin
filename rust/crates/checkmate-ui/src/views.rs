@@ -1690,17 +1690,64 @@ fn animate_modal_content(
         .into_any_element()
 }
 
+/// Donnees d'affichage de l'animation de signature.
+///
+/// La fenetre d'animation les garde en propre : elle ne lit pas l'etat de
+/// l'application pendant son rendu, ce que GPUI refuse si la mise a jour qui
+/// vient d'ouvrir la fenetre tient encore l'entite.
+#[derive(Clone, Default)]
+pub struct SignatureStage {
+    pub signing: bool,
+    pub result: Option<SignatureResult>,
+    pub detail: Option<String>,
+}
+
+impl SignatureStage {
+    /// Extrait les donnees d'affichage de l'etat de l'application.
+    #[must_use]
+    pub fn from_state(state: &AppState) -> Self {
+        Self {
+            signing: state.is_signing(),
+            result: state.signature_result,
+            detail: state
+                .status
+                .ready()
+                .and_then(|status| status.last_error_message.clone()),
+        }
+    }
+}
+
 /// Carte commune a l'attente et au resultat, pour que la transition reste
 /// continue : le logo s'efface sous le cercle pendant que le texte change.
 pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
-    let result = state.signature_result;
-    if result.is_none() && !state.is_signing() {
+    let animation = SignatureStage::from_state(state);
+    let card = signature_stage_card(&animation, theme)?;
+    let overlay = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::rgba(0x0000_00AA))
+        .child(card);
+    let overlay = if state.signature_result.is_some() {
+        overlay.debug_selector(|| "signature-result-overlay".to_owned())
+    } else {
+        overlay.debug_selector(|| "signing-overlay".to_owned())
+    };
+    Some(overlay.into_any_element())
+}
+
+/// Carte d'attente ou de resultat de signature, partagee par l'overlay du
+/// tableau de bord et la fenetre d'animation.
+pub fn signature_stage_card(stage: &SignatureStage, theme: &Theme) -> Option<AnyElement> {
+    let result = stage.result;
+    if result.is_none() && !stage.signing {
         return None;
     }
-    let detail = state
-        .status
-        .ready()
-        .and_then(|status| status.last_error_message.clone());
+    let detail = stage.detail.clone();
     let card = components::card(theme)
         .w(px(430.0))
         .items_center()
@@ -1717,34 +1764,21 @@ pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
         )
         .into_any_element()
     };
-    let overlay = div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(gpui::rgba(0x0000_00AA))
-        .child(card);
-    let overlay = if result.is_some() {
-        overlay.debug_selector(|| "signature-result-overlay".to_owned())
-    } else {
-        overlay.debug_selector(|| "signing-overlay".to_owned())
-    };
-    Some(overlay.into_any_element())
+    Some(card)
 }
+
+/// Cote de la zone visuelle, partagee par le logo et le cercle de resultat.
+const STAGE_MARK_BOX: f32 = 132.0;
 
 /// Zone visuelle : logo qui respire, puis cercle et coche ou croix.
 fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
-    let container = div()
-        .relative()
-        .size(px(112.0))
-        .flex()
-        .items_center()
-        .justify_center();
+    let container = div().relative().size(px(STAGE_MARK_BOX));
     let Some(result) = result else {
-        return container.child(signing_mark(theme));
+        return container
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(signing_mark(theme));
     };
     let logo = signing_mark(theme);
     let logo = if theme.motion.reduced {
@@ -1757,7 +1791,24 @@ fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
         )
         .into_any_element()
     };
-    container.child(logo).child(result_mark(theme, result))
+    // Les deux marques sont superposees : posees cote a cote, la largeur des
+    // deux boites decalait le cercle vers la droite du conteneur.
+    container.child(centered_layer(logo)).child(centered_layer(
+        result_mark(theme, result).into_any_element(),
+    ))
+}
+
+/// Couche absolue qui centre son contenu dans la zone visuelle.
+fn centered_layer(child: AnyElement) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(child)
 }
 
 /// Textes de l'attente et du resultat, superposes pour un fondu enchainee.
@@ -1884,12 +1935,12 @@ fn result_message(success: bool, detail: Option<String>) -> String {
 }
 
 fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
-    const BOX: f32 = 112.0;
+    let box_size = STAGE_MARK_BOX;
     let success = result.outcome == SignatureOutcome::Succeeded;
     let color = if success { theme.accent } else { theme.error };
     let mark = div()
         .relative()
-        .size(px(BOX))
+        .size(px(box_size))
         .debug_selector(|| "signature-result".to_owned())
         .flex()
         .items_center()
@@ -1897,7 +1948,7 @@ fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
     if theme.motion.reduced {
         return mark.child(
             div()
-                .size(px(76.0))
+                .size(px(box_size * 0.72))
                 .rounded(px(999.0))
                 .border_2()
                 .border_color(color)

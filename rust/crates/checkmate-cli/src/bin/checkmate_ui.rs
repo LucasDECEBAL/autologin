@@ -11,7 +11,7 @@
 // par l'utilisateur.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use checkmate_ui::app::{headless_summary, run, run_setup, run_setup_at};
+use checkmate_ui::app::{headless_summary, run, run_setup, run_setup_at, run_signature};
 use checkmate_ui::native_backend::NativeBackend;
 
 fn config_argument(args: &[String]) -> Option<std::path::PathBuf> {
@@ -67,6 +67,14 @@ fn main() {
         .iter()
         .any(|argument| argument == "--headless" || argument == "--check")
         || checkmate_platform::headless_by_environment();
+    if !headless
+        && args
+            .first()
+            .is_some_and(|argument| argument == "--signature")
+    {
+        run_signature(config_argument(&args));
+        return;
+    }
     if !headless {
         if args.iter().any(|argument| argument == "--setup") {
             match config_argument(&args) {

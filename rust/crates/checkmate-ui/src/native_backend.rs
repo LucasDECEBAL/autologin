@@ -75,6 +75,12 @@ impl NativeBackend {
 }
 
 impl Backend for NativeBackend {
+    fn state_file(&self) -> Option<PathBuf> {
+        self.load_config()
+            .ok()
+            .map(|config| config.watcher.state_file)
+    }
+
     fn status(&self) -> Result<StatusSnapshot, ApiError> {
         let config = self.load_config()?;
         let state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
