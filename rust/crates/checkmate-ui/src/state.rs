@@ -819,6 +819,9 @@ impl AppState {
     }
 
     /// Vrai quand le formulaire de reconfiguration differe des valeurs enregistrees.
+    ///
+    /// `import_path` et `imported` sont volontairement ignores : le chemin n'est
+    /// pas enregistre et un import modifie deja `signature`.
     pub fn has_unsaved_changes(&self) -> bool {
         self.form.base_url != self.saved_form.base_url
             || self.form.username != self.saved_form.username
@@ -870,6 +873,11 @@ impl AppState {
     pub fn mark_schedule_saved(&mut self) {
         self.saved_form.days.clone_from(&self.form.days);
         self.saved_form.windows.clone_from(&self.form.windows);
+    }
+
+    /// Marque le demarrage automatique comme enregistre.
+    pub fn mark_autostart_saved(&mut self) {
+        self.saved_form.autostart = self.form.autostart;
     }
 
     /// Corrige le focus s'il n'existe plus sur l'ecran courant.

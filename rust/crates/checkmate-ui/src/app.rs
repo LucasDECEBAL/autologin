@@ -35,6 +35,35 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 /// Duree d'affichage de l'animation de fin de signature.
 const SIGNATURE_RESULT_DURATION: Duration = Duration::from_millis(2600);
 
+/// Sections deja enregistrees par une sortie qui a echoue en cours de route.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Copy, Default)]
+struct SavedSections {
+    credentials: bool,
+    signature: bool,
+    schedule: bool,
+    autostart: bool,
+}
+
+impl SavedSections {
+    /// Aligne les valeurs de reference sur les sections deja enregistrees.
+    fn apply(self, state: &mut AppState) {
+        if self.credentials {
+            state.form.password.clear();
+            state.mark_credentials_saved();
+        }
+        if self.signature {
+            state.mark_signature_saved();
+        }
+        if self.schedule {
+            state.mark_schedule_saved();
+        }
+        if self.autostart {
+            state.mark_autostart_saved();
+        }
+    }
+}
+
 /// Application racine.
 pub struct CheckmateApp {
     pub state: AppState,
@@ -608,6 +637,32 @@ impl CheckmateApp {
         .detach();
     }
 
+    /// Verifie que les changements en attente peuvent etre enregistres.
+    fn pending_changes_are_valid(
+        &mut self,
+        form: &crate::state::FormState,
+        credentials_changed: bool,
+        signature_changed: bool,
+    ) -> bool {
+        if credentials_changed && form.password.trim().is_empty() {
+            self.state.error = Some(
+                "Saisis ton mot de passe pour enregistrer les identifiants, \
+                 ou quitte sans enregistrer."
+                    .to_owned(),
+            );
+            return false;
+        }
+        if signature_changed && (!form.has_signature() || !signature::is_usable(&form.signature)) {
+            self.state.error = Some(
+                "Dessine ou importe une signature valide avant d'enregistrer, \
+                 ou quitte sans enregistrer."
+                    .to_owned(),
+            );
+            return false;
+        }
+        true
+    }
+
     /// Enregistre les changements en attente puis revient au tableau de bord.
     fn save_and_exit(&mut self, cx: &mut Context<Self>) {
         let form = self.state.form.clone();
@@ -625,21 +680,7 @@ impl CheckmateApp {
             cx.notify();
             return;
         }
-        if credentials_changed && form.password.trim().is_empty() {
-            self.state.error = Some(
-                "Saisis ton mot de passe pour enregistrer les identifiants, \
-                 ou quitte sans enregistrer."
-                    .to_owned(),
-            );
-            cx.notify();
-            return;
-        }
-        if signature_changed && (!form.has_signature() || !signature::is_usable(&form.signature)) {
-            self.state.error = Some(
-                "Dessine ou importe une signature valide avant d'enregistrer, \
-                 ou quitte sans enregistrer."
-                    .to_owned(),
-            );
+        if !self.pending_changes_are_valid(&form, credentials_changed, signature_changed) {
             cx.notify();
             return;
         }
@@ -669,32 +710,46 @@ impl CheckmateApp {
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    let mut saved = SavedSections::default();
                     if credentials_changed {
                         backend
                             .test_login(&credentials)
-                            .and_then(|_| backend.save_credentials(&credentials))?;
+                            .and_then(|_| backend.save_credentials(&credentials))
+                            .map_err(|error| (error, saved))?;
+                        saved.credentials = true;
                     }
                     if signature_changed {
-                        backend.save_signature(&signature_payload)?;
+                        backend
+                            .save_signature(&signature_payload)
+                            .map_err(|error| (error, saved))?;
+                        saved.signature = true;
                     }
                     if schedule_changed {
-                        backend.save_schedule(&schedule_payload)?;
+                        backend
+                            .save_schedule(&schedule_payload)
+                            .map_err(|error| (error, saved))?;
+                        saved.schedule = true;
                     }
                     if autostart_changed {
-                        backend.finish_setup(&finish_payload)?;
+                        backend
+                            .finish_setup(&finish_payload)
+                            .map_err(|error| (error, saved))?;
+                        saved.autostart = true;
                     }
-                    Ok::<(), ApiError>(())
+                    Ok::<SavedSections, (ApiError, SavedSections)>(saved)
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 match result {
-                    Ok(()) => {
+                    Ok(saved) => {
+                        saved.apply(&mut app.state);
                         app.state.overlay = None;
                         app.state.finish_onboarding();
                         app.state.message = Some("Modifications enregistrées.".to_owned());
                         app.start(cx);
                     }
-                    Err(error) => {
+                    Err((error, saved)) => {
+                        saved.apply(&mut app.state);
                         app.state.overlay = None;
                         app.state.error = Some(error.to_string());
                     }
@@ -1566,6 +1621,28 @@ mod tests {
         assert_eq!(
             super::translate_key(&pasting),
             crate::state::Key::Paste(String::new())
+        );
+    }
+
+    #[test]
+    fn un_echec_partiel_conserve_les_sections_deja_enregistrees() {
+        let mut state = AppState::default();
+        state.form.username = "nouveau".to_owned();
+        state.form.password = "secret".to_owned();
+        state.saved_form.username = "ancien".to_owned();
+        state.saved_form.days.clear();
+
+        super::SavedSections {
+            credentials: true,
+            ..Default::default()
+        }
+        .apply(&mut state);
+
+        assert_eq!(state.saved_form.username, "nouveau");
+        assert_eq!(state.form.password, "");
+        assert!(
+            state.has_unsaved_changes(),
+            "le planning non enregistre doit rester en attente"
         );
     }
 
