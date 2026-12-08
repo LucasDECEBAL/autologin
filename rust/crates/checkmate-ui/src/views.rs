@@ -823,13 +823,16 @@ fn latest_grade_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
                         .text_color(theme.text)
                         .child(grade_course(entry)),
                 )
-                .child(components::muted(theme, timefmt::date_short(&entry.at))),
+                .child(
+                    components::muted(theme, timefmt::date_short(&entry.at))
+                        .font_family(theme.mono_family.clone()),
+                ),
         )
         .child(
             div()
                 .flex_shrink_0()
                 .text_size(px(30.0))
-                .font_family(theme.font_display.clone())
+                .font_family(theme.mono_family.clone())
                 .font_weight(Theme::weight_bold())
                 .text_color(theme.text)
                 .child(entry.value.clone()),
@@ -852,6 +855,7 @@ fn compact_grade_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
                 .child(
                     div()
                         .flex_shrink_0()
+                        .font_family(theme.mono_family.clone())
                         .text_size(px(11.0))
                         .text_color(theme.text_muted)
                         .child(timefmt::date_short(&entry.at)),
@@ -867,6 +871,7 @@ fn compact_grade_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
         .child(
             div()
                 .flex_shrink_0()
+                .font_family(theme.mono_family.clone())
                 .text_size(px(13.0))
                 .font_weight(Theme::weight_medium())
                 .text_color(theme.text)
@@ -905,11 +910,10 @@ fn grades_modal(
                 .justify_between()
                 .gap(theme.spacing.md)
                 .child(components::heading(theme, "Toutes les notes"))
-                .child(components::badge(
-                    theme,
-                    history.len().to_string(),
-                    Tone::Active,
-                )),
+                .child(
+                    components::badge(theme, history.len().to_string(), Tone::Active)
+                        .font_family(theme.mono_family.clone()),
+                ),
         );
     if history.is_empty() {
         card = card.child(components::muted(
@@ -960,10 +964,14 @@ fn grades_modal_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
                 .min_w(px(0.0))
                 .gap(px(2.0))
                 .child(components::body(theme, grade_course(entry)))
-                .child(components::muted(theme, timefmt::date_short(&entry.at))),
+                .child(
+                    components::muted(theme, timefmt::date_short(&entry.at))
+                        .font_family(theme.mono_family.clone()),
+                ),
         )
         .child(
             div()
+                .font_family(theme.mono_family.clone())
                 .text_size(px(15.0))
                 .font_weight(Theme::weight_bold())
                 .text_color(theme.text)
