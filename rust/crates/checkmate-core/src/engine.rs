@@ -22,6 +22,12 @@ pub const BLOCKED_POLL_SECONDS: f64 = 2.0;
 /// Attente par defaut quand le planning n'a plus d'ouverture.
 pub const FALLBACK_WAIT_SECONDS: f64 = 3600.0;
 
+/// Attente apres un refus des identifiants CESAR.
+///
+/// Inutile de retenter toutes les 10 s : le mot de passe ne change qu'apres
+/// une intervention de l'utilisateur, qui redemarrera le moteur.
+pub const CREDENTIALS_BACKOFF_SECONDS: f64 = 600.0;
+
 /// Raison de suspendre la surveillance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseReason {
