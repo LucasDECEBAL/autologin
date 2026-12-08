@@ -345,6 +345,11 @@ fn deux_traits_de_signature_restent_tous_les_deux(cx: &mut TestAppContext) {
     let bounds = visual
         .debug_bounds("signature-pad")
         .expect("zone de signature absente");
+    assert!(
+        bounds.size.height >= gpui::px(checkmate_ui::signature::PAD_HEIGHT),
+        "zone de signature trop basse pour dessiner : {:?}",
+        bounds.size.height
+    );
     let at = |x: f32, y: f32| bounds.origin + gpui::point(gpui::px(x), gpui::px(y));
     let modifiers = Modifiers::default();
     for (x, y) in [(20.0, 20.0), (60.0, 30.0)] {

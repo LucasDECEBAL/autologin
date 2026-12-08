@@ -29,6 +29,9 @@ impl std::error::Error for ImportError {}
 pub const PREVIEW_WIDTH: f32 = 520.0;
 pub const PREVIEW_HEIGHT: f32 = 150.0;
 
+/// Hauteur de la zone de dessin de l'assistant, en pixels logiques.
+pub const PAD_HEIGHT: f32 = 220.0;
+
 /// Centre et met a l'echelle le trace, comme `signature.fit_points`.
 pub fn fit_points(points: &[SignaturePoint], width: f32, height: f32) -> Vec<SignaturePoint> {
     if points.is_empty() || width <= 0.0 || height <= 0.0 {
