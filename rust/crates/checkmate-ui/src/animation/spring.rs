@@ -52,9 +52,8 @@ impl Spring {
         self.sample(elapsed)
     }
 
-    /// Duree au bout de laquelle le ressort est stable a 0,1 % pres.
-    ///
-    /// La valeur est bornee par [`MAX_SETTLE`] et au moins a une milliseconde.
+    /// Duree au bout de laquelle l'erreur restante est au plus 0,1 % de la
+    /// course, bornee par [`MAX_SETTLE`] et au moins a une milliseconde.
     #[must_use]
     pub fn settle_duration(&self) -> Duration {
         let omega = self.stiffness.max(0.0).sqrt();
@@ -62,13 +61,22 @@ impl Spring {
             return MAX_SETTLE;
         }
         let zeta = self.damping.max(0.0) / (2.0 * omega);
-        let rate = if zeta < 1.0 {
-            (zeta * omega).max(f32::EPSILON)
+        let seconds = if zeta < 1.0 - 1e-4 {
+            if zeta <= f32::EPSILON {
+                MAX_SETTLE.as_secs_f32()
+            } else {
+                // |reste| <= exp(-zeta*omega*t) / sqrt(1 - zeta^2).
+                let envelope = (1.0 - zeta * zeta).sqrt();
+                (envelope / SETTLE_EPSILON).ln() / (zeta * omega)
+            }
+        } else if zeta <= 1.0 + 1e-4 {
+            critical_settle_seconds(omega)
         } else {
-            (omega * (zeta - (zeta * zeta - 1.0).max(0.0).sqrt())).max(f32::EPSILON)
+            // |reste| <= (zeta / sqrt(zeta^2 - 1)) * exp(-omega*(zeta - s)*t).
+            let root = (zeta * zeta - 1.0).sqrt();
+            (zeta / root / SETTLE_EPSILON).ln() / (omega * (zeta - root))
         };
-        let seconds = (-SETTLE_EPSILON.ln() / rate).clamp(0.001, MAX_SETTLE.as_secs_f32());
-        Duration::from_secs_f32(seconds)
+        Duration::from_secs_f32(seconds.clamp(0.001, MAX_SETTLE.as_secs_f32()))
     }
 
     fn sample_seconds(self, time: f32) -> f32 {
@@ -109,6 +117,36 @@ impl Default for Spring {
     }
 }
 
+/// Resout `(1 + omega*t) * exp(-omega*t) = SETTLE_EPSILON`.
+///
+/// `time` est exprime en unites `omega*t`; la decroissance critique n'est
+/// monotone qu'a partir de zero, ce qui permet une dichotomie simple.
+fn critical_settle_seconds(omega: f32) -> f32 {
+    let max_seconds = MAX_SETTLE.as_secs_f32();
+    let max_units = max_seconds * omega;
+    let mut high = 1.0_f32;
+    while critical_decay(high) > SETTLE_EPSILON && high < max_units {
+        high = (high * 2.0).min(max_units);
+    }
+    if critical_decay(high) > SETTLE_EPSILON {
+        return max_seconds;
+    }
+    let mut low = 0.0_f32;
+    for _ in 0..32 {
+        let middle = f32::midpoint(low, high);
+        if critical_decay(middle) > SETTLE_EPSILON {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    high / omega
+}
+
+fn critical_decay(units: f32) -> f32 {
+    (1.0 + units) * (-units).exp()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MAX_SETTLE, Spring};
@@ -146,6 +184,18 @@ mod tests {
             let duration = Spring::new(stiffness, damping).settle_duration();
             assert!(duration >= Duration::from_millis(1));
             assert!(duration <= MAX_SETTLE);
+        }
+    }
+
+    #[test]
+    fn la_duree_respecte_la_tolerance_annoncee() {
+        for (stiffness, damping) in [(100.0, 20.0), (180.0, 22.0), (100.0, 60.0)] {
+            let spring = Spring::new(stiffness, damping);
+            let remaining = 1.0 - spring.sample(spring.settle_duration());
+            assert!(
+                remaining <= 0.001 + 1e-6,
+                "erreur restante {remaining} pour ({stiffness}, {damping})"
+            );
         }
     }
 
