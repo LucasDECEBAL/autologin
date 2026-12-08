@@ -34,6 +34,7 @@ Name: "autostart"; Description: "Lancer CheckMate au demarrage de la session"; G
 
 [Files]
 Source: "..\dist\CheckMate\checkmate.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\CheckMate\checkmate-watcher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\checkmate-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\checkmate.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -50,7 +51,7 @@ Name: "{userprograms}\CheckMate"; Filename: "{app}\checkmate-ui.exe"; Comment: "
 Name: "{userdesktop}\CheckMate"; Filename: "{app}\checkmate-ui.exe"; Tasks: desktopicon; AppUserModelID: "fr.checkmate.CheckMate"; IconFilename: "{app}\checkmate.ico"
 
 [Run]
-Filename: "{app}\checkmate-ui.exe"; Parameters: "autostart enable --executable ""{app}\checkmate.exe"" --config ""{localappdata}\checkmate-watcher\config.toml"""; Tasks: autostart; Flags: runhidden; StatusMsg: "Installation du demarrage automatique..."
+Filename: "{app}\checkmate-ui.exe"; Parameters: "autostart enable --executable ""{app}\checkmate-watcher.exe"" --config ""{localappdata}\checkmate-watcher\config.toml"""; Tasks: autostart; Flags: runhidden; StatusMsg: "Installation du demarrage automatique..."
 Filename: "{app}\checkmate-ui.exe"; Parameters: "--setup"; Description: "Configurer CheckMate"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -71,6 +72,14 @@ begin
   Exec(
     ExpandConstant('{sys}\taskkill.exe'),
     '/F /IM checkmate.exe',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  );
+  Exec(
+    ExpandConstant('{sys}\taskkill.exe'),
+    '/F /IM checkmate-watcher.exe',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,

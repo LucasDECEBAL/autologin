@@ -305,6 +305,24 @@ pub fn spawn_dashboard() -> bool {
     }
 }
 
+/// Empeche une commande systeme d'ouvrir une console sous Windows.
+///
+/// `reg.exe`, `schtasks.exe`, PowerShell et le binaire `checkmate` sont des
+/// executables console : lances depuis l'interface graphique, ils ouvrent une
+/// fenetre noire le temps de leur execution. Sans effet sur les autres
+/// systemes.
+pub fn hide_console(command: &mut std::process::Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = command;
+    }
+}
+
 /// Vrai si l'environnement interdit d'ouvrir une fenetre.
 /// `CHECKMATE_HEADLESS=1` force le mode sans fenetre. Sous Linux sans
 /// `DISPLAY` ni `WAYLAND_DISPLAY`, une fenetre ne peut pas s'ouvrir.

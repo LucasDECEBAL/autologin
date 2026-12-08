@@ -77,8 +77,10 @@ systemctl --user restart checkmate-watcher
 reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v CheckMate
 ```
 
-L'entrée doit lancer `checkmate.exe ... run`. Si elle existe mais échoue, regarde
-les logs. Un redémarrage de session suffit souvent après une mise à jour.
+L'entrée doit lancer `checkmate-watcher.exe ... run` ; une installation
+antérieure peut encore pointer vers `checkmate.exe`, qui ouvrait une console au
+démarrage. Si elle existe mais échoue, regarde les logs. Un redémarrage de
+session suffit souvent après une mise à jour.
 
 ## La fenêtre CheckMate ne s'ouvre pas
 

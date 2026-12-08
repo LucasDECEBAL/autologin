@@ -11,6 +11,22 @@ use checkmate_core::status::{ActionResult, ReleaseNote};
 
 use crate::client::ApiError;
 
+/// Resultat d'une signature, pour l'animation de fin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureOutcome {
+    /// Le moteur a signe le creneau.
+    Succeeded,
+    /// Le moteur a echoue ou CESAR a refuse.
+    Failed,
+}
+
+/// Resultat affiche apres la fenetre de signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignatureResult {
+    pub outcome: SignatureOutcome,
+    pub start: std::time::Instant,
+}
+
 /// Ecran principal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -222,6 +238,8 @@ pub struct AppState {
     pub dashboard_signature: Vec<SignaturePoint>,
     /// Debut du trace anime de la signature, quand elle vient d'etre chargee.
     pub signature_animation_start: Option<std::time::Instant>,
+    /// Resultat de la derniere signature, affiche quelques secondes.
+    pub signature_result: Option<SignatureResult>,
     /// Derniere signature envoyee, image du canvas et nom du diagnostic.
     pub last_sent_signature: Option<(std::path::PathBuf, String)>,
 }
@@ -248,6 +266,7 @@ impl Default for AppState {
             reconfigure_from: None,
             dashboard_signature: Vec::new(),
             signature_animation_start: None,
+            signature_result: None,
             last_sent_signature: None,
         }
     }

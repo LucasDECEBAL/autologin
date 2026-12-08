@@ -22,7 +22,7 @@ use checkmate_core::setup::{
 use checkmate_core::status::{ActionResult, StatusSnapshot};
 use checkmate_ui::app::CheckmateApp;
 use checkmate_ui::client::{ApiError, Backend, SetupBackend};
-use checkmate_ui::state::{FormState, Loadable, Overlay};
+use checkmate_ui::state::{FormState, Loadable, Overlay, SignatureOutcome, SignatureResult};
 use checkmate_ui::views;
 
 struct Fake;
@@ -184,6 +184,27 @@ fn la_fenetre_d_attente_s_affiche_pendant_la_signature(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn la_fin_de_signature_s_affiche(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("signature-result-overlay").is_none());
+    for outcome in [SignatureOutcome::Succeeded, SignatureOutcome::Failed] {
+        view.update(&mut visual.cx, |app, cx| {
+            app.state.signature_result = Some(SignatureResult {
+                outcome,
+                start: std::time::Instant::now(),
+            });
+            cx.notify();
+        });
+        draw(visual);
+        assert!(
+            visual.debug_bounds("signature-result").is_some(),
+            "la carte de fin de signature doit s'afficher"
+        );
+    }
+}
+
+#[gpui::test]
 fn chaque_etape_de_l_assistant_se_rend(cx: &mut TestAppContext) {
     let (view, visual) = harness(cx);
     view.update(&mut visual.cx, |app, cx| {
@@ -246,6 +267,31 @@ fn la_modale_piege_le_focus(cx: &mut TestAppContext) {
     view.update(&mut visual.cx, |app, _| {
         snapshot(&app.state, "modale-nouveautes");
     });
+}
+
+#[gpui::test]
+fn un_clic_hors_des_reglages_ferme_le_panneau(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_settings();
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    let modal = visual.debug_bounds("modal").expect("fond modal absent");
+    let outside = modal.origin + gpui::point(gpui::px(8.0), gpui::px(8.0));
+    visual.simulate_click(outside, Modifiers::default());
+    view.update(&mut visual.cx, |app, _| {
+        assert!(
+            app.state.overlay.is_none(),
+            "le clic hors du panneau doit le fermer"
+        );
+    });
+    draw(visual);
+    assert!(
+        visual.debug_bounds("settings-panel").is_some(),
+        "le panneau doit rester visible pendant son animation de sortie"
+    );
 }
 
 #[gpui::test]

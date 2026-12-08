@@ -201,7 +201,10 @@ fn home_dir() -> Option<PathBuf> {
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn run(program: &str, arguments: &[&str]) -> Option<Output> {
-    Command::new(program).args(arguments).output().ok()
+    let mut command = Command::new(program);
+    command.args(arguments);
+    crate::hide_console(&mut command);
+    command.output().ok()
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

@@ -28,6 +28,7 @@ jobs:
           New-Item -ItemType Directory -Force watcher\dist\CheckMate | Out-Null
           foreach ($name in @(
             "checkmate.exe",
+            "checkmate-watcher.exe",
             "checkmate-ui.exe",
             "checkmate.ico",
             "LICENSE",

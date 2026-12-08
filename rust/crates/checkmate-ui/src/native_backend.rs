@@ -350,6 +350,7 @@ impl Backend for NativeBackend {
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null());
+                checkmate_platform::hide_console(&mut command);
                 #[cfg(unix)]
                 {
                     use std::os::unix::process::CommandExt;

@@ -32,8 +32,8 @@ GitHub Actions correcte. Bon choix si le projet devient un produit distribué.
 1. Souscription Azure, compte Trusted Signing, profil de certificat.
 2. Validation d'identité.
 3. Identifiants Azure dans GitHub (OIDC de préférence).
-4. Action `azure/trusted-signing-action` pour signer `checkmate.exe` et
-   `checkmate-ui.exe` puis l'installeur.
+4. Action `azure/trusted-signing-action` pour signer `checkmate.exe`,
+   `checkmate-watcher.exe` et `checkmate-ui.exe` puis l'installeur.
 
 ## Option C : certificat OV ou EV classique
 

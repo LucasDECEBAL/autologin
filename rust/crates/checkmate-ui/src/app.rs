@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, App, Application, ClipboardItem, Context, Entity, FocusHandle,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PathPromptOptions, Render, Task, Window, WindowOptions, ease_out_quint, px,
+    Animation, AnimationExt, App, Application, ClipboardItem, Context, FocusHandle, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions,
+    Render, Task, Window, WindowOptions, ease_out_quint, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -22,12 +22,17 @@ use crate::components;
 use crate::native_backend::NativeBackend;
 use crate::native_setup::NativeSetup;
 use crate::signature;
-use crate::state::{AppState, Effect, FocusId, Key, Loadable, Overlay, Screen};
+use crate::state::{
+    AppState, Effect, FocusId, Key, Loadable, Overlay, Screen, SignatureOutcome, SignatureResult,
+};
 use crate::theme::{Motion, Theme};
 use crate::views;
 
 /// Intervalle de rafraichissement du tableau de bord.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Duree d'affichage de l'animation de fin de signature.
+const SIGNATURE_RESULT_DURATION: Duration = Duration::from_millis(2600);
 
 /// Application racine.
 pub struct CheckmateApp {
@@ -113,7 +118,9 @@ impl CheckmateApp {
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
+                let previous_mode = app.state.status.ready().map(|status| status.mode.clone());
                 let redraw = app.apply_status(result, cx);
+                app.finish_signature(previous_mode.as_deref(), cx);
                 let signature_changed = signature.is_some_and(|points| {
                     if app.state.dashboard_signature == points {
                         return false;
@@ -174,6 +181,32 @@ impl CheckmateApp {
             _ => true,
         };
         redraw || self.state.overlay != overlay
+    }
+
+    /// Affiche la fin de signature quand le moteur quitte l'etat `signing`.
+    fn finish_signature(&mut self, previous_mode: Option<&str>, cx: &mut Context<Self>) {
+        let current = self.state.status.ready().map(|status| status.mode.as_str());
+        let Some(outcome) = signing_outcome(previous_mode, current) else {
+            return;
+        };
+        let result = SignatureResult {
+            outcome,
+            start: std::time::Instant::now(),
+        };
+        self.state.signature_result = Some(result);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(SIGNATURE_RESULT_DURATION)
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if app.state.signature_result == Some(result) {
+                    app.state.signature_result = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Lance le moteur s'il est arrete, une seule fois par session de l'interface.
@@ -704,6 +737,21 @@ impl CheckmateApp {
         cx.notify();
     }
 
+    /// Ferme le panneau de parametres avec son animation de sortie.
+    ///
+    /// Appele quand le clic tombe hors du panneau : la modale reste affichee
+    /// le temps du glissement, puis disparait.
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.state.overlay, Some(Overlay::Settings)) {
+            return;
+        }
+        let overlay = self.state.overlay.clone();
+        self.state.overlay = None;
+        self.state.ensure_focus();
+        self.animate_closing(overlay, cx);
+        cx.notify();
+    }
+
     /// Relance le chargement du tableau de bord.
     pub fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.drawing_signature = false;
@@ -1054,8 +1102,8 @@ impl Render for CheckmateApp {
                 },
             )),
         };
-        if self.state.is_signing() {
-            root = root.child(views::signing_overlay(theme));
+        if let Some(stage) = views::signature_stage(&self.state, theme) {
+            root = root.child(stage);
         }
         match self.state.overlay.clone() {
             Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx, false)),
@@ -1064,6 +1112,18 @@ impl Render for CheckmateApp {
                 None => root,
             },
         }
+    }
+}
+
+/// Resultat a afficher quand la signature vient de se terminer.
+fn signing_outcome(previous: Option<&str>, current: Option<&str>) -> Option<SignatureOutcome> {
+    if previous != Some("signing") {
+        return None;
+    }
+    match current {
+        Some("signed") => Some(SignatureOutcome::Succeeded),
+        Some("error") => Some(SignatureOutcome::Failed),
+        _ => None,
     }
 }
 
@@ -1116,7 +1176,6 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
         return;
     }
     Application::new().run(move |cx: &mut App| {
-        let mut window_app: Option<Entity<CheckmateApp>> = None;
         let spec = checkmate_platform::DASHBOARD_WINDOW;
         let title = if setup {
             "CheckMate - configuration"
@@ -1168,22 +1227,26 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             }
             let focus = app.read(cx).focus.clone();
             window.focus(&focus);
-            window_app = Some(app.clone());
             app
         });
-        if let Err(error) = window {
-            eprintln!("fenêtre indisponible : {error}");
-            cx.quit();
-        } else {
-            checkmate_platform::log::info(&format!(
-                "fenêtre ouverte en {} ms",
-                launched_at().elapsed().as_millis()
-            ));
-        }
+        let window_handle = match window {
+            Ok(handle) => {
+                checkmate_platform::log::info(&format!(
+                    "fenêtre ouverte en {} ms",
+                    launched_at().elapsed().as_millis()
+                ));
+                Some(handle)
+            }
+            Err(error) => {
+                eprintln!("fenêtre indisponible : {error}");
+                cx.quit();
+                None
+            }
+        };
         if let checkmate_platform::instance::Acquisition::Primary(guard) = instance
-            && let Some(app) = window_app
+            && let Some(handle) = window_handle
         {
-            watch_instance(guard, app, cx);
+            watch_instance(guard, handle, cx);
         }
         cx.on_window_closed(|cx| cx.quit()).detach();
         cx.activate(true);
@@ -1193,7 +1256,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
 /// Repond aux demandes d'un second lancement : focus ou assistant.
 fn watch_instance(
     guard: checkmate_platform::instance::InstanceGuard,
-    app: Entity<CheckmateApp>,
+    window: gpui::WindowHandle<CheckmateApp>,
     cx: &mut App,
 ) {
     use checkmate_platform::instance::InstanceRequest;
@@ -1206,19 +1269,21 @@ fn watch_instance(
             let Some(request) = guard.take_request() else {
                 continue;
             };
-            let updated = cx.update(|cx| {
+            // La poignee designe la fenetre de cette application meme quand
+            // elle n'est pas la fenetre active du bureau : `active_window`
+            // pouvait rendre `None` et perdre la demande de premier plan.
+            let alive = cx.update(|cx| {
                 cx.activate(true);
-                let Some(window) = cx.active_window() else {
-                    return;
-                };
-                let _ = window.update(cx, |_, window, cx| {
-                    if request == InstanceRequest::Setup {
-                        app.update(cx, |app, cx| app.open_onboarding(window, cx));
-                    }
-                    window.activate_window();
-                });
+                window
+                    .update(cx, |app, window, cx| {
+                        if request == InstanceRequest::Setup {
+                            app.open_onboarding(window, cx);
+                        }
+                        window.activate_window();
+                    })
+                    .is_ok()
             });
-            if updated.is_err() {
+            if !alive.unwrap_or(false) {
                 break;
             }
         }
@@ -1325,6 +1390,23 @@ mod tests {
             },
             is_held: false,
         }
+    }
+
+    #[test]
+    fn la_fin_de_signature_donne_le_bon_resultat() {
+        use super::signing_outcome;
+        use crate::state::SignatureOutcome;
+
+        assert_eq!(
+            signing_outcome(Some("signing"), Some("signed")),
+            Some(SignatureOutcome::Succeeded)
+        );
+        assert_eq!(
+            signing_outcome(Some("signing"), Some("error")),
+            Some(SignatureOutcome::Failed)
+        );
+        assert_eq!(signing_outcome(Some("signed"), Some("signed")), None);
+        assert_eq!(signing_outcome(Some("signing"), Some("signing")), None);
     }
 
     #[test]

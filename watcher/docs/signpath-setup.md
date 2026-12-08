@@ -65,7 +65,7 @@ La page de téléchargement mentionne déjà la SignPath Foundation :
 ## 5. Signer aussi le binaire interne
 
 Pour supprimer l'avertissement au lancement de l'application installée, ajoute
-`checkmate.exe` et `checkmate-ui.exe` à la configuration d'artefact SignPath, ou
-fais une seconde demande de signature sur les binaires avant Inno Setup. La
-version actuelle signe l'installeur, ce qui couvre le téléchargement et
-l'installation.
+`checkmate.exe`, `checkmate-watcher.exe` et `checkmate-ui.exe` à la
+configuration d'artefact SignPath, ou fais une seconde demande de signature sur
+les binaires avant Inno Setup. La version actuelle signe l'installeur, ce qui
+couvre le téléchargement et l'installation.
