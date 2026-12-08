@@ -54,6 +54,14 @@ pub struct CheckmateApp {
     closing_overlay: Option<Overlay>,
     /// Fenetre d'animation ouverte pendant la signature.
     signature_window: Option<gpui::WindowHandle<SignaturePopup>>,
+    /// Vrai quand le moteur a ete vu en signature depuis la derniere fin.
+    signature_seen: bool,
+    /// Derniere signature connue avant le debut de celle en cours.
+    signing_signed_before: Option<String>,
+    /// Derniere erreur connue avant le debut de celle en cours.
+    signing_error_before: Option<String>,
+    /// Fermeture differee deja programmee apres une signature sans resultat.
+    signature_close_scheduled: bool,
 }
 
 impl CheckmateApp {
@@ -84,6 +92,10 @@ impl CheckmateApp {
             drawing_signature: false,
             closing_overlay: None,
             signature_window: None,
+            signature_seen: false,
+            signing_signed_before: None,
+            signing_error_before: None,
+            signature_close_scheduled: false,
         };
         app.state.ensure_focus();
         app
@@ -167,11 +179,25 @@ impl CheckmateApp {
                     previous_mode.as_deref(),
                     app.state.status.ready().map(|status| status.mode.as_str()),
                 ) {
+                    app.signature_seen = true;
+                    app.signing_signed_before = app
+                        .state
+                        .status
+                        .ready()
+                        .and_then(|status| status.last_signed_at.clone());
+                    app.signing_error_before = app
+                        .state
+                        .status
+                        .ready()
+                        .and_then(|status| status.last_error_at.clone());
                     app.open_signature_popup(cx);
                 }
-                app.finish_signature(previous_mode.as_deref(), cx);
-                if !app.state.is_signing() && app.state.signature_result.is_none() {
-                    app.close_signature_popup(cx);
+                app.finish_signature(cx);
+                // Le moteur passe par un etat intermediaire avant de marquer le
+                // creneau : on ne referme pas la fenetre au premier changement,
+                // le resultat arrive juste apres.
+                if !app.state.is_signing() && app.signature_seen {
+                    app.schedule_signature_close(cx);
                 }
                 let signature_changed = signature.is_some_and(|points| {
                     if app.state.dashboard_signature == points {
@@ -236,11 +262,28 @@ impl CheckmateApp {
     }
 
     /// Affiche la fin de signature quand le moteur quitte l'etat `signing`.
-    fn finish_signature(&mut self, previous_mode: Option<&str>, cx: &mut Context<Self>) {
-        let current = self.state.status.ready().map(|status| status.mode.as_str());
-        let Some(outcome) = signing_outcome(previous_mode, current) else {
+    fn finish_signature(&mut self, cx: &mut Context<Self>) {
+        if !self.signature_seen || self.state.signature_result.is_some() {
+            return;
+        }
+        let Some(status) = self.state.status.ready() else {
             return;
         };
+        // Le moteur quitte `signing` avant d'ecrire la signature dans l'etat :
+        // on conclut sur le mode, sinon sur l'horodatage de la derniere
+        // signature ou de la derniere erreur.
+        let mode = status.mode.as_str();
+        if mode == "signing" {
+            return;
+        }
+        let signed_now = status.last_signed_at != self.signing_signed_before;
+        let failed_now = status.last_error_at != self.signing_error_before;
+        let outcome = signature_outcome(mode, signed_now, failed_now);
+        let Some(outcome) = outcome else {
+            return;
+        };
+        self.signature_seen = false;
+        self.signature_close_scheduled = false;
         let result = SignatureResult {
             outcome,
             start: std::time::Instant::now(),
@@ -257,6 +300,27 @@ impl CheckmateApp {
                     app.close_signature_popup(cx);
                     cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Ferme la fenetre si la signature se termine sans resultat affichable.
+    fn schedule_signature_close(&mut self, cx: &mut Context<Self>) {
+        if self.signature_close_scheduled {
+            return;
+        }
+        self.signature_close_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RESULT_GRACE).await;
+            let _ = this.update(cx, |app, cx| {
+                app.signature_close_scheduled = false;
+                if app.state.signature_result.is_some() || app.state.is_signing() {
+                    return;
+                }
+                app.signature_seen = false;
+                app.close_signature_popup(cx);
+                cx.notify();
             });
         })
         .detach();
@@ -1395,13 +1459,12 @@ fn signing_started(previous: Option<&str>, current: Option<&str>) -> bool {
     previous != Some("signing") && current == Some("signing")
 }
 
-fn signing_outcome(previous: Option<&str>, current: Option<&str>) -> Option<SignatureOutcome> {
-    if previous != Some("signing") {
-        return None;
-    }
-    match current {
-        Some("signed") => Some(SignatureOutcome::Succeeded),
-        Some("error") => Some(SignatureOutcome::Failed),
+fn signature_outcome(mode: &str, signed_now: bool, failed_now: bool) -> Option<SignatureOutcome> {
+    match mode {
+        "signed" => Some(SignatureOutcome::Succeeded),
+        "error" => Some(SignatureOutcome::Failed),
+        _ if signed_now => Some(SignatureOutcome::Succeeded),
+        _ if failed_now => Some(SignatureOutcome::Failed),
         _ => None,
     }
 }
@@ -1746,19 +1809,25 @@ mod tests {
 
     #[test]
     fn la_fin_de_signature_donne_le_bon_resultat() {
-        use super::signing_outcome;
         use crate::state::SignatureOutcome;
 
         assert_eq!(
-            signing_outcome(Some("signing"), Some("signed")),
+            super::signature_outcome("signed", false, false),
             Some(SignatureOutcome::Succeeded)
         );
         assert_eq!(
-            signing_outcome(Some("signing"), Some("error")),
+            super::signature_outcome("error", false, false),
             Some(SignatureOutcome::Failed)
         );
-        assert_eq!(signing_outcome(Some("signed"), Some("signed")), None);
-        assert_eq!(signing_outcome(Some("signing"), Some("signing")), None);
+        assert_eq!(
+            super::signature_outcome("active", true, false),
+            Some(SignatureOutcome::Succeeded)
+        );
+        assert_eq!(
+            super::signature_outcome("active", false, true),
+            Some(SignatureOutcome::Failed)
+        );
+        assert_eq!(super::signature_outcome("active", false, false), None);
     }
 
     #[test]
