@@ -85,6 +85,24 @@ def test_l_installateur_python_reste_disponible_pour_la_transition():
     assert '"$APP_DIR/.venv/bin/checkmate-ui"' in script
 
 
+def test_l_archive_linux_embarque_l_icone():
+    script = (PACKAGING / "build-linux.sh").read_text(encoding="utf-8")
+
+    assert (
+        'install -m 644 "$ROOT/assets/checkmate.png" "$STAGE/checkmate.png"'
+        in script
+    )
+
+
+def test_l_installateur_linux_cree_l_entree_desktop():
+    script = (PACKAGING / "build-linux.sh").read_text(encoding="utf-8")
+
+    assert "fr.checkmate.CheckMate.desktop" in script
+    assert "StartupWMClass=fr.checkmate.CheckMate" in script
+    assert 'rm -f "$DESKTOP_DIR/checkmate.desktop"' in script
+    assert 'Exec="$BIN_DIR/checkmate-ui"' in script
+
+
 def test_l_entree_desktop_reprend_l_identifiant_de_l_application():
     script = (
         Path(__file__).resolve().parents[1] / "scripts" / "install-service.sh"
