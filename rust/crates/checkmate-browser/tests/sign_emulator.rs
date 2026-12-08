@@ -136,7 +136,9 @@ async fn sign_variant(variant: Option<&str>) -> checkmate_browser::sign::Outcome
         diagnostics_dir: directory.join("diagnostics"),
         session_cookie: None,
     };
-    let outcome = sign::sign(&options).await.expect("signature");
+    let outcome = sign::sign(&options).await.unwrap_or_else(|error| {
+        panic!("{} : {error:?}", variant.unwrap_or("default"));
+    });
     let _ = std::fs::remove_dir_all(&directory);
     outcome
 }
