@@ -378,3 +378,16 @@ fn le_demarrage_du_moteur_affiche_l_attente(cx: &mut TestAppContext) {
     draw(visual);
     assert!(visual.debug_bounds("engine-starting").is_some());
 }
+
+#[gpui::test]
+fn un_mot_de_passe_refuse_propose_de_le_changer(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        if let Loadable::Ready(status) = &mut app.state.status {
+            status.last_error_kind = Some("credentials".to_owned());
+        }
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("update-password").is_some());
+}
