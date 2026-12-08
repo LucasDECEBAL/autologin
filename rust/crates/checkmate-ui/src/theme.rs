@@ -193,39 +193,16 @@ impl Theme {
     }
 }
 
-#[cfg(target_os = "windows")]
 fn font_family() -> SharedString {
-    "Segoe UI".into()
+    "Geist".into()
 }
 
-#[cfg(target_os = "macos")]
-fn font_family() -> SharedString {
-    ".AppleSystemUIFont".into()
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn font_family() -> SharedString {
-    "Inter".into()
-}
-
-#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn font_display() -> SharedString {
-    "Georgia".into()
+    "Geist".into()
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn font_display() -> SharedString {
-    "DejaVu Serif".into()
-}
-
-#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn mono_family() -> SharedString {
-    "Consolas".into()
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn mono_family() -> SharedString {
-    "JetBrains Mono".into()
+    "Geist Mono".into()
 }
 
 #[cfg(test)]
@@ -285,6 +262,18 @@ mod tests {
     fn le_theme_suit_l_apparence() {
         assert!(!Theme::for_appearance(WindowAppearance::Light, Motion::default()).dark);
         assert!(Theme::for_appearance(WindowAppearance::Dark, Motion::default()).dark);
+    }
+
+    #[test]
+    fn la_typographie_est_geist_partout() {
+        for theme in [
+            Theme::light(Motion::default()),
+            Theme::dark(Motion::default()),
+        ] {
+            assert_eq!(theme.font_family.as_ref(), "Geist");
+            assert_eq!(theme.font_display.as_ref(), "Geist");
+            assert_eq!(theme.mono_family.as_ref(), "Geist Mono");
+        }
     }
 
     #[test]
