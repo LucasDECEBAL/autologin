@@ -3,6 +3,7 @@
 //! La coquille lit `runtime.json` et l'API locale ecrite par Python. Elle
 //! n'ecrit aucun fichier de donnees et ne depend jamais de `checkmate-cli`.
 
+pub mod animation;
 pub mod app;
 pub mod client;
 pub mod components;

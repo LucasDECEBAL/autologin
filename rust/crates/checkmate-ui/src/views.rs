@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, ease_out_quint, px,
+    AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, px,
 };
 
 use checkmate_core::actions::ActionKind;
@@ -16,6 +16,7 @@ use checkmate_core::setup::{DAYS, PointKind, SetupStep, SignaturePoint};
 use checkmate_core::status::StatusSnapshot;
 use checkmate_core::timefmt;
 
+use crate::animation;
 use crate::app::CheckmateApp;
 use crate::components::{self, ButtonKind};
 use crate::signature;
@@ -1273,6 +1274,7 @@ fn trace_canvas(
     let trace = trace.to_vec();
     let has_trace = trace.len() >= 2;
     let color = theme.accent;
+    let reduced = theme.motion.reduced;
     div()
         .relative()
         .w_full()
@@ -1295,15 +1297,22 @@ fn trace_canvas(
                         (bounds, signature::fit_points(&trace, width, height))
                     },
                     move |_, (bounds, points), window, _| {
-                        let visible = start.map_or(points.len(), |start| {
-                            let total = u128::try_from(points.len()).unwrap_or(u128::MAX);
-                            let elapsed = start.elapsed().as_millis().saturating_mul(total);
-                            let visible = usize::try_from(elapsed / 1_200).unwrap_or(usize::MAX);
-                            if visible < points.len() {
-                                window.request_animation_frame();
+                        let visible = match start {
+                            Some(start) if !reduced => {
+                                let playback = animation::Playback::from_start(
+                                    start,
+                                    Duration::from_millis(1200),
+                                    false,
+                                );
+                                let total = u128::try_from(points.len()).unwrap_or(u128::MAX);
+                                let elapsed = playback.elapsed().as_millis().saturating_mul(total);
+                                let visible =
+                                    usize::try_from(elapsed / 1_200).unwrap_or(usize::MAX);
+                                playback.request_frame(window);
+                                visible.max(1)
                             }
-                            visible.max(1)
-                        });
+                            _ => points.len(),
+                        };
                         let points = &points[..visible.min(points.len())];
                         paint_trace(window, bounds.origin, points, color);
                     },
@@ -1592,7 +1601,7 @@ pub fn modal(
     container
         .with_animation(
             "modal-backdrop",
-            Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()),
+            animation::tween(Duration::from_millis(180), animation::ease_out_quint),
             gpui::Styled::opacity,
         )
         .into_any_element()
@@ -1604,7 +1613,7 @@ fn animate_hero(hero: Div, theme: &Theme, mode: &str) -> AnyElement {
     }
     hero.with_animation(
         SharedString::from(format!("hero-{mode}")),
-        Animation::new(theme.motion.normal).with_easing(ease_out_quint()),
+        animation::tween(theme.motion.normal, animation::ease_out_quint),
         |element, delta| element.opacity(0.3 + 0.7 * delta),
     )
     .into_any_element()
@@ -1620,16 +1629,28 @@ fn animate_modal_content(
         return content.into_any_element();
     }
     let (id, duration, sens) = if closing {
-        ("modal-content-out", 180, -1.0)
+        ("modal-content-out", Duration::from_millis(180), -1.0)
     } else {
-        ("modal-content-in", 320, 1.0)
+        ("modal-content-in", Duration::from_millis(320), 1.0)
     };
+    let timeline = animation::Timeline::new(false).with_step(
+        "avancement",
+        Duration::ZERO,
+        duration,
+        animation::ease_out_quint,
+    );
     content
         .with_animation(
             id,
-            Animation::new(Duration::from_millis(duration)).with_easing(ease_out_quint()),
+            animation::tween(duration, animation::linear),
             move |element, delta| {
-                let avancement = if sens > 0.0 { delta } else { 1.0 - delta };
+                let elapsed = duration.mul_f32(delta);
+                let avancement = timeline.sample("avancement", elapsed).unwrap_or(1.0);
+                let avancement = if sens > 0.0 {
+                    avancement
+                } else {
+                    1.0 - avancement
+                };
                 let element = element.opacity(avancement);
                 if slide {
                     element.mr(px(-(1.0 - avancement) * 120.0))
@@ -1663,7 +1684,7 @@ pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
     } else {
         card.with_animation(
             "signature-stage-card",
-            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            animation::tween(Duration::from_millis(320), animation::ease_out_quint),
             |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
         )
         .into_any_element()
@@ -1703,7 +1724,7 @@ fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
     } else {
         logo.with_animation(
             "signing-mark-out",
-            Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+            animation::tween(Duration::from_millis(220), animation::ease_out_quint),
             |element, delta| element.opacity(1.0 - delta),
         )
         .into_any_element()
@@ -1724,7 +1745,7 @@ fn stage_text(theme: &Theme, result: Option<SignatureResult>, detail: Option<Str
         signing
             .with_animation(
                 "signing-text-out",
-                Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()),
+                animation::tween(Duration::from_millis(200), animation::ease_out_quint),
                 |element, delta| element.opacity(1.0 - delta),
             )
             .into_any_element()
@@ -1736,7 +1757,7 @@ fn stage_text(theme: &Theme, result: Option<SignatureResult>, detail: Option<Str
         entering
             .with_animation(
                 "result-text-in",
-                Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
+                animation::tween(Duration::from_millis(280), animation::ease_out_quint),
                 gpui::Styled::opacity,
             )
             .into_any_element()
@@ -1799,7 +1820,7 @@ fn signing_mark(theme: &Theme) -> Div {
         .bg(theme.accent)
         .with_animation(
             "signing-halo",
-            Animation::new(Duration::from_millis(2400)).repeat(),
+            animation::repeat(Duration::from_millis(2400)),
             move |element, delta| {
                 let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
                 let size = 64.0 + 30.0 * wave;
@@ -1812,7 +1833,7 @@ fn signing_mark(theme: &Theme) -> Div {
         );
     let picture = logo().size(px(64.0)).with_animation(
         "signing-logo",
-        Animation::new(Duration::from_millis(2400)).repeat(),
+        animation::repeat(Duration::from_millis(2400)),
         |element, delta| {
             let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
             element
@@ -1865,13 +1886,7 @@ fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
         gpui::canvas(
             move |bounds, _, _| (bounds, start),
             move |_, (bounds, start), window, _| {
-                paint_result_mark(
-                    window,
-                    bounds,
-                    start.elapsed().as_secs_f32(),
-                    success,
-                    color,
-                );
+                paint_result_mark(window, bounds, start, success, color);
             },
         )
         .absolute()
@@ -1879,143 +1894,50 @@ fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
     )
 }
 
+/// Duree du trace du cercle et de l'icone de signature.
+const SIGNATURE_MARK_DURATION: Duration = Duration::from_millis(900);
+const SIGNATURE_CIRCLE_DURATION: Duration = Duration::from_millis(550);
+const SIGNATURE_ICON_START: Duration = Duration::from_millis(450);
+const SIGNATURE_ICON_DURATION: Duration = Duration::from_millis(450);
+
 fn paint_result_mark(
     window: &mut gpui::Window,
     bounds: gpui::Bounds<gpui::Pixels>,
-    elapsed: f32,
+    start: std::time::Instant,
     success: bool,
     color: gpui::Rgba,
 ) {
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
-    let circle = (elapsed / 0.55).clamp(0.0, 1.0);
-    let icon = ((elapsed - 0.45) / 0.45).clamp(0.0, 1.0);
+    let timeline = animation::Timeline::new(false)
+        .with_step(
+            "circle",
+            Duration::ZERO,
+            SIGNATURE_CIRCLE_DURATION,
+            animation::linear,
+        )
+        .with_step(
+            "icon",
+            SIGNATURE_ICON_START,
+            SIGNATURE_ICON_DURATION,
+            animation::linear,
+        );
+    let playback = animation::Playback::from_start(start, SIGNATURE_MARK_DURATION, false);
+    let elapsed = playback.elapsed();
+    let circle = timeline.sample("circle", elapsed).unwrap_or(1.0);
+    let icon = timeline.sample("icon", elapsed).unwrap_or(1.0);
     if circle > 0.0 {
-        paint_circle(window, bounds, circle, color);
+        animation::canvas::paint_circle(window, bounds, circle, px(3.0), color);
     }
     let center = gpui::point(
-        bounds.origin.x + px(width / 2.0),
-        bounds.origin.y + px(height / 2.0),
+        bounds.origin.x + bounds.size.width / 2.0,
+        bounds.origin.y + bounds.size.height / 2.0,
     );
-    let span = width.min(height);
+    let span = f32::from(bounds.size.width.min(bounds.size.height));
     if success {
-        let points = [
-            gpui::point(center.x - px(span * 0.19), center.y + px(span * 0.01)),
-            gpui::point(center.x - px(span * 0.05), center.y + px(span * 0.15)),
-            gpui::point(center.x + px(span * 0.21), center.y - px(span * 0.14)),
-        ];
-        paint_progress_line(window, &points, icon, color);
+        animation::canvas::paint_check(window, center, span, icon, px(3.0), color);
     } else {
-        paint_cross(window, center, span, icon, color);
+        animation::canvas::paint_cross(window, center, span, icon, px(3.0), color);
     }
-    if circle < 1.0 || icon < 1.0 {
-        window.request_animation_frame();
-    }
-}
-
-fn paint_circle(
-    window: &mut gpui::Window,
-    bounds: gpui::Bounds<gpui::Pixels>,
-    progress: f32,
-    color: gpui::Rgba,
-) {
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
-    let center = (
-        f32::from(bounds.origin.x) + width / 2.0,
-        f32::from(bounds.origin.y) + height / 2.0,
-    );
-    let radius = width.min(height) * 0.36;
-    let sweep = std::f32::consts::TAU * progress;
-    let mut path = gpui::PathBuilder::stroke(px(3.0));
-    for index in 0..=96_u8 {
-        let fraction = f32::from(index) / 96.0;
-        if fraction > progress {
-            break;
-        }
-        let angle = -std::f32::consts::FRAC_PI_2 + sweep * fraction;
-        let position = gpui::point(
-            px(center.0 + radius * angle.cos()),
-            px(center.1 + radius * angle.sin()),
-        );
-        if index == 0 {
-            path.move_to(position);
-        } else {
-            path.line_to(position);
-        }
-    }
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
-    }
-}
-
-fn paint_cross(
-    window: &mut gpui::Window,
-    center: gpui::Point<gpui::Pixels>,
-    span: f32,
-    progress: f32,
-    color: gpui::Rgba,
-) {
-    let offset = span * 0.14;
-    let first = [
-        gpui::point(center.x - px(offset), center.y - px(offset)),
-        gpui::point(center.x + px(offset), center.y + px(offset)),
-    ];
-    let second = [
-        gpui::point(center.x + px(offset), center.y - px(offset)),
-        gpui::point(center.x - px(offset), center.y + px(offset)),
-    ];
-    paint_progress_line(window, &first, (progress * 2.0).min(1.0), color);
-    paint_progress_line(
-        window,
-        &second,
-        (progress * 2.0 - 1.0).clamp(0.0, 1.0),
-        color,
-    );
-}
-
-fn paint_progress_line(
-    window: &mut gpui::Window,
-    points: &[gpui::Point<gpui::Pixels>],
-    progress: f32,
-    color: gpui::Rgba,
-) {
-    if points.len() < 2 || progress <= 0.0 {
-        return;
-    }
-    let total: f32 = points
-        .windows(2)
-        .map(|pair| distance(pair[0], pair[1]))
-        .sum();
-    let mut remaining = total * progress.clamp(0.0, 1.0);
-    let mut path = gpui::PathBuilder::stroke(px(3.0));
-    path.move_to(points[0]);
-    for pair in points.windows(2) {
-        let length = distance(pair[0], pair[1]);
-        if length <= f32::EPSILON {
-            continue;
-        }
-        if remaining >= length {
-            path.line_to(pair[1]);
-            remaining -= length;
-            continue;
-        }
-        let ratio = remaining / length;
-        path.line_to(gpui::point(
-            px(f32::from(pair[0].x) + (f32::from(pair[1].x) - f32::from(pair[0].x)) * ratio),
-            px(f32::from(pair[0].y) + (f32::from(pair[1].y) - f32::from(pair[0].y)) * ratio),
-        ));
-        break;
-    }
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
-    }
-}
-
-fn distance(from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) -> f32 {
-    let dx = f32::from(to.x) - f32::from(from.x);
-    let dy = f32::from(to.y) - f32::from(from.y);
-    (dx * dx + dy * dy).sqrt()
+    playback.request_frame(window);
 }
 
 fn signing_bar(theme: &Theme) -> Div {
@@ -2035,7 +1957,7 @@ fn signing_bar(theme: &Theme) -> Div {
             .bg(theme.accent)
             .with_animation(
                 "signing-bar",
-                Animation::new(Duration::from_millis(1200)).repeat(),
+                animation::repeat(Duration::from_millis(1200)),
                 |element, delta| {
                     let sweep = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
                     let width = 36.0 + 64.0 * sweep;
