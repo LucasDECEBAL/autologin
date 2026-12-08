@@ -2116,6 +2116,7 @@ fn exit_reconfigure_card(
                 .gap(theme.spacing.sm)
                 .child(
                     components::button(theme, "exit-stay", "Rester", ButtonKind::Ghost, true)
+                        .debug_selector(|| "exit-stay".to_owned())
                         .when(state.focus == FocusId::DialogCancel, |button| {
                             button.border_2().border_color(theme.focus_ring)
                         })
@@ -2134,6 +2135,7 @@ fn exit_reconfigure_card(
                     .when(state.focus == FocusId::DialogDiscard, |button| {
                         button.border_2().border_color(theme.focus_ring)
                     })
+                    .debug_selector(|| "exit-discard".to_owned())
                     .on_click(cx.listener(
                         |this, _: &ClickEvent, window, cx| {
                             this.discard_exit(window, cx);
@@ -2151,6 +2153,7 @@ fn exit_reconfigure_card(
                     .when(state.focus == FocusId::DialogAccept, |button| {
                         button.border_2().border_color(theme.focus_ring)
                     })
+                    .debug_selector(|| "exit-save".to_owned())
                     .on_click(cx.listener(
                         |this, _: &ClickEvent, window, cx| {
                             this.accept_modal(window, cx);
