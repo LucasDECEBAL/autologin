@@ -19,7 +19,9 @@ use checkmate_core::timefmt;
 use crate::app::CheckmateApp;
 use crate::components::{self, ButtonKind};
 use crate::signature;
-use crate::state::{AppState, Field, FocusId, Loadable, Overlay, Screen};
+use crate::state::{
+    AppState, Field, FocusId, Loadable, Overlay, Screen, SignatureOutcome, SignatureResult,
+};
 use crate::theme::Theme;
 
 /// Gestionnaires de la zone de signature, fournis par l'application.
@@ -1702,6 +1704,245 @@ fn signing_mark(theme: &Theme) -> Div {
         },
     );
     mark.child(halo).child(picture)
+}
+
+/// Animation de fin de signature : trace un cercle puis une coche ou une croix.
+pub fn signature_result_overlay(
+    theme: &Theme,
+    result: SignatureResult,
+    detail: Option<String>,
+) -> AnyElement {
+    let success = result.outcome == SignatureOutcome::Succeeded;
+    let title = if success {
+        "Signature envoyée"
+    } else {
+        "Signature échouée"
+    };
+    let body = result_message(success, detail);
+    let card = components::card(theme)
+        .w(px(430.0))
+        .items_center()
+        .gap(theme.spacing.md)
+        .debug_selector(|| "signature-result".to_owned())
+        .child(result_mark(theme, result))
+        .child(components::heading(theme, title))
+        .child(components::muted(theme, body));
+    let card = if theme.motion.reduced {
+        card.into_any_element()
+    } else {
+        card.with_animation(
+            "signature-result-card",
+            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
+            |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
+        )
+        .into_any_element()
+    };
+    div()
+        .debug_selector(|| "signature-result-overlay".to_owned())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::rgba(0x0000_00AA))
+        .child(card)
+        .into_any_element()
+}
+
+fn result_message(success: bool, detail: Option<String>) -> String {
+    if success {
+        return "Le créneau est enregistré comme signé.".to_owned();
+    }
+    detail
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or_else(|| {
+            "CESAR a refusé la signature. CheckMate réessaiera au prochain créneau.".to_owned()
+        })
+}
+
+fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
+    const BOX: f32 = 112.0;
+    let success = result.outcome == SignatureOutcome::Succeeded;
+    let color = if success { theme.accent } else { theme.error };
+    let mark = div()
+        .relative()
+        .size(px(BOX))
+        .flex()
+        .items_center()
+        .justify_center();
+    if theme.motion.reduced {
+        return mark.child(
+            div()
+                .size(px(76.0))
+                .rounded(px(999.0))
+                .border_2()
+                .border_color(color)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(34.0))
+                .text_color(color)
+                .child(if success { "✓" } else { "✕" }),
+        );
+    }
+    let start = result.start;
+    mark.child(
+        gpui::canvas(
+            move |bounds, _, _| (bounds, start),
+            move |_, (bounds, start), window, _| {
+                paint_result_mark(
+                    window,
+                    bounds,
+                    start.elapsed().as_secs_f32(),
+                    success,
+                    color,
+                );
+            },
+        )
+        .absolute()
+        .size_full(),
+    )
+}
+
+fn paint_result_mark(
+    window: &mut gpui::Window,
+    bounds: gpui::Bounds<gpui::Pixels>,
+    elapsed: f32,
+    success: bool,
+    color: gpui::Rgba,
+) {
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    let circle = (elapsed / 0.55).clamp(0.0, 1.0);
+    let icon = ((elapsed - 0.45) / 0.45).clamp(0.0, 1.0);
+    if circle > 0.0 {
+        paint_circle(window, bounds, circle, color);
+    }
+    let center = gpui::point(
+        bounds.origin.x + px(width / 2.0),
+        bounds.origin.y + px(height / 2.0),
+    );
+    let span = width.min(height);
+    if success {
+        let points = [
+            gpui::point(center.x - px(span * 0.19), center.y + px(span * 0.01)),
+            gpui::point(center.x - px(span * 0.05), center.y + px(span * 0.15)),
+            gpui::point(center.x + px(span * 0.21), center.y - px(span * 0.14)),
+        ];
+        paint_progress_line(window, &points, icon, color);
+    } else {
+        paint_cross(window, center, span, icon, color);
+    }
+    if circle < 1.0 || icon < 1.0 {
+        window.request_animation_frame();
+    }
+}
+
+fn paint_circle(
+    window: &mut gpui::Window,
+    bounds: gpui::Bounds<gpui::Pixels>,
+    progress: f32,
+    color: gpui::Rgba,
+) {
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    let center = (
+        f32::from(bounds.origin.x) + width / 2.0,
+        f32::from(bounds.origin.y) + height / 2.0,
+    );
+    let radius = width.min(height) * 0.36;
+    let sweep = std::f32::consts::TAU * progress;
+    let mut path = gpui::PathBuilder::stroke(px(3.0));
+    for index in 0..=96_u8 {
+        let fraction = f32::from(index) / 96.0;
+        if fraction > progress {
+            break;
+        }
+        let angle = -std::f32::consts::FRAC_PI_2 + sweep * fraction;
+        let position = gpui::point(
+            px(center.0 + radius * angle.cos()),
+            px(center.1 + radius * angle.sin()),
+        );
+        if index == 0 {
+            path.move_to(position);
+        } else {
+            path.line_to(position);
+        }
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn paint_cross(
+    window: &mut gpui::Window,
+    center: gpui::Point<gpui::Pixels>,
+    span: f32,
+    progress: f32,
+    color: gpui::Rgba,
+) {
+    let offset = span * 0.14;
+    let first = [
+        gpui::point(center.x - px(offset), center.y - px(offset)),
+        gpui::point(center.x + px(offset), center.y + px(offset)),
+    ];
+    let second = [
+        gpui::point(center.x + px(offset), center.y - px(offset)),
+        gpui::point(center.x - px(offset), center.y + px(offset)),
+    ];
+    paint_progress_line(window, &first, (progress * 2.0).min(1.0), color);
+    paint_progress_line(
+        window,
+        &second,
+        (progress * 2.0 - 1.0).clamp(0.0, 1.0),
+        color,
+    );
+}
+
+fn paint_progress_line(
+    window: &mut gpui::Window,
+    points: &[gpui::Point<gpui::Pixels>],
+    progress: f32,
+    color: gpui::Rgba,
+) {
+    if points.len() < 2 || progress <= 0.0 {
+        return;
+    }
+    let total: f32 = points
+        .windows(2)
+        .map(|pair| distance(pair[0], pair[1]))
+        .sum();
+    let mut remaining = total * progress.clamp(0.0, 1.0);
+    let mut path = gpui::PathBuilder::stroke(px(3.0));
+    path.move_to(points[0]);
+    for pair in points.windows(2) {
+        let length = distance(pair[0], pair[1]);
+        if length <= f32::EPSILON {
+            continue;
+        }
+        if remaining >= length {
+            path.line_to(pair[1]);
+            remaining -= length;
+            continue;
+        }
+        let ratio = remaining / length;
+        path.line_to(gpui::point(
+            px(f32::from(pair[0].x) + (f32::from(pair[1].x) - f32::from(pair[0].x)) * ratio),
+            px(f32::from(pair[0].y) + (f32::from(pair[1].y) - f32::from(pair[0].y)) * ratio),
+        ));
+        break;
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn distance(from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) -> f32 {
+    let dx = f32::from(to.x) - f32::from(from.x);
+    let dy = f32::from(to.y) - f32::from(from.y);
+    (dx * dx + dy * dy).sqrt()
 }
 
 fn signing_bar(theme: &Theme) -> Div {

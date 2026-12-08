@@ -22,7 +22,7 @@ use checkmate_core::setup::{
 use checkmate_core::status::{ActionResult, StatusSnapshot};
 use checkmate_ui::app::CheckmateApp;
 use checkmate_ui::client::{ApiError, Backend, SetupBackend};
-use checkmate_ui::state::{FormState, Loadable, Overlay};
+use checkmate_ui::state::{FormState, Loadable, Overlay, SignatureOutcome, SignatureResult};
 use checkmate_ui::views;
 
 struct Fake;
@@ -181,6 +181,27 @@ fn la_fenetre_d_attente_s_affiche_pendant_la_signature(cx: &mut TestAppContext) 
     });
     draw(visual);
     assert!(visual.debug_bounds("signing-overlay").is_some());
+}
+
+#[gpui::test]
+fn la_fin_de_signature_s_affiche(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("signature-result-overlay").is_none());
+    for outcome in [SignatureOutcome::Succeeded, SignatureOutcome::Failed] {
+        view.update(&mut visual.cx, |app, cx| {
+            app.state.signature_result = Some(SignatureResult {
+                outcome,
+                start: std::time::Instant::now(),
+            });
+            cx.notify();
+        });
+        draw(visual);
+        assert!(
+            visual.debug_bounds("signature-result").is_some(),
+            "la carte de fin de signature doit s'afficher"
+        );
+    }
 }
 
 #[gpui::test]
