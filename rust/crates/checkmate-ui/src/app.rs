@@ -247,6 +247,9 @@ impl CheckmateApp {
             kind: gpui::WindowKind::PopUp,
             is_resizable: false,
             focus: false,
+            // Sans decoration, la petite fenetre ressemble a une carte posee
+            // sur le bureau ; elle se ferme d'elle-meme a la fin du resultat.
+            window_decorations: Some(gpui::WindowDecorations::Client),
             ..WindowOptions::default()
         };
         let app = cx.entity();

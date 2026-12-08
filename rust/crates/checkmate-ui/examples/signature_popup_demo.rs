@@ -98,6 +98,7 @@ fn main() {
             kind: gpui::WindowKind::PopUp,
             is_resizable: false,
             focus: false,
+            window_decorations: Some(gpui::WindowDecorations::Client),
             ..WindowOptions::default()
         };
         let popup = cx.open_window(options, |_window, cx| {
