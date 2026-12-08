@@ -97,7 +97,8 @@ ni d'un serveur local de configuration.
   signes toi-même, tu peux fermer la fenêtre : CheckMate vérifie l'émargement et
   enregistre la présence au lieu de signaler une erreur.
 - Dès que la signature démarre, une petite fenêtre sans barre de titre passe au
-  premier plan et affiche l'attente sans voler le clavier. Elle enchaîne sur le
+  premier plan et affiche l'attente sans voler le clavier. Elle s'ouvre même si
+  le tableau de bord est fermé et l'icône seule tourne. Elle enchaîne sur le
   résultat, coche verte si la signature est passée, croix rouge avec le motif en
   cas d'échec, puis se referme après quelques secondes. Le tableau de bord garde
   la même animation.
