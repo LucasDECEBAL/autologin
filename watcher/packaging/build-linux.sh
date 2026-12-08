@@ -24,6 +24,8 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 
 cp "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/config.example.toml" "$STAGE/"
+cp "$REPO/rust/crates/checkmate-ui/assets/fonts/Geist-OFL.txt" "$STAGE/"
+cp "$REPO/rust/crates/checkmate-ui/assets/fonts/GeistMono-OFL.txt" "$STAGE/"
 cp -a "$ROOT/docs" "$STAGE/"
 cp "$NATIVE_UI" "$STAGE/checkmate-ui"
 cp "$NATIVE_CLI" "$STAGE/checkmate"
