@@ -38,6 +38,8 @@ Source: "..\dist\CheckMate\checkmate-watcher.exe"; DestDir: "{app}"; Flags: igno
 Source: "..\dist\CheckMate\checkmate-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\checkmate.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\CheckMate\Geist-OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\CheckMate\GeistMono-OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\CheckMate\config.example.toml"; DestDir: "{app}"; Flags: ignoreversion
 
