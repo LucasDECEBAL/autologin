@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, ease_out_quint, px,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, ease_out_quint, px,
 };
 
 use checkmate_core::actions::ActionKind;
@@ -1555,6 +1555,14 @@ pub fn modal(
         } => notice_card(state, theme, cx, title, body, *failed),
     };
     let settings = matches!(overlay, Overlay::Settings);
+    let content = if settings {
+        content.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
+        )
+    } else {
+        content
+    };
     let content = animate_modal_content(content, theme, settings, closing);
     let container = div()
         .debug_selector(|| "modal".to_owned())
@@ -1565,7 +1573,14 @@ pub fn modal(
         .flex()
         .bg(gpui::rgba(0x0000_00AA));
     let container = if settings {
-        container.items_start().justify_end().child(content)
+        container
+            .items_start()
+            .justify_end()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_settings(cx)),
+            )
+            .child(content)
     } else {
         container.items_center().justify_center().child(content)
     };

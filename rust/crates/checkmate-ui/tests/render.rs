@@ -247,6 +247,31 @@ fn la_modale_piege_le_focus(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn un_clic_hors_des_reglages_ferme_le_panneau(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_settings();
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    let modal = visual.debug_bounds("modal").expect("fond modal absent");
+    let outside = modal.origin + gpui::point(gpui::px(8.0), gpui::px(8.0));
+    visual.simulate_click(outside, Modifiers::default());
+    view.update(&mut visual.cx, |app, _| {
+        assert!(
+            app.state.overlay.is_none(),
+            "le clic hors du panneau doit le fermer"
+        );
+    });
+    draw(visual);
+    assert!(
+        visual.debug_bounds("settings-panel").is_some(),
+        "le panneau doit rester visible pendant son animation de sortie"
+    );
+}
+
+#[gpui::test]
 fn echap_ferme_la_modale_au_clavier(cx: &mut TestAppContext) {
     let (view, visual) = harness(cx);
     view.update(&mut visual.cx, |app, cx| {
