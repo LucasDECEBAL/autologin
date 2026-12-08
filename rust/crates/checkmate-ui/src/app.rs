@@ -1657,14 +1657,30 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
                 None
             }
         };
+        // La fenetre d'animation est un enfant de cette application : la
+        // fermer ne doit pas quitter le tableau de bord.
+        let dashboard = window_handle.as_ref().map(|handle| handle.window_id());
         if let checkmate_platform::instance::Acquisition::Primary(guard) = instance
             && let Some(handle) = window_handle
         {
             watch_instance(guard, handle, cx);
         }
-        cx.on_window_closed(|cx| cx.quit()).detach();
+        cx.on_window_closed(move |cx| {
+            if !dashboard_still_open(cx, dashboard) {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.activate(true);
     });
+}
+
+/// Vrai quand la fenetre principale est encore ouverte.
+///
+/// GPUI signale la fermeture de n'importe quelle fenetre ; seule celle du
+/// tableau de bord doit arreter l'application.
+fn dashboard_still_open(cx: &App, dashboard: Option<gpui::WindowId>) -> bool {
+    dashboard.is_some_and(|id| cx.windows().iter().any(|window| window.window_id() == id))
 }
 
 /// Repond aux demandes d'un second lancement : focus ou assistant.
