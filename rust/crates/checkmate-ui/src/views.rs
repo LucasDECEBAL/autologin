@@ -1308,7 +1308,9 @@ fn trace_canvas(
                                 let elapsed = playback.elapsed().as_millis().saturating_mul(total);
                                 let visible =
                                     usize::try_from(elapsed / 1_200).unwrap_or(usize::MAX);
-                                playback.request_frame(window);
+                                if visible < points.len() {
+                                    window.request_animation_frame();
+                                }
                                 visible.max(1)
                             }
                             _ => points.len(),
