@@ -1,4 +1,88 @@
 {
+  "1.0.0": {
+    "version": "1.0.0",
+    "importance": "important",
+    "title": "CheckMate 1.0 est là.",
+    "summary": "Une version plus rapide, plus légère et entièrement native. Ton compte, ton planning et ta signature sont conservés : rien à refaire.",
+    "teaser": "Même usage, nouveau moteur : plus rapide, plus léger, sans Python.",
+    "metrics": [
+      {
+        "value": "320×",
+        "label": "plus rapide au démarrage",
+        "detail": "3 ms au lieu de 963 ms"
+      },
+      {
+        "value": "86 %",
+        "label": "plus léger à installer",
+        "detail": "6,5 Mo au lieu de 47,5 Mo"
+      },
+      {
+        "value": "9×",
+        "label": "moins de mémoire",
+        "detail": "4,6 Mo au lieu de 43,5 Mo"
+      }
+    ],
+    "performance": {
+      "title": "Un démarrage en un éclair",
+      "description": "Le temps que met le moteur à démarrer, avant et après.",
+      "items": [
+        {
+          "label": "Démarrage",
+          "before": 963,
+          "after": 3,
+          "unit": "ms"
+        },
+        {
+          "label": "Mémoire utilisée",
+          "before": 43.5,
+          "after": 4.6,
+          "unit": "Mo"
+        },
+        {
+          "label": "Taille de l'installeur",
+          "before": 47.5,
+          "after": 6.5,
+          "unit": "Mo"
+        }
+      ]
+    },
+    "features": [
+      {
+        "title": "Une installation sans Python",
+        "description": "Un seul fichier à télécharger. Plus besoin d'installer Python ou uv."
+      },
+      {
+        "title": "Une interface qui répond tout de suite",
+        "description": "Tableau de bord, réglages et assistant sont natifs, sans navigateur intermédiaire."
+      },
+      {
+        "title": "Une confirmation claire avant de signer",
+        "description": "Quand CESAR ouvre l'émargement, une fenêtre te demande si tu es présent, avec le temps restant."
+      },
+      {
+        "title": "La signature animée au premier plan",
+        "description": "Pendant l'envoi, une petite fenêtre montre la signature se rejouer, même si le tableau de bord est fermé."
+      },
+      {
+        "title": "Des notifications système",
+        "description": "L'alerte arrive dans le centre de notifications et l'icône reste dans la barre des tâches."
+      },
+      {
+        "title": "Ta signature, rejouée à l'identique",
+        "description": "Elle est conservée et vérifiée avant l'envoi. Tes réglages restent en place."
+      },
+      {
+        "title": "Les mises à jour depuis CheckMate",
+        "description": "Il vérifie, télécharge et installe les nouvelles versions, avec un contrôle d'intégrité."
+      },
+      {
+        "title": "Des messages clairs en cas de souci",
+        "description": "Si une signature échoue, CheckMate garde une capture et explique quoi vérifier."
+      }
+    ],
+    "measurement": "Démarrage et mémoire mesurés sous Linux le 2 décembre 2026, p95 sur 20 lancements. Taille de l'installeur Windows relevée sur l'artefact publié. Les valeurs varient selon le PC.",
+    "url": "https://github.com/MattiaPARRINELLO/autologin/releases/tag/watcher-v1.0.0-rc.1"
+  },
   "1.0.0-rc.1": {
     "version": "1.0.0-rc.1",
     "importance": "important",
