@@ -53,13 +53,6 @@ fn main() {
     if args.first().is_some_and(|argument| argument == "--tray") {
         std::process::exit(checkmate_cli::tray_runner::run(config_argument(&args)));
     }
-    if args
-        .first()
-        .is_some_and(|argument| argument == "--signature")
-    {
-        run_signature(config_argument(&args));
-        return;
-    }
     if args.first().is_some_and(|argument| argument == "notify") {
         std::process::exit(checkmate_cli::integrations::notify(&args[1..]));
     }
@@ -70,6 +63,14 @@ fn main() {
         .iter()
         .any(|argument| argument == "--headless" || argument == "--check")
         || checkmate_platform::headless_by_environment();
+    if !headless
+        && args
+            .first()
+            .is_some_and(|argument| argument == "--signature")
+    {
+        run_signature(config_argument(&args));
+        return;
+    }
     if !headless {
         if args.iter().any(|argument| argument == "--setup") {
             match config_argument(&args) {
