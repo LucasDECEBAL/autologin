@@ -327,8 +327,10 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                     SignalPlan::AutoSign | SignalPlan::Prompt => {
                         let _ = state.increment("stats.detections", 1);
                         let _ = state.set_meta("last_detection_at", now_iso());
-                        let decision = resolve_decision(&config, &signal.label, plan);
+                        // Le créneau est figé avant l'attente : une réponse tardive
+                        // ne doit pas marquer le créneau suivant comme signé.
                         let window_key = config.schedule.window_key(local_now());
+                        let decision = resolve_decision(&config, &signal.label, plan);
                         let cookie = session.as_ref().and_then(CesarHttp::session_cookie);
                         handle_decision(
                             &config,
