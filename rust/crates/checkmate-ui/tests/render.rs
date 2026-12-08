@@ -484,7 +484,11 @@ fn un_mot_de_passe_refuse_propose_de_le_changer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn le_popup_de_signature_affiche_l_animation(cx: &mut TestAppContext) {
     let (view, _visual) = harness(cx);
-    let (_popup, popup_visual) = cx.add_window_view(|_, cx| SignaturePopup::new(view.clone(), cx));
+    let stage = views::SignatureStage {
+        signing: true,
+        ..views::SignatureStage::default()
+    };
+    let (_popup, popup_visual) = cx.add_window_view(|_, cx| SignaturePopup::new(&view, stage, cx));
     view.update(&mut popup_visual.cx, |app, _| {
         app.state.status = Loadable::Ready(StatusSnapshot {
             mode: "signing".to_owned(),

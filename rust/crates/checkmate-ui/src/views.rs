@@ -1690,10 +1690,38 @@ fn animate_modal_content(
         .into_any_element()
 }
 
+/// Donnees d'affichage de l'animation de signature.
+///
+/// La fenetre d'animation les garde en propre : elle ne lit pas l'etat de
+/// l'application pendant son rendu, ce que GPUI refuse si la mise a jour qui
+/// vient d'ouvrir la fenetre tient encore l'entite.
+#[derive(Clone, Default)]
+pub struct SignatureStage {
+    pub signing: bool,
+    pub result: Option<SignatureResult>,
+    pub detail: Option<String>,
+}
+
+impl SignatureStage {
+    /// Extrait les donnees d'affichage de l'etat de l'application.
+    #[must_use]
+    pub fn from_state(state: &AppState) -> Self {
+        Self {
+            signing: state.is_signing(),
+            result: state.signature_result,
+            detail: state
+                .status
+                .ready()
+                .and_then(|status| status.last_error_message.clone()),
+        }
+    }
+}
+
 /// Carte commune a l'attente et au resultat, pour que la transition reste
 /// continue : le logo s'efface sous le cercle pendant que le texte change.
 pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
-    let card = signature_stage_card(state, theme)?;
+    let animation = SignatureStage::from_state(state);
+    let card = signature_stage_card(&animation, theme)?;
     let overlay = div()
         .absolute()
         .top_0()
@@ -1714,15 +1742,12 @@ pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
 
 /// Carte d'attente ou de resultat de signature, partagee par l'overlay du
 /// tableau de bord et la fenetre d'animation.
-pub fn signature_stage_card(state: &AppState, theme: &Theme) -> Option<AnyElement> {
-    let result = state.signature_result;
-    if result.is_none() && !state.is_signing() {
+pub fn signature_stage_card(stage: &SignatureStage, theme: &Theme) -> Option<AnyElement> {
+    let result = stage.result;
+    if result.is_none() && !stage.signing {
         return None;
     }
-    let detail = state
-        .status
-        .ready()
-        .and_then(|status| status.last_error_message.clone());
+    let detail = stage.detail.clone();
     let card = components::card(theme)
         .w(px(430.0))
         .items_center()
