@@ -297,6 +297,7 @@ fn dashboard_ready(
         .child(facts_row(status, theme));
     let hero = animate_hero(hero, theme, &status.mode);
     let mut column = components::content_column(theme)
+        .gap(theme.spacing.lg)
         .child(hero)
         .when(
             status.last_error_kind.as_deref() == Some("credentials"),
@@ -334,22 +335,23 @@ fn dashboard_ready(
         .child(
             div()
                 .flex()
-                .items_start()
                 .gap(theme.spacing.lg)
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.0))
+                        .h_full()
                         .child(signature_card(state, theme)),
                 )
                 .child(
                     div()
                         .w(px(300.0))
+                        .h_full()
                         .flex()
                         .flex_col()
                         .gap(theme.spacing.lg)
-                        .child(schedule_card(status, theme))
-                        .child(grades_card(state, status, theme, cx)),
+                        .child(schedule_card(status, theme).flex_none())
+                        .child(grades_card(state, status, theme, cx).flex_1()),
                 ),
         )
         .child(counters_card(status, theme))
@@ -612,6 +614,7 @@ fn facts_row(status: &StatusSnapshot, theme: &Theme) -> Div {
 fn signature_card(state: &AppState, theme: &Theme) -> Div {
     if let Some((path, name)) = &state.last_sent_signature {
         return components::card(theme)
+            .h_full()
             .child(components::section_label(
                 theme,
                 "Derniere signature envoyee",
@@ -620,6 +623,7 @@ fn signature_card(state: &AppState, theme: &Theme) -> Div {
                 div()
                     .w_full()
                     .h(px(170.0))
+                    .flex_grow()
                     .rounded(theme.radius_sm())
                     .overflow_hidden()
                     .bg(gpui::rgb(0x00F7_F4EE))
@@ -640,6 +644,7 @@ fn signature_card(state: &AppState, theme: &Theme) -> Div {
             ));
     }
     components::card(theme)
+        .h_full()
         .child(components::section_label(theme, "Signature enregistrée"))
         .child(trace_canvas(
             &state.dashboard_signature,
