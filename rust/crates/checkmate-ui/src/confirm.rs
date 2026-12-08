@@ -27,7 +27,7 @@ use crate::components::{self, ButtonKind};
 use crate::theme::{Motion, Theme};
 
 /// Code de sortie quand l'utilisateur est present.
-pub const EXIT_PRESENT: u8 = 0;
+pub const EXIT_PRESENT: u8 = 10;
 /// Code de sortie quand la fenetre n'a pas pu s'ouvrir.
 pub const EXIT_UNAVAILABLE: u8 = 1;
 /// Code de sortie quand l'utilisateur est absent.
@@ -611,6 +611,8 @@ mod tests {
 
     #[test]
     fn les_codes_de_sortie_sont_stables() {
+        assert_eq!(EXIT_PRESENT, 10);
+        assert_ne!(EXIT_PRESENT, 0);
         assert_eq!(ConfirmAnswer::Present.exit_code(), EXIT_PRESENT);
         assert_eq!(ConfirmAnswer::Absent.exit_code(), EXIT_ABSENT);
         assert_eq!(ConfirmAnswer::ManualSigned.exit_code(), EXIT_MANUAL_SIGNED);
