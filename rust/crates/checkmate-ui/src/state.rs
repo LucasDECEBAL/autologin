@@ -39,6 +39,8 @@ pub enum Screen {
 pub enum Overlay {
     ReleaseNotes(ReleaseNote),
     SignatureConfirmation,
+    /// Confirmation de sortie d'une reconfiguration modifiee.
+    ConfirmExitReconfigure,
     ConfirmAction {
         action: ActionKind,
         title: String,
@@ -100,6 +102,7 @@ pub enum FocusId {
     ImportSignature,
     DialogAccept,
     DialogCancel,
+    DialogDiscard,
 }
 
 /// Champ de saisie.
@@ -147,6 +150,7 @@ pub enum Effect {
     OpenOnboarding,
     OpenReconfigure(SetupStep),
     ExitOnboarding,
+    SaveAndExit,
     CloseOverlay,
     Quit,
 }
@@ -217,6 +221,8 @@ pub struct AppState {
     pub setup: Option<SetupState>,
     pub step: SetupStep,
     pub form: FormState,
+    /// Valeurs enregistrees, pour detecter les modifications en cours.
+    pub saved_form: FormState,
     pub focus: FocusId,
     pub busy: Option<ActionKind>,
     pub message: Option<String>,
@@ -253,6 +259,7 @@ impl Default for AppState {
             setup: None,
             step: SetupStep::Presentation,
             form: FormState::default(),
+            saved_form: FormState::default(),
             focus: FocusId::OpenSettings,
             busy: None,
             message: None,
@@ -365,6 +372,13 @@ impl AppState {
                 Overlay::SignatureConfirmation | Overlay::ConfirmAction { .. } => {
                     vec![FocusId::DialogAccept, FocusId::DialogCancel]
                 }
+                Overlay::ConfirmExitReconfigure => {
+                    vec![
+                        FocusId::DialogCancel,
+                        FocusId::DialogDiscard,
+                        FocusId::DialogAccept,
+                    ]
+                }
                 Overlay::Settings => self.settings_focus(),
                 Overlay::Progress(_) => Vec::new(),
             };
@@ -441,6 +455,9 @@ impl AppState {
             order.push(FocusId::Back);
         }
         order.push(FocusId::Next);
+        if self.reconfigure_from.is_some() {
+            order.push(FocusId::ExitReconfigure);
+        }
         order
     }
 
@@ -517,7 +534,7 @@ impl AppState {
             return Effect::None;
         }
         if self.overlay.is_none() && self.reconfigure_from.is_some() {
-            return Effect::ExitOnboarding;
+            return self.request_exit_onboarding();
         }
         if self.overlay.is_some() {
             self.overlay = None;
@@ -585,11 +602,24 @@ impl AppState {
                     self.form.signature.clear();
                     Effect::CloseOverlay
                 }
+                (Overlay::ConfirmExitReconfigure, FocusId::DialogAccept) => {
+                    self.overlay = None;
+                    Effect::SaveAndExit
+                }
+                (Overlay::ConfirmExitReconfigure, FocusId::DialogDiscard) => {
+                    self.overlay = None;
+                    Effect::ExitOnboarding
+                }
                 (Overlay::ConfirmAction { action, .. }, FocusId::DialogAccept) => {
                     self.overlay = None;
                     Effect::Run(action)
                 }
-                (Overlay::ConfirmAction { .. } | Overlay::Notice { .. }, _) => {
+                (
+                    Overlay::ConfirmExitReconfigure
+                    | Overlay::ConfirmAction { .. }
+                    | Overlay::Notice { .. },
+                    _,
+                ) => {
                     self.overlay = None;
                     Effect::CloseOverlay
                 }
@@ -607,17 +637,8 @@ impl AppState {
             FocusId::SupportProposal => Effect::GenerateSupportBundle,
             FocusId::Retry => Effect::Refresh,
             FocusId::Channel(channel) => Effect::SetChannel(channel),
-            FocusId::Back => {
-                if self.reconfigure_from == Some(self.step) {
-                    return Effect::ExitOnboarding;
-                }
-                if let Some(previous) = self.step.previous() {
-                    self.step = previous;
-                    self.reset_focus();
-                }
-                Effect::None
-            }
-            FocusId::ExitReconfigure => Effect::ExitOnboarding,
+            FocusId::Back => self.go_back(),
+            FocusId::ExitReconfigure => self.request_exit_onboarding(),
             FocusId::Next => self.next_step(),
             FocusId::Day(index) => {
                 self.toggle_day(index);
@@ -651,7 +672,8 @@ impl AppState {
             | FocusId::Field(_)
             | FocusId::Window(_)
             | FocusId::DialogAccept
-            | FocusId::DialogCancel => Effect::None,
+            | FocusId::DialogCancel
+            | FocusId::DialogDiscard => Effect::None,
         }
     }
 
@@ -767,6 +789,7 @@ impl AppState {
         self.overlay = None;
         self.show_password = false;
         self.reconfigure_from = Some(step);
+        self.saved_form = self.form.clone();
         self.reset_focus();
     }
 
@@ -775,6 +798,7 @@ impl AppState {
         self.step = SetupStep::Presentation;
         self.overlay = None;
         self.show_password = false;
+        self.saved_form = self.form.clone();
         self.reset_focus();
     }
 
@@ -790,7 +814,62 @@ impl AppState {
         self.screen = Screen::Dashboard;
         self.overlay = None;
         self.step = SetupStep::Finish;
+        self.saved_form = self.form.clone();
         self.reset_focus();
+    }
+
+    /// Vrai quand le formulaire de reconfiguration differe des valeurs enregistrees.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.form.base_url != self.saved_form.base_url
+            || self.form.username != self.saved_form.username
+            || self.form.password != self.saved_form.password
+            || self.form.signature != self.saved_form.signature
+            || self.form.days != self.saved_form.days
+            || self.form.windows != self.saved_form.windows
+            || self.form.autostart != self.saved_form.autostart
+    }
+
+    /// Quitte la reconfiguration, avec confirmation si des changements sont en attente.
+    pub fn request_exit_onboarding(&mut self) -> Effect {
+        if self.reconfigure_from.is_none() {
+            return Effect::None;
+        }
+        if self.has_unsaved_changes() {
+            self.overlay = Some(Overlay::ConfirmExitReconfigure);
+            self.focus = FocusId::DialogCancel;
+            return Effect::None;
+        }
+        Effect::ExitOnboarding
+    }
+
+    /// Revient en arriere, ou quitte la reconfiguration au premier ecran.
+    pub fn go_back(&mut self) -> Effect {
+        if self.reconfigure_from == Some(self.step) {
+            return self.request_exit_onboarding();
+        }
+        if let Some(previous) = self.step.previous() {
+            self.step = previous;
+            self.reset_focus();
+        }
+        Effect::None
+    }
+
+    /// Marque les identifiants comme enregistres.
+    pub fn mark_credentials_saved(&mut self) {
+        self.saved_form.base_url.clone_from(&self.form.base_url);
+        self.saved_form.username.clone_from(&self.form.username);
+        self.saved_form.password.clone_from(&self.form.password);
+    }
+
+    /// Marque la signature comme enregistree.
+    pub fn mark_signature_saved(&mut self) {
+        self.saved_form.signature.clone_from(&self.form.signature);
+    }
+
+    /// Marque le planning comme enregistre.
+    pub fn mark_schedule_saved(&mut self) {
+        self.saved_form.days.clone_from(&self.form.days);
+        self.saved_form.windows.clone_from(&self.form.windows);
     }
 
     /// Corrige le focus s'il n'existe plus sur l'ecran courant.
@@ -866,6 +945,87 @@ mod tests {
         state.open_reconfigure(SetupStep::Credentials);
         state.focus = FocusId::Back;
         assert_eq!(state.handle_key(Key::Enter), Effect::ExitOnboarding);
+    }
+
+    #[test]
+    fn une_modification_demande_confirmation_avant_de_sortir() {
+        let mut state = AppState::default();
+        state.open_reconfigure(SetupStep::Credentials);
+        state.focus = FocusId::Field(Field::Username);
+        state.handle_key(Key::Char("x".to_owned()));
+
+        assert!(state.has_unsaved_changes());
+        assert_eq!(state.handle_key(Key::Escape), Effect::None);
+        assert_eq!(state.overlay, Some(Overlay::ConfirmExitReconfigure));
+        assert_eq!(state.focus, FocusId::DialogCancel);
+
+        assert_eq!(state.handle_key(Key::Enter), Effect::CloseOverlay);
+        assert!(state.overlay.is_none());
+        assert_eq!(state.screen, super::Screen::Onboarding);
+    }
+
+    #[test]
+    fn enregistrer_et_quitter_demande_la_sauvegarde() {
+        let mut state = AppState::default();
+        state.open_reconfigure(SetupStep::Schedule);
+        state.focus = FocusId::Day(0);
+        state.handle_key(Key::Enter);
+        state.handle_key(Key::Escape);
+        state.focus = FocusId::DialogAccept;
+
+        assert_eq!(state.handle_key(Key::Enter), Effect::SaveAndExit);
+        assert!(state.overlay.is_none());
+    }
+
+    #[test]
+    fn quitter_sans_enregistrer_abandonne_la_reconfiguration() {
+        let mut state = AppState::default();
+        state.open_reconfigure(SetupStep::Schedule);
+        state.focus = FocusId::Day(0);
+        state.handle_key(Key::Enter);
+        state.handle_key(Key::Escape);
+        state.focus = FocusId::DialogDiscard;
+
+        assert_eq!(state.handle_key(Key::Enter), Effect::ExitOnboarding);
+        assert!(state.overlay.is_none());
+    }
+
+    #[test]
+    fn une_sauvegarde_efface_les_modifications() {
+        let mut state = AppState::default();
+        state.open_reconfigure(SetupStep::Credentials);
+        state.focus = FocusId::Field(Field::Username);
+        state.handle_key(Key::Char("x".to_owned()));
+        state.mark_credentials_saved();
+
+        assert!(!state.has_unsaved_changes());
+        assert_eq!(state.handle_key(Key::Escape), Effect::ExitOnboarding);
+    }
+
+    #[test]
+    fn le_bouton_quitter_n_apparait_qu_en_reconfiguration() {
+        let mut reconfiguration = AppState::default();
+        reconfiguration.open_reconfigure(SetupStep::Schedule);
+        assert!(
+            reconfiguration
+                .focus_order()
+                .contains(&FocusId::ExitReconfigure)
+        );
+
+        let mut initiale = AppState::default();
+        initiale.open_onboarding();
+        assert!(!initiale.focus_order().contains(&FocusId::ExitReconfigure));
+    }
+
+    #[test]
+    fn le_retour_au_premier_ecran_quitte_la_reconfiguration() {
+        let mut state = AppState::default();
+        state.open_reconfigure(SetupStep::Credentials);
+        state.step = SetupStep::Signature;
+
+        assert_eq!(state.go_back(), Effect::None);
+        assert_eq!(state.step, SetupStep::Credentials);
+        assert_eq!(state.go_back(), Effect::ExitOnboarding);
     }
 
     #[test]

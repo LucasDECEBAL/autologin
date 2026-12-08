@@ -139,6 +139,13 @@ Depuis le tableau de bord, clique sur "Reconfigurer". L'assistant s'ouvre dans
 une fenêtre CheckMate. Après l'avoir terminé, quitte CheckMate puis relance-le
 depuis le menu Démarrer pour appliquer les changements.
 
+Pour revenir au tableau de bord depuis une section en cours de modification,
+clique sur "Quitter" en haut de l'assistant ou appuie sur Échap. Si des
+modifications ne sont pas encore enregistrées, une confirmation propose de
+rester, d'enregistrer et quitter, ou de quitter sans enregistrer. Le bouton
+"Retour" ramène à l'étape précédente et quitte aussi l'assistant depuis le
+premier écran.
+
 En terminal, sur Linux :
 
 ```bash

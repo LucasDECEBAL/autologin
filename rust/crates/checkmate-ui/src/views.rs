@@ -115,6 +115,29 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
                 })),
             )
         })
+        .when(
+            state.screen == Screen::Onboarding && state.reconfigure_from.is_some(),
+            |header| {
+                header.child(
+                    components::button(
+                        theme,
+                        "exit-reconfigure",
+                        "Quitter",
+                        ButtonKind::Secondary,
+                        true,
+                    )
+                    .debug_selector(|| "exit-reconfigure".to_owned())
+                    .when(state.focus == FocusId::ExitReconfigure, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.exit_reconfigure(window, cx);
+                        },
+                    )),
+                )
+            },
+        )
 }
 
 fn describe_focus(state: &AppState) -> String {
@@ -145,7 +168,9 @@ fn describe_focus(state: &AppState) -> String {
         FocusId::ImportSignature => "focus : importer".to_owned(),
         FocusId::Window(index) => format!("focus : creneau {}", index + 1),
         FocusId::Step(step) => format!("focus : {}", step.title()),
-        FocusId::DialogAccept | FocusId::DialogCancel => "focus : fenêtre".to_owned(),
+        FocusId::DialogAccept | FocusId::DialogCancel | FocusId::DialogDiscard => {
+            "focus : fenêtre".to_owned()
+        }
     }
 }
 
@@ -1554,6 +1579,7 @@ pub fn modal(
     let content = match overlay {
         Overlay::ReleaseNotes(note) => release_card(state, theme, note, cx),
         Overlay::SignatureConfirmation => signature_confirmation(state, theme, cx),
+        Overlay::ConfirmExitReconfigure => exit_reconfigure_card(state, theme, cx),
         Overlay::ConfirmAction {
             action,
             title,
@@ -2070,6 +2096,70 @@ fn signature_confirmation(
         ))
 }
 
+fn exit_reconfigure_card(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> gpui::Stateful<Div> {
+    new_modal(theme)
+        .debug_selector(|| "confirm-exit-reconfigure".to_owned())
+        .child(components::heading(theme, "Quitter la configuration ?"))
+        .child(components::body(
+            theme,
+            "Des modifications ne sont pas enregistrées. \
+             Enregistre-les avant de quitter, ou choisis de les abandonner.",
+        ))
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(theme.spacing.sm)
+                .child(
+                    components::button(theme, "exit-stay", "Rester", ButtonKind::Ghost, true)
+                        .when(state.focus == FocusId::DialogCancel, |button| {
+                            button.border_2().border_color(theme.focus_ring)
+                        })
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.cancel_modal(window, cx);
+                        })),
+                )
+                .child(
+                    components::button(
+                        theme,
+                        "exit-discard",
+                        "Quitter sans enregistrer",
+                        ButtonKind::Danger,
+                        true,
+                    )
+                    .when(state.focus == FocusId::DialogDiscard, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.discard_exit(window, cx);
+                        },
+                    )),
+                )
+                .child(
+                    components::button(
+                        theme,
+                        "exit-save",
+                        "Enregistrer et quitter",
+                        ButtonKind::Primary,
+                        true,
+                    )
+                    .when(state.focus == FocusId::DialogAccept, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.accept_modal(window, cx);
+                        },
+                    )),
+                ),
+        )
+}
+
 fn confirm_card(
     state: &AppState,
     theme: &Theme,
@@ -2442,6 +2532,7 @@ pub fn screen_name(state: &AppState) -> String {
         return match overlay {
             Overlay::ReleaseNotes(_) => "nouveautes".to_owned(),
             Overlay::SignatureConfirmation => "confirmation-signature".to_owned(),
+            Overlay::ConfirmExitReconfigure => "confirmation-quitter".to_owned(),
             Overlay::ConfirmAction { .. } => "confirmation".to_owned(),
             Overlay::Settings => "parametres".to_owned(),
             Overlay::Progress(_) => "attente".to_owned(),
