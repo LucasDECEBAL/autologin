@@ -702,6 +702,21 @@ impl CheckmateApp {
         cx.notify();
     }
 
+    /// Ferme le panneau de parametres avec son animation de sortie.
+    ///
+    /// Appele quand le clic tombe hors du panneau : la modale reste affichee
+    /// le temps du glissement, puis disparait.
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.state.overlay, Some(Overlay::Settings)) {
+            return;
+        }
+        let overlay = self.state.overlay.clone();
+        self.state.overlay = None;
+        self.state.ensure_focus();
+        self.animate_closing(overlay, cx);
+        cx.notify();
+    }
+
     /// Relance le chargement du tableau de bord.
     pub fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.drawing_signature = false;
