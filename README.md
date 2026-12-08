@@ -234,8 +234,10 @@ Voici ce qui se passe concrètement.
    "Je suis présent" ou "Absent".
 4. Si tu cliques sur "Je suis présent", un navigateur visible s'ouvre, signe,
    affiche la confirmation deux secondes, puis se referme.
-5. Si tu ne réponds pas dans les trois minutes, rien n'est signé. La demande
-   revient cinq minutes plus tard.
+5. Si tu ne réponds pas dans les trois minutes, rien n'est signé. La fenêtre
+   reste ouverte pendant le délai et se rouvre si tu la fermes sans choisir. À
+   l'expiration, une notification critique "Émargement raté" s'affiche, puis la
+   demande revient cinq minutes plus tard.
 6. Si tu réponds "Absent", CheckMate ne signe pas et ne te relance pas pour ce
    même émargement.
 

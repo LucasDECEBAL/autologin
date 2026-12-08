@@ -104,8 +104,10 @@ ni d'un serveur local de configuration.
 - Une fois signé sur un créneau, CheckMate ne vérifie plus rien jusqu'au créneau
   suivant.
 
-Si tu ne réponds pas dans les 3 minutes, rien n'est signé. La demande revient
-5 minutes plus tard.
+Si tu ne réponds pas dans les 3 minutes, rien n'est signé. La fenêtre de
+confirmation reste ouverte pendant le délai et se rouvre si tu la fermes sans
+choisir. À l'expiration, une notification critique « Émargement raté » s'affiche,
+puis la demande revient 5 minutes plus tard.
 
 ## Tableau de bord et icône
 
