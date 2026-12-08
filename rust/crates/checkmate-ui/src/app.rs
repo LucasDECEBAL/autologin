@@ -40,6 +40,7 @@ const STATE_WATCH_INTERVAL: Duration = Duration::from_millis(200);
 const SIGNATURE_RESULT_DURATION: Duration = Duration::from_millis(2600);
 
 /// Application racine.
+#[allow(clippy::struct_excessive_bools)]
 pub struct CheckmateApp {
     pub state: AppState,
     pub theme: Theme,
@@ -56,6 +57,8 @@ pub struct CheckmateApp {
     signature_window: Option<gpui::WindowHandle<SignaturePopup>>,
     /// Vrai quand le moteur a ete vu en signature depuis la derniere fin.
     signature_seen: bool,
+    /// Faux pour la fenetre de signature : elle ne doit pas demarrer le moteur.
+    auto_start: bool,
     /// Derniere signature connue avant le debut de celle en cours.
     signing_signed_before: Option<String>,
     /// Derniere erreur connue avant le debut de celle en cours.
@@ -93,6 +96,7 @@ impl CheckmateApp {
             closing_overlay: None,
             signature_window: None,
             signature_seen: false,
+            auto_start: true,
             signing_signed_before: None,
             signing_error_before: None,
             signature_close_scheduled: false,
@@ -276,8 +280,12 @@ impl CheckmateApp {
         if mode == "signing" {
             return;
         }
-        let signed_now = status.last_signed_at != self.signing_signed_before;
-        let failed_now = status.last_error_at != self.signing_error_before;
+        // Une lecture vide pendant une ecriture atomique ne doit pas passer
+        // pour une nouvelle signature : il faut un horodatage present.
+        let signed_now =
+            status.last_signed_at.is_some() && status.last_signed_at != self.signing_signed_before;
+        let failed_now =
+            status.last_error_at.is_some() && status.last_error_at != self.signing_error_before;
         let outcome = signature_outcome(mode, signed_now, failed_now);
         let Some(outcome) = outcome else {
             return;
@@ -378,12 +386,18 @@ impl CheckmateApp {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
 
+    /// Empeche la fenetre de demarrer le moteur, en mode signature seule.
+    pub fn disable_auto_start(&mut self) {
+        self.auto_start = false;
+    }
+
     /// Lance le moteur s'il est arrete, une seule fois par session de l'interface.
     ///
     /// Le demarrage automatique de session passe par la cle Run ; ceci couvre
     /// le cas ou l'utilisateur ouvre CheckMate alors que le moteur est absent.
     fn start_engine_once(&mut self, cx: &mut Context<Self>) {
-        if self.state.auto_start_attempted
+        if !self.auto_start
+            || self.state.auto_start_attempted
             || self.state.screen != Screen::Dashboard
             || self
                 .state
@@ -1510,6 +1524,11 @@ const RESULT_GRACE: Duration = Duration::from_secs(4);
 /// de bord tourne deja, c'est lui qui affiche la fenetre et ce processus
 /// s'arrete aussitot.
 pub fn run_signature(config_path: Option<std::path::PathBuf>) {
+    // Ne pas appeler `acquire()` ici : il enverrait une demande de focus au
+    // tableau de bord deja ouvert, alors que sa propre fenetre suffit.
+    if checkmate_platform::instance::dashboard_running() {
+        return;
+    }
     let instance = checkmate_platform::instance::acquire();
     if matches!(
         instance,
@@ -1528,6 +1547,7 @@ pub fn run_signature(config_path: Option<std::path::PathBuf>) {
         let app = cx.new(|cx| {
             CheckmateApp::with_backend(cx, Arc::new(backend), Arc::new(NativeSetup::discover()))
         });
+        app.update(cx, |app, _| app.disable_auto_start());
         app.update(cx, CheckmateApp::start);
         cx.spawn(async move |cx| {
             // Sans fenetre, rien d'autre ne retient l'entite.
