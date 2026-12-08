@@ -284,12 +284,15 @@ fn ask_dialog(title: &str, body: &str, _timeout_seconds: i64) -> Option<bool> {
         body.replace('\'', "''"),
         title.replace('\'', "''")
     );
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let output = {
+        let mut command = Command::new("powershell");
+        command
+            .args(["-NoProfile", "-Command", &script])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        crate::hide_console(&mut command);
+        command.output().ok()?
+    };
     match String::from_utf8_lossy(&output.stdout).trim() {
         "Yes" => Some(true),
         "No" => Some(false),
@@ -366,15 +369,16 @@ fn show_dialog(title: &str, body: &str) -> bool {
         [System.Windows.MessageBox]::Show($env:CHECKMATE_DIALOG_BODY, \
         $env:CHECKMATE_DIALOG_TITLE) | Out-Null";
     for binary in ["powershell", "pwsh"] {
-        let Ok(status) = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
             .env("CHECKMATE_DIALOG_TITLE", title)
             .env("CHECKMATE_DIALOG_BODY", body)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        else {
+            .stderr(Stdio::null());
+        crate::hide_console(&mut command);
+        let Ok(status) = command.status() else {
             continue;
         };
         if status.success() {

@@ -12,7 +12,7 @@ if (-not $Version) {
 }
 
 Write-Host "Compilation des binaires Rust ($Version)" -ForegroundColor Cyan
-cargo build --manifest-path (Join-Path $Repo "rust\Cargo.toml") --release -p checkmate-cli --bin checkmate --bin checkmate-ui
+cargo build --manifest-path (Join-Path $Repo "rust\Cargo.toml") --release -p checkmate-cli --bin checkmate --bin checkmate-ui --bin checkmate-watcher
 if ($LASTEXITCODE -ne 0) {
     throw "compilation Rust echouee"
 }
@@ -26,6 +26,7 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 $files = @(
     @{ Source = (Join-Path $release "checkmate.exe"); Dest = "checkmate.exe" },
+    @{ Source = (Join-Path $release "checkmate-watcher.exe"); Dest = "checkmate-watcher.exe" },
     @{ Source = (Join-Path $release "checkmate-ui.exe"); Dest = "checkmate-ui.exe" },
     @{ Source = (Join-Path $Root "assets\checkmate.ico"); Dest = "checkmate.ico" },
     @{ Source = (Join-Path $Root "LICENSE"); Dest = "LICENSE" },
@@ -45,7 +46,7 @@ if ($python) {
     throw "un fichier Python reste dans le paquet : $($python[0].FullName)"
 }
 
-foreach ($name in @("checkmate.exe", "checkmate-ui.exe")) {
+foreach ($name in @("checkmate.exe", "checkmate-watcher.exe", "checkmate-ui.exe")) {
     $output = & (Join-Path $stage $name) --version
     if ($LASTEXITCODE -ne 0) {
         throw "$name ne s'execute pas"

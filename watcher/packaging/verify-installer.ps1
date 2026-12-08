@@ -37,6 +37,7 @@ Assert-True ($install.ExitCode -eq 0) "installation echouee ($($install.ExitCode
 
 foreach ($name in @(
     "checkmate.exe",
+    "checkmate-watcher.exe",
     "checkmate-ui.exe",
     "checkmate.ico",
     "LICENSE",
@@ -53,12 +54,15 @@ Assert-True (-not $python) "fichier Python installe"
 
 $command = Test-RunValue
 Assert-True ($command -ne $null) "valeur Run absente"
-Assert-True ($command -like "*checkmate.exe*") "l'autostart ne pointe pas vers checkmate.exe"
+Assert-True ($command -like "*checkmate-watcher.exe*") "l'autostart ne pointe pas vers checkmate-watcher.exe"
 Assert-True ($command -like "* run*") "l'autostart n'execute pas la boucle run"
 
 $version = & (Join-Path $AppDir "checkmate.exe") --version
 Assert-True ($LASTEXITCODE -eq 0) "checkmate.exe installe ne s'execute pas"
 Write-Host "  $version"
+$watcher = & (Join-Path $AppDir "checkmate-watcher.exe") --version
+Assert-True ($LASTEXITCODE -eq 0) "checkmate-watcher.exe installe ne s'execute pas"
+Write-Host "  $watcher"
 
 Write-Host "Desinstallation silencieuse" -ForegroundColor Cyan
 $uninstall = Start-Process -FilePath (Join-Path $AppDir "unins000.exe") `
@@ -73,10 +77,11 @@ for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 1
 }
 Assert-True (-not (Test-Path (Join-Path $AppDir "checkmate.exe"))) "checkmate.exe encore present"
+Assert-True (-not (Test-Path (Join-Path $AppDir "checkmate-watcher.exe"))) "checkmate-watcher.exe encore present"
 Assert-True (-not (Test-Path (Join-Path $AppDir "checkmate-ui.exe"))) "checkmate-ui.exe encore present"
 Assert-True (-not (Test-Path $Shortcut)) "raccourci encore present"
 Assert-True ((Test-RunValue) -eq $null) "valeur Run encore presente"
-Assert-True (-not (Get-Process -Name "checkmate", "checkmate-ui" -ErrorAction SilentlyContinue)) `
+Assert-True (-not (Get-Process -Name "checkmate", "checkmate-watcher", "checkmate-ui" -ErrorAction SilentlyContinue)) `
     "un processus CheckMate tourne encore"
 
 Write-Host "Installeur valide : installation, raccourcis, autostart et desinstallation" -ForegroundColor Green

@@ -16,6 +16,10 @@ path = "src/main.rs"
 name = "checkmate-ui"
 path = "src/bin/checkmate_ui.rs"
 
+[[bin]]
+name = "checkmate-watcher"
+path = "src/bin/checkmate_watcher.rs"
+
 [dependencies]
 checkmate-core.workspace = true
 checkmate-platform.workspace = true
