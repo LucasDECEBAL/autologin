@@ -96,9 +96,11 @@ ni d'un serveur local de configuration.
 - Le tracé est envoyé en une seule passe, instantanée. Si tu reprends la main et
   signes toi-même, tu peux fermer la fenêtre : CheckMate vérifie l'émargement et
   enregistre la présence au lieu de signaler une erreur.
-- À la fin, le tableau de bord affiche une animation de confirmation, coche
-  verte si la signature est passée, croix rouge avec le motif en cas d'échec.
-  Elle disparaît après quelques secondes.
+- Dès que la signature démarre, une petite fenêtre sans barre de titre passe au
+  premier plan et affiche l'attente sans voler le clavier. Elle enchaîne sur le
+  résultat, coche verte si la signature est passée, croix rouge avec le motif en
+  cas d'échec, puis se referme après quelques secondes. Le tableau de bord garde
+  la même animation.
 - Si la detection HTTP échoue ou rencontre un blocage, CheckMate prévient et
   réessaie au cycle suivant. Aucun navigateur ne reste ouvert pendant l'attente.
 - Une fois signé sur un créneau, CheckMate ne vérifie plus rien jusqu'au créneau
