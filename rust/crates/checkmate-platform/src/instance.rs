@@ -161,24 +161,29 @@ fn ports_for_base(base: u16, seed: &str) -> Vec<u16> {
 }
 
 fn acquire_on(ports: &[u16]) -> Acquisition {
-    if ports.iter().any(|port| focus_on(*port)) {
-        return Acquisition::Existing;
-    }
     for port in ports {
-        if let Ok(listener) = bind(*port) {
-            let (events, receiver) = channel();
-            let stop = Arc::new(AtomicBool::new(false));
-            let port = listener
-                .local_addr()
-                .map_or(*port, |address| address.port());
-            let thread = spawn_listener(listener, events, stop.clone());
-            return Acquisition::Primary(InstanceGuard {
-                events: receiver,
-                stop,
-                port,
-                thread: Some(thread),
-            });
-        }
+        let Ok(listener) = bind(*port) else {
+            // Un port deja pris peut appartenir a l'instance qui vient de
+            // demarrer : on lui demande le focus avant d'essayer le suivant.
+            // Sans ce passage par `focus_on`, deux lancements simultanes
+            // pouvaient chacun lier un port different et ouvrir deux fenetres.
+            if focus_on(*port) {
+                return Acquisition::Existing;
+            }
+            continue;
+        };
+        let (events, receiver) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let port = listener
+            .local_addr()
+            .map_or(*port, |address| address.port());
+        let thread = spawn_listener(listener, events, stop.clone());
+        return Acquisition::Primary(InstanceGuard {
+            events: receiver,
+            stop,
+            port,
+            thread: Some(thread),
+        });
     }
     Acquisition::Unavailable
 }
@@ -317,6 +322,39 @@ mod tests {
         drop(guard);
         let after = acquire_on(&[port]);
         assert!(matches!(after, Acquisition::Primary(_)));
+    }
+
+    #[test]
+    fn deux_lancements_simultanes_n_ouvrent_qu_une_fenetre() {
+        use std::sync::{Arc, Barrier};
+
+        let port = free_port();
+        let barrier = Arc::new(Barrier::new(2));
+        let mut threads = Vec::new();
+        for _ in 0..2 {
+            let barrier = Arc::clone(&barrier);
+            threads.push(std::thread::spawn(move || {
+                barrier.wait();
+                acquire_on(&[port])
+            }));
+        }
+        let results: Vec<Acquisition> = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("lancement"))
+            .collect();
+        let primaries = results
+            .iter()
+            .filter(|result| matches!(result, Acquisition::Primary(_)))
+            .count();
+        let existing = results
+            .iter()
+            .filter(|result| matches!(result, Acquisition::Existing))
+            .count();
+        assert_eq!(
+            (primaries, existing),
+            (1, 1),
+            "un lancement simultane doit rejoindre l'instance deja ouverte"
+        );
     }
 
     #[test]

@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, App, Application, ClipboardItem, Context, Entity, FocusHandle,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PathPromptOptions, Render, Task, Window, WindowOptions, ease_out_quint, px,
+    Animation, AnimationExt, App, Application, ClipboardItem, Context, FocusHandle, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions,
+    Render, Task, Window, WindowOptions, ease_out_quint, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -1114,7 +1114,6 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
         return;
     }
     Application::new().run(move |cx: &mut App| {
-        let mut window_app: Option<Entity<CheckmateApp>> = None;
         let spec = checkmate_platform::DASHBOARD_WINDOW;
         let title = if setup {
             "CheckMate - configuration"
@@ -1152,22 +1151,26 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
             }
             let focus = app.read(cx).focus.clone();
             window.focus(&focus);
-            window_app = Some(app.clone());
             app
         });
-        if let Err(error) = window {
-            eprintln!("fenêtre indisponible : {error}");
-            cx.quit();
-        } else {
-            checkmate_platform::log::info(&format!(
-                "fenêtre ouverte en {} ms",
-                launched_at().elapsed().as_millis()
-            ));
-        }
+        let window_handle = match window {
+            Ok(handle) => {
+                checkmate_platform::log::info(&format!(
+                    "fenêtre ouverte en {} ms",
+                    launched_at().elapsed().as_millis()
+                ));
+                Some(handle)
+            }
+            Err(error) => {
+                eprintln!("fenêtre indisponible : {error}");
+                cx.quit();
+                None
+            }
+        };
         if let checkmate_platform::instance::Acquisition::Primary(guard) = instance
-            && let Some(app) = window_app
+            && let Some(handle) = window_handle
         {
-            watch_instance(guard, app, cx);
+            watch_instance(guard, handle, cx);
         }
         cx.on_window_closed(|cx| cx.quit()).detach();
         cx.activate(true);
@@ -1177,7 +1180,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
 /// Repond aux demandes d'un second lancement : focus ou assistant.
 fn watch_instance(
     guard: checkmate_platform::instance::InstanceGuard,
-    app: Entity<CheckmateApp>,
+    window: gpui::WindowHandle<CheckmateApp>,
     cx: &mut App,
 ) {
     use checkmate_platform::instance::InstanceRequest;
@@ -1190,19 +1193,21 @@ fn watch_instance(
             let Some(request) = guard.take_request() else {
                 continue;
             };
-            let updated = cx.update(|cx| {
+            // La poignee designe la fenetre de cette application meme quand
+            // elle n'est pas la fenetre active du bureau : `active_window`
+            // pouvait rendre `None` et perdre la demande de premier plan.
+            let alive = cx.update(|cx| {
                 cx.activate(true);
-                let Some(window) = cx.active_window() else {
-                    return;
-                };
-                let _ = window.update(cx, |_, window, cx| {
-                    if request == InstanceRequest::Setup {
-                        app.update(cx, |app, cx| app.open_onboarding(window, cx));
-                    }
-                    window.activate_window();
-                });
+                window
+                    .update(cx, |app, window, cx| {
+                        if request == InstanceRequest::Setup {
+                            app.open_onboarding(window, cx);
+                        }
+                        window.activate_window();
+                    })
+                    .is_ok()
             });
-            if updated.is_err() {
+            if !alive.unwrap_or(false) {
                 break;
             }
         }
