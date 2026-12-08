@@ -214,6 +214,8 @@ l'identique dans le canvas de CESAR.
 Tu peux aussi importer une image de signature (PNG ou JPG) via le bouton
 "Parcourir...".
 
+![Étape Signature de l'assistant](watcher/docs/assets/onboarding-signature.png)
+
 ### 4. Planning
 
 Par défaut, CheckMate surveille du lundi au vendredi, de 09:00 à 12:00 et de
