@@ -83,3 +83,20 @@ def test_l_installateur_python_reste_disponible_pour_la_transition():
 
     assert 'install -m 755 "$APP_DIR/checkmate-ui"' in script
     assert '"$APP_DIR/.venv/bin/checkmate-ui"' in script
+
+
+def test_l_entree_desktop_reprend_l_identifiant_de_l_application():
+    script = (
+        Path(__file__).resolve().parents[1] / "scripts" / "install-service.sh"
+    ).read_text(encoding="utf-8")
+
+    assert "fr.checkmate.CheckMate.desktop" in script
+    assert "StartupWMClass=fr.checkmate.CheckMate" in script
+
+
+def test_l_installation_retire_l_ancienne_entree_desktop():
+    script = (
+        Path(__file__).resolve().parents[1] / "scripts" / "install-service.sh"
+    ).read_text(encoding="utf-8")
+
+    assert 'rm -f "$DESKTOP_DIR/checkmate.desktop"' in script
