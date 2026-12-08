@@ -244,10 +244,11 @@ fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<Promp
 
 fn prompt_outcome(code: Option<i32>) -> Result<PromptOutcome, String> {
     match code {
-        Some(0) => Ok(PromptOutcome::Answered(PromptAnswer::Present)),
+        Some(10) => Ok(PromptOutcome::Answered(PromptAnswer::Present)),
         Some(2) => Ok(PromptOutcome::Answered(PromptAnswer::Absent)),
         Some(3) => Ok(PromptOutcome::Answered(PromptAnswer::ManualSigned)),
         Some(4) => Ok(PromptOutcome::NoAnswer),
+        Some(0) => Err("interface de confirmation trop ancienne (code 0)".to_owned()),
         Some(1) => Err("la fenêtre a signalé une erreur".to_owned()),
         Some(other) => Err(format!("code de sortie inattendu : {other}")),
         None => Err("fenêtre terminée sans code de sortie".to_owned()),
@@ -559,9 +560,10 @@ mod tests {
     #[test]
     fn les_codes_de_sortie_de_la_confirmation_sont_reconnus() {
         assert_eq!(
-            prompt_outcome(Some(0)),
+            prompt_outcome(Some(10)),
             Ok(PromptOutcome::Answered(PromptAnswer::Present))
         );
+        assert!(prompt_outcome(Some(0)).is_err());
         assert_eq!(
             prompt_outcome(Some(2)),
             Ok(PromptOutcome::Answered(PromptAnswer::Absent))
