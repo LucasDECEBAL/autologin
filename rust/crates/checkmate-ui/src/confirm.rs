@@ -518,3 +518,68 @@ fn progress_ratio(remaining: Duration, total: Duration) -> f32 {
     }
     (remaining.as_secs_f32() / total.as_secs_f32()).clamp(0.0, 1.0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ConfirmAnswer, ConfirmOptions, EXIT_ABSENT, EXIT_MANUAL_SIGNED, EXIT_NO_ANSWER,
+        EXIT_PRESENT, format_countdown, progress_ratio,
+    };
+    use std::time::Duration;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn les_codes_de_sortie_sont_stables() {
+        assert_eq!(ConfirmAnswer::Present.exit_code(), EXIT_PRESENT);
+        assert_eq!(ConfirmAnswer::Absent.exit_code(), EXIT_ABSENT);
+        assert_eq!(
+            ConfirmAnswer::ManualSigned.exit_code(),
+            EXIT_MANUAL_SIGNED
+        );
+        assert_eq!(ConfirmAnswer::NoAnswer.exit_code(), EXIT_NO_ANSWER);
+    }
+
+    #[test]
+    fn les_options_sont_lues() {
+        let options = ConfirmOptions::from_args(&args(&[
+            "--app-name",
+            "CheckMate",
+            "--label",
+            "E14 WINDOWS SERVER",
+            "--timeout",
+            "42",
+        ]))
+        .expect("options valides");
+        assert_eq!(options.app_name, "CheckMate");
+        assert_eq!(options.label, "E14 WINDOWS SERVER");
+        assert_eq!(options.timeout, Duration::from_secs(42));
+    }
+
+    #[test]
+    fn les_options_ont_des_valeurs_sures() {
+        let options = ConfirmOptions::from_args(&args(&["--label", "  E14\nWINDOWS  "]))
+            .expect("options valides");
+        assert_eq!(options.label, "E14 WINDOWS");
+        assert_eq!(options.timeout, Duration::from_mins(5));
+        assert!(ConfirmOptions::from_args(&args(&["--timeout"])).is_err());
+        assert!(ConfirmOptions::from_args(&args(&["--inconnue"])).is_err());
+    }
+
+    #[test]
+    fn le_compte_a_rebours_est_formate() {
+        assert_eq!(format_countdown(Duration::from_secs(272)), "04:32");
+        assert_eq!(format_countdown(Duration::from_secs(5)), "00:05");
+        assert_eq!(format_countdown(Duration::ZERO), "00:00");
+    }
+
+    #[test]
+    fn la_barre_suit_le_temps_restant() {
+        let total = Duration::from_secs(300);
+        assert!((progress_ratio(Duration::from_secs(150), total) - 0.5).abs() < f32::EPSILON);
+        assert!((progress_ratio(Duration::ZERO, total) - 0.0).abs() < f32::EPSILON);
+        assert!((progress_ratio(total, Duration::ZERO) - 0.0).abs() < f32::EPSILON);
+    }
+}
