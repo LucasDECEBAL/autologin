@@ -27,15 +27,15 @@ use crate::components::{self, ButtonKind};
 use crate::theme::{Motion, Theme};
 
 /// Code de sortie quand l'utilisateur est present.
-pub const EXIT_PRESENT: i32 = 0;
+pub const EXIT_PRESENT: u8 = 0;
 /// Code de sortie quand la fenetre n'a pas pu s'ouvrir.
-pub const EXIT_UNAVAILABLE: i32 = 1;
+pub const EXIT_UNAVAILABLE: u8 = 1;
 /// Code de sortie quand l'utilisateur est absent.
-pub const EXIT_ABSENT: i32 = 2;
+pub const EXIT_ABSENT: u8 = 2;
 /// Code de sortie quand la signature a ete faite a la main sur CESAR.
-pub const EXIT_MANUAL_SIGNED: i32 = 3;
+pub const EXIT_MANUAL_SIGNED: u8 = 3;
 /// Code de sortie quand aucune reponse n'a ete donnee.
-pub const EXIT_NO_ANSWER: i32 = 4;
+pub const EXIT_NO_ANSWER: u8 = 4;
 
 /// Largeur logique de la fenetre.
 const WINDOW_WIDTH: f32 = 480.0;
@@ -56,7 +56,7 @@ pub enum ConfirmAnswer {
 impl ConfirmAnswer {
     /// Code de sortie du processus.
     #[must_use]
-    pub fn exit_code(self) -> i32 {
+    pub fn exit_code(self) -> u8 {
         match self {
             Self::Present => EXIT_PRESENT,
             Self::Absent => EXIT_ABSENT,
@@ -116,11 +116,11 @@ impl ConfirmOptions {
         }
         options.app_name = clean_line(&options.app_name);
         if options.app_name.is_empty() {
-            options.app_name = "CheckMate".to_owned();
+            "CheckMate".clone_into(&mut options.app_name);
         }
         options.label = clean_line(&options.label);
         if options.label.is_empty() {
-            options.label = "Émargement CESAR".to_owned();
+            "Émargement CESAR".clone_into(&mut options.label);
         }
         Ok(options)
     }
@@ -143,7 +143,7 @@ fn clean_line(value: &str) -> String {
 /// Lance la fenetre et rend le code de sortie a transmettre au moteur.
 #[must_use]
 pub fn run(options: ConfirmOptions) -> i32 {
-    let answer = Arc::new(AtomicU8::new(EXIT_NO_ANSWER as u8));
+    let answer = Arc::new(AtomicU8::new(EXIT_NO_ANSWER));
     let app_answer = Arc::clone(&answer);
 
     Application::new().run(move |cx: &mut App| {
@@ -193,7 +193,7 @@ pub fn run(options: ConfirmOptions) -> i32 {
             }
             Err(error) => {
                 eprintln!("fenêtre de confirmation indisponible : {error}");
-                app_answer.store(EXIT_UNAVAILABLE as u8, Ordering::SeqCst);
+                app_answer.store(EXIT_UNAVAILABLE, Ordering::SeqCst);
                 cx.quit();
             }
         }
@@ -212,7 +212,7 @@ pub fn run_from_args(args: &[String]) -> i32 {
         Ok(options) => run(options),
         Err(message) => {
             eprintln!("confirmation : {message}");
-            EXIT_UNAVAILABLE
+            i32::from(EXIT_UNAVAILABLE)
         }
     }
 }
@@ -289,8 +289,7 @@ impl ConfirmApp {
             return;
         }
         self.answered = Some(answer);
-        self.answer
-            .store(answer.exit_code() as u8, Ordering::SeqCst);
+        self.answer.store(answer.exit_code(), Ordering::SeqCst);
         cx.quit();
     }
 }
@@ -368,132 +367,145 @@ fn titlebar(theme: &Theme, app_name: SharedString, cx: &mut Context<ConfirmApp>)
 }
 
 fn body(app: &ConfirmApp, theme: &Theme, warning: bool, cx: &mut Context<ConfirmApp>) -> Div {
-    let ratio = progress_ratio(app.remaining, app.total);
-    let countdown = format_countdown(app.remaining);
-    let status_color = if warning { theme.warning } else { theme.text };
-
     div()
         .flex()
         .flex_col()
         .flex_1()
         .gap(px(14.0))
         .p(px(24.0))
+        .child(status_row(app, theme, warning))
+        .child(progress_bar(app, theme, warning))
+        .child(content(app, theme))
+        .child(actions(theme, cx))
+        .child(manual_action(theme, cx))
+        .child(footer(theme))
+}
+
+fn status_row(app: &ConfirmApp, theme: &Theme, warning: bool) -> Div {
+    let countdown = format_countdown(app.remaining);
+    let status_color = if warning { theme.warning } else { theme.text };
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .child(components::badge(theme, "Émargement ouvert", Tone::Active))
         .child(
             div()
                 .flex()
                 .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(components::badge(theme, "Émargement ouvert", Tone::Active))
+                .gap(px(6.0))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .font_family(theme.mono_family.clone())
-                                .text_size(px(14.0))
-                                .font_weight(Theme::weight_bold())
-                                .text_color(status_color)
-                                .child(countdown),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(theme.text_muted)
-                                .child("restant"),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .w_full()
-                .h(px(5.0))
-                .rounded(px(999.0))
-                .bg(theme.surface_raised)
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(ratio))
-                        .rounded(px(999.0))
-                        .bg(if warning { theme.warning } else { theme.accent }),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .child(components::title(theme, app.label.clone()))
-                .child(components::body(theme, "Es-tu présent en cours ?"))
-                .child(components::muted(
-                    theme,
-                    "Si tu réponds présent, CheckMate signe à ta place sur CESAR.",
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .gap(px(10.0))
-                .child(
-                    components::button(
-                        theme,
-                        "confirm-present",
-                        "Je suis présent",
-                        ButtonKind::Primary,
-                        true,
-                    )
-                    .flex_1()
-                    .h(px(44.0))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.finish(ConfirmAnswer::Present, cx);
-                    })),
+                        .font_family(theme.mono_family.clone())
+                        .text_size(px(14.0))
+                        .font_weight(Theme::weight_bold())
+                        .text_color(status_color)
+                        .child(countdown),
                 )
                 .child(
-                    components::button(
-                        theme,
-                        "confirm-absent",
-                        "Je suis absent",
-                        ButtonKind::Secondary,
-                        true,
-                    )
-                    .flex_1()
-                    .h(px(44.0))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.finish(ConfirmAnswer::Absent, cx);
-                    })),
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_muted)
+                        .child("restant"),
                 ),
+        )
+}
+
+fn progress_bar(app: &ConfirmApp, theme: &Theme, warning: bool) -> Div {
+    let ratio = progress_ratio(app.remaining, app.total);
+    div()
+        .w_full()
+        .h(px(5.0))
+        .rounded(px(999.0))
+        .bg(theme.surface_raised)
+        .child(
+            div()
+                .h_full()
+                .w(relative(ratio))
+                .rounded(px(999.0))
+                .bg(if warning { theme.warning } else { theme.accent }),
+        )
+}
+
+fn content(app: &ConfirmApp, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(components::title(theme, app.label.clone()))
+        .child(components::body(theme, "Es-tu présent en cours ?"))
+        .child(components::muted(
+            theme,
+            "Si tu réponds présent, CheckMate signe à ta place sur CESAR.",
+        ))
+}
+
+fn actions(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
+    div()
+        .flex()
+        .gap(px(10.0))
+        .child(
+            components::button(
+                theme,
+                "confirm-present",
+                "Je suis présent",
+                ButtonKind::Primary,
+                true,
+            )
+            .flex_1()
+            .h(px(44.0))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.finish(ConfirmAnswer::Present, cx);
+            })),
         )
         .child(
             components::button(
                 theme,
-                "confirm-manual",
-                "J'ai signé à la main sur CESAR",
-                ButtonKind::Ghost,
+                "confirm-absent",
+                "Je suis absent",
+                ButtonKind::Secondary,
                 true,
             )
-            .w_full()
-            .h(px(38.0))
+            .flex_1()
+            .h(px(44.0))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.finish(ConfirmAnswer::ManualSigned, cx);
+                this.finish(ConfirmAnswer::Absent, cx);
             })),
         )
-        .child(
-            div().flex().justify_center().child(
-                div()
-                    .id("confirm-open-dashboard")
-                    .text_size(px(12.0))
-                    .font_weight(Theme::weight_medium())
-                    .text_color(theme.accent)
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(theme.text))
-                    .on_click(|_, _, _| {
-                        let _ = checkmate_platform::spawn_dashboard();
-                    })
-                    .child("Ouvrir CheckMate"),
-            ),
+}
+
+fn manual_action(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
+    div().w_full().child(
+        components::button(
+            theme,
+            "confirm-manual",
+            "J'ai signé à la main sur CESAR",
+            ButtonKind::Ghost,
+            true,
         )
+        .w_full()
+        .h(px(38.0))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.finish(ConfirmAnswer::ManualSigned, cx);
+        })),
+    )
+}
+
+fn footer(theme: &Theme) -> Div {
+    div().flex().justify_center().child(
+        div()
+            .id("confirm-open-dashboard")
+            .text_size(px(12.0))
+            .font_weight(Theme::weight_medium())
+            .text_color(theme.accent)
+            .cursor_pointer()
+            .hover(|style| style.text_color(theme.text))
+            .on_click(|_, _, _| {
+                let _ = checkmate_platform::spawn_dashboard();
+            })
+            .child("Ouvrir CheckMate"),
+    )
 }
 
 /// Logo partage avec le tableau de bord et les installeurs.
