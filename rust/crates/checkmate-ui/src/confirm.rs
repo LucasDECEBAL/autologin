@@ -10,15 +10,15 @@
 //! - `4` : aucune reponse, delai ecoule ou fenetre fermee ;
 //! - `1` : fenetre indisponible, le moteur utilise son repli.
 
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    App, Application, Bounds, Context, Div, FocusHandle, Image, ImageFormat, KeyDownEvent, MouseButton,
-    Render, SharedString, Size, Task, TitlebarOptions, Window, WindowBounds, WindowKind,
-    WindowOptions, div, px, relative,
+    App, Application, Bounds, Context, Div, FocusHandle, Image, ImageFormat, KeyDownEvent,
+    MouseButton, Render, SharedString, Size, Task, TitlebarOptions, Window, WindowBounds,
+    WindowKind, WindowOptions, div, px, relative,
 };
 
 use checkmate_core::status::Tone;
@@ -187,7 +187,9 @@ pub fn run(options: ConfirmOptions) -> i32 {
 
         match window {
             Ok(handle) => {
-                handle.update(cx, |_, window, _| window.activate_window()).ok();
+                handle
+                    .update(cx, |_, window, _| window.activate_window())
+                    .ok();
             }
             Err(error) => {
                 eprintln!("fenêtre de confirmation indisponible : {error}");
@@ -229,11 +231,7 @@ struct ConfirmApp {
 }
 
 impl ConfirmApp {
-    fn new(
-        options: ConfirmOptions,
-        answer: Arc<AtomicU8>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(options: ConfirmOptions, answer: Arc<AtomicU8>, cx: &mut Context<Self>) -> Self {
         let total = options.timeout;
         Self {
             app_name: options.app_name.into(),
@@ -291,7 +289,8 @@ impl ConfirmApp {
             return;
         }
         self.answered = Some(answer);
-        self.answer.store(answer.exit_code() as u8, Ordering::SeqCst);
+        self.answer
+            .store(answer.exit_code() as u8, Ordering::SeqCst);
         cx.quit();
     }
 }
@@ -535,10 +534,7 @@ mod tests {
     fn les_codes_de_sortie_sont_stables() {
         assert_eq!(ConfirmAnswer::Present.exit_code(), EXIT_PRESENT);
         assert_eq!(ConfirmAnswer::Absent.exit_code(), EXIT_ABSENT);
-        assert_eq!(
-            ConfirmAnswer::ManualSigned.exit_code(),
-            EXIT_MANUAL_SIGNED
-        );
+        assert_eq!(ConfirmAnswer::ManualSigned.exit_code(), EXIT_MANUAL_SIGNED);
         assert_eq!(ConfirmAnswer::NoAnswer.exit_code(), EXIT_NO_ANSWER);
     }
 

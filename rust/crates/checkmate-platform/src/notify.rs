@@ -202,8 +202,7 @@ fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<Promp
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let binary =
-        crate::ui_binary().ok_or_else(|| "binaire checkmate-ui introuvable".to_owned())?;
+    let binary = crate::ui_binary().ok_or_else(|| "binaire checkmate-ui introuvable".to_owned())?;
     let timeout = timeout_seconds.max(1);
     let mut command = Command::new(binary);
     command.args([
@@ -223,8 +222,7 @@ fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<Promp
     let mut child = command
         .spawn()
         .map_err(|error| format!("lancement impossible : {error}"))?;
-    let deadline = Instant::now()
-        + Duration::from_secs(timeout.cast_unsigned().saturating_add(5));
+    let deadline = Instant::now() + Duration::from_secs(timeout.cast_unsigned().saturating_add(5));
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return prompt_outcome(status.code()),
@@ -432,7 +430,10 @@ fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
     }
     text.contains("button returned:Je suis présent")
         .then_some(true)
-        .or_else(|| text.contains("button returned:Je suis absent").then_some(false))
+        .or_else(|| {
+            text.contains("button returned:Je suis absent")
+                .then_some(false)
+        })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
