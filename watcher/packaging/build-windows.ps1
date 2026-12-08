@@ -30,6 +30,14 @@ $files = @(
     @{ Source = (Join-Path $release "checkmate-ui.exe"); Dest = "checkmate-ui.exe" },
     @{ Source = (Join-Path $Root "assets\checkmate.ico"); Dest = "checkmate.ico" },
     @{ Source = (Join-Path $Root "LICENSE"); Dest = "LICENSE" },
+    @{
+        Source = (Join-Path $Repo "rust\crates\checkmate-ui\assets\fonts\Geist-OFL.txt")
+        Dest = "Geist-OFL.txt"
+    },
+    @{
+        Source = (Join-Path $Repo "rust\crates\checkmate-ui\assets\fonts\GeistMono-OFL.txt")
+        Dest = "GeistMono-OFL.txt"
+    },
     @{ Source = (Join-Path $Root "README.md"); Dest = "README.md" },
     @{ Source = (Join-Path $Root "config.example.toml"); Dest = "config.example.toml" }
 )

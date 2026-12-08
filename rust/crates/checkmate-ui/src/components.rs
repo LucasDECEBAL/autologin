@@ -190,7 +190,7 @@ pub fn stat(theme: &Theme, label: impl Into<SharedString>, value: impl Into<Shar
         .child(
             div()
                 .text_size(px(26.0))
-                .font_family(theme.font_display.clone())
+                .font_family(theme.mono_family.clone())
                 .font_weight(Theme::weight_bold())
                 .text_color(theme.text)
                 .child(value.into()),

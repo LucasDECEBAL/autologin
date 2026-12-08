@@ -41,6 +41,8 @@ foreach ($name in @(
     "checkmate-ui.exe",
     "checkmate.ico",
     "LICENSE",
+    "Geist-OFL.txt",
+    "GeistMono-OFL.txt",
     "README.md",
     "config.example.toml"
 )) {
