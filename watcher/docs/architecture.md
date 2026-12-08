@@ -153,11 +153,12 @@ si le service est absent.
 La confirmation d'émargement est une fenêtre GPUI séparée, lancée par le moteur
 avec `checkmate-ui --confirm --app-name ... --label ... --timeout ...`. Elle
 affiche le créneau, le compte à rebours et les trois réponses. Le code de sortie
-porte la réponse : `0` présent, `2` absent, `3` signature manuelle, `4` sans
-réponse, `1` fenêtre indisponible. Le moteur attend le processus avec cinq
-secondes de marge, l'arrête si nécessaire, puis retombe sur la boîte système
-quand la fenêtre n'a pas pu s'ouvrir. La fenêtre est de type `PopUp`, sans barre
-de titre native, et suit le thème clair ou sombre de Windows.
+porte la réponse : `10` présent, `2` absent, `3` signature manuelle, `4` sans
+réponse, `1` fenêtre indisponible. Le code `0` n'est pas accepté : il peut venir
+d'une interface trop ancienne qui ne comprend pas `--confirm`. Le moteur attend
+le processus avec cinq secondes de marge, l'arrête si nécessaire, puis retombe
+sur la boîte système quand la fenêtre n'a pas pu s'ouvrir. La fenêtre est de type
+`PopUp`, sans barre de titre native, et suit le thème clair ou sombre de Windows.
 
 Le retrait de `runtime.json` et de l'API locale est prévu une fois la lecture
 native de l'état en place, avec un test de contrat avant suppression.
@@ -313,7 +314,9 @@ binaire lit `runtime.json`, affiche un résumé et sort. `--check` ajoute un cod
 de sortie non nul si le service local est absent. Sans ces drapeaux, la fenêtre
 est créée à la demande, détruite à la fermeture, et le processus rend le GPU en
 sortant ; le moteur continue de tourner, donc une nouvelle ouverture ne
-redémarre rien.
+redémarre rien. Le mode sans fenêtre s'applique aussi à la confirmation :
+`checkmate-ui --confirm` rend un code d'indisponibilité sans s'ouvrir, et le
+moteur utilise son repli système.
 
 GPUI 0.2.2 n'expose pas d'icône de fenêtre. L'icône partagée reste
 `watcher/assets/checkmate.png`, référencée par l'installeur, et son intégration
