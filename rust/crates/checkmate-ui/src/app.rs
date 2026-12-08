@@ -1085,15 +1085,8 @@ impl Render for CheckmateApp {
                 },
             )),
         };
-        if self.state.is_signing() {
-            root = root.child(views::signing_overlay(theme));
-        } else if let Some(result) = self.state.signature_result {
-            let detail = self
-                .state
-                .status
-                .ready()
-                .and_then(|status| status.last_error_message.clone());
-            root = root.child(views::signature_result_overlay(theme, result, detail));
+        if let Some(stage) = views::signature_stage(&self.state, theme) {
+            root = root.child(stage);
         }
         match self.state.overlay.clone() {
             Some(overlay) => root.child(views::modal(&self.state, theme, &overlay, cx, false)),

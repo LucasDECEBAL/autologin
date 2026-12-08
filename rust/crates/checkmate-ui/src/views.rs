@@ -1626,31 +1626,34 @@ fn animate_modal_content(
         .into_any_element()
 }
 
-/// Fenetre d'attente pendant que le moteur rejoue la signature.
-pub fn signing_overlay(theme: &Theme) -> AnyElement {
+/// Carte commune a l'attente et au resultat, pour que la transition reste
+/// continue : le logo s'efface sous le cercle pendant que le texte change.
+pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
+    let result = state.signature_result;
+    if result.is_none() && !state.is_signing() {
+        return None;
+    }
+    let detail = state
+        .status
+        .ready()
+        .and_then(|status| status.last_error_message.clone());
     let card = components::card(theme)
-        .w(px(420.0))
+        .w(px(430.0))
         .items_center()
         .gap(theme.spacing.md)
-        .child(signing_mark(theme))
-        .child(components::heading(theme, "Signature en cours"))
-        .child(components::muted(
-            theme,
-            "CheckMate rejoue ta signature dans CESAR en arrière-plan. Ça prend quelques secondes.",
-        ))
-        .child(signing_bar(theme));
+        .child(stage_mark(theme, result))
+        .child(stage_text(theme, result, detail));
     let card = if theme.motion.reduced {
         card.into_any_element()
     } else {
         card.with_animation(
-            "signing-card",
+            "signature-stage-card",
             Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
             |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
         )
         .into_any_element()
     };
-    div()
-        .debug_selector(|| "signing-overlay".to_owned())
+    let overlay = div()
         .absolute()
         .top_0()
         .left_0()
@@ -1659,8 +1662,107 @@ pub fn signing_overlay(theme: &Theme) -> AnyElement {
         .items_center()
         .justify_center()
         .bg(gpui::rgba(0x0000_00AA))
-        .child(card)
+        .child(card);
+    let overlay = if result.is_some() {
+        overlay.debug_selector(|| "signature-result-overlay".to_owned())
+    } else {
+        overlay.debug_selector(|| "signing-overlay".to_owned())
+    };
+    Some(overlay.into_any_element())
+}
+
+/// Zone visuelle : logo qui respire, puis cercle et coche ou croix.
+fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
+    let container = div()
+        .relative()
+        .size(px(112.0))
+        .flex()
+        .items_center()
+        .justify_center();
+    let Some(result) = result else {
+        return container.child(signing_mark(theme));
+    };
+    let logo = signing_mark(theme);
+    let logo = if theme.motion.reduced {
+        logo.into_any_element()
+    } else {
+        logo.with_animation(
+            "signing-mark-out",
+            Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+            |element, delta| element.opacity(1.0 - delta),
+        )
         .into_any_element()
+    };
+    container.child(logo).child(result_mark(theme, result))
+}
+
+/// Textes de l'attente et du resultat, superposes pour un fondu enchainee.
+fn stage_text(theme: &Theme, result: Option<SignatureResult>, detail: Option<String>) -> Div {
+    let signing = signing_text(theme);
+    let container = div().relative().w_full().h(px(118.0));
+    let Some(result) = result else {
+        return container.child(signing);
+    };
+    let leaving = if theme.motion.reduced {
+        signing.into_any_element()
+    } else {
+        signing
+            .with_animation(
+                "signing-text-out",
+                Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()),
+                |element, delta| element.opacity(1.0 - delta),
+            )
+            .into_any_element()
+    };
+    let entering = result_text(theme, result, detail);
+    let entering = if theme.motion.reduced {
+        entering.into_any_element()
+    } else {
+        entering
+            .with_animation(
+                "result-text-in",
+                Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
+                gpui::Styled::opacity,
+            )
+            .into_any_element()
+    };
+    container.child(leaving).child(entering)
+}
+
+fn signing_text(theme: &Theme) -> Div {
+    div()
+        .absolute()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(theme.spacing.sm)
+        .child(components::heading(theme, "Signature en cours"))
+        .child(components::muted(
+            theme,
+            "CheckMate rejoue ta signature dans CESAR en arrière-plan. Ça prend quelques secondes.",
+        ))
+        .child(signing_bar(theme))
+}
+
+fn result_text(theme: &Theme, result: SignatureResult, detail: Option<String>) -> Div {
+    let success = result.outcome == SignatureOutcome::Succeeded;
+    let title = if success {
+        "Signature envoyée"
+    } else {
+        "Signature échouée"
+    };
+    div()
+        .absolute()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(theme.spacing.sm)
+        .child(components::heading(theme, title))
+        .child(components::muted(theme, result_message(success, detail)))
 }
 
 /// Logo qui respire dans un halo, sans points.
@@ -1706,51 +1808,6 @@ fn signing_mark(theme: &Theme) -> Div {
     mark.child(halo).child(picture)
 }
 
-/// Animation de fin de signature : trace un cercle puis une coche ou une croix.
-pub fn signature_result_overlay(
-    theme: &Theme,
-    result: SignatureResult,
-    detail: Option<String>,
-) -> AnyElement {
-    let success = result.outcome == SignatureOutcome::Succeeded;
-    let title = if success {
-        "Signature envoyée"
-    } else {
-        "Signature échouée"
-    };
-    let body = result_message(success, detail);
-    let card = components::card(theme)
-        .w(px(430.0))
-        .items_center()
-        .gap(theme.spacing.md)
-        .debug_selector(|| "signature-result".to_owned())
-        .child(result_mark(theme, result))
-        .child(components::heading(theme, title))
-        .child(components::muted(theme, body));
-    let card = if theme.motion.reduced {
-        card.into_any_element()
-    } else {
-        card.with_animation(
-            "signature-result-card",
-            Animation::new(Duration::from_millis(320)).with_easing(ease_out_quint()),
-            |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 12.0)),
-        )
-        .into_any_element()
-    };
-    div()
-        .debug_selector(|| "signature-result-overlay".to_owned())
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(gpui::rgba(0x0000_00AA))
-        .child(card)
-        .into_any_element()
-}
-
 fn result_message(success: bool, detail: Option<String>) -> String {
     if success {
         return "Le créneau est enregistré comme signé.".to_owned();
@@ -1769,6 +1826,7 @@ fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
     let mark = div()
         .relative()
         .size(px(BOX))
+        .debug_selector(|| "signature-result".to_owned())
         .flex()
         .items_center()
         .justify_center();
