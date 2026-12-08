@@ -737,6 +737,15 @@ impl CheckmateApp {
         cx.notify();
     }
 
+    /// Ouvre la liste complete des notes.
+    pub fn open_grades(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.overlay = Some(Overlay::Grades);
+        self.state.focus = FocusId::DialogCancel;
+        self.state.ensure_focus();
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
     /// Ferme le panneau de parametres avec son animation de sortie.
     ///
     /// Appele quand le clic tombe hors du panneau : la modale reste affichee
@@ -1301,6 +1310,7 @@ pub fn describe(state: &AppState) -> String {
             | Overlay::Progress(title),
         ) => title.clone(),
         Some(Overlay::Settings) => "Parametres".to_owned(),
+        Some(Overlay::Grades) => "Toutes les notes".to_owned(),
         None => match state.screen {
             Screen::Dashboard => "Tableau de bord".to_owned(),
             Screen::Onboarding => format!("Assistant : {}", state.step.title()),

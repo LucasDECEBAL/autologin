@@ -128,6 +128,7 @@ fn describe_focus(state: &AppState) -> String {
         FocusId::SettingsSupportBundle => "focus : archive de support".to_owned(),
         FocusId::SettingsQuit => "focus : quitter".to_owned(),
         FocusId::SupportProposal => "focus : signaler un probleme".to_owned(),
+        FocusId::GradesOpen => "focus : voir toutes les notes".to_owned(),
         FocusId::Retry => "focus : Réessayer".to_owned(),
         FocusId::Channel(channel) => format!("focus : canal {channel}"),
         FocusId::Field(field) => format!("focus : {}", field_label(field)),
@@ -742,6 +743,103 @@ fn grade_row_label(entry: &GradeHistoryView) -> String {
         (true, false) => format!("{date} - {}", entry.label),
         (true, true) => date,
     }
+}
+
+fn grade_course(entry: &GradeHistoryView) -> String {
+    if !entry.label.is_empty() {
+        entry.label.clone()
+    } else if !entry.category.is_empty() {
+        entry.category.clone()
+    } else {
+        "Note".to_owned()
+    }
+}
+
+fn grades_modal(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> gpui::Stateful<Div> {
+    let focused = state.focus == FocusId::DialogCancel;
+    let history: &[GradeHistoryView] = state
+        .status
+        .ready()
+        .map_or(&[], |status| status.grades_history.as_slice());
+    let mut card = components::card(theme)
+        .id("grades-card")
+        .w(px(560.0))
+        .max_h(px(600.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(components::heading(theme, "Toutes les notes"))
+                .child(components::badge(
+                    theme,
+                    history.len().to_string(),
+                    Tone::Active,
+                )),
+        );
+    if history.is_empty() {
+        card = card.child(components::muted(
+            theme,
+            "Aucune note detectee pour le moment.".to_owned(),
+        ));
+    } else {
+        card = card.child(
+            div()
+                .id("grades-list")
+                .flex()
+                .flex_col()
+                .gap(theme.spacing.sm)
+                .max_h(px(440.0))
+                .overflow_y_scroll()
+                .children(
+                    history
+                        .iter()
+                        .rev()
+                        .map(|entry| grades_modal_row(theme, entry)),
+                ),
+        );
+    }
+    card.child(
+        div().flex().justify_end().child(
+            components::button(theme, "grades-close", "Fermer", ButtonKind::Primary, true)
+                .when(focused, |button| {
+                    button.border_2().border_color(theme.focus_ring)
+                })
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.cancel_modal(window, cx);
+                })),
+        ),
+    )
+}
+
+fn grades_modal_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap(theme.spacing.md)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(components::body(theme, grade_course(entry)))
+                .child(components::muted(theme, timefmt::date_short(&entry.at))),
+        )
+        .child(
+            div()
+                .text_size(px(15.0))
+                .font_weight(Theme::weight_bold())
+                .text_color(theme.text)
+                .child(entry.value.clone()),
+        )
 }
 
 fn events_card(status: &StatusSnapshot, theme: &Theme) -> Div {
@@ -1601,6 +1699,7 @@ pub fn modal(
             body,
         } => confirm_card(state, theme, *action, title.clone(), body.clone(), cx),
         Overlay::Settings => settings_card(state, theme, cx),
+        Overlay::Grades => grades_modal(state, theme, cx),
         Overlay::Progress(title) => progress_card(theme, title),
         Overlay::Notice {
             title,
@@ -2572,6 +2671,7 @@ pub fn screen_name(state: &AppState) -> String {
             Overlay::SignatureConfirmation => "confirmation-signature".to_owned(),
             Overlay::ConfirmAction { .. } => "confirmation".to_owned(),
             Overlay::Settings => "parametres".to_owned(),
+            Overlay::Grades => "notes".to_owned(),
             Overlay::Progress(_) => "attente".to_owned(),
             Overlay::Notice { .. } => "resultat".to_owned(),
         };
