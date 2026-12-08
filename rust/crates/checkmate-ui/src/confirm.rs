@@ -66,6 +66,40 @@ impl ConfirmAnswer {
     }
 }
 
+/// Choix actif au clavier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfirmFocus {
+    Present,
+    Absent,
+    Manual,
+}
+
+impl ConfirmFocus {
+    fn next(self) -> Self {
+        match self {
+            Self::Present => Self::Absent,
+            Self::Absent => Self::Manual,
+            Self::Manual => Self::Present,
+        }
+    }
+
+    fn previous(self) -> Self {
+        match self {
+            Self::Present => Self::Manual,
+            Self::Absent => Self::Present,
+            Self::Manual => Self::Absent,
+        }
+    }
+
+    fn answer(self) -> ConfirmAnswer {
+        match self {
+            Self::Present => ConfirmAnswer::Present,
+            Self::Absent => ConfirmAnswer::Absent,
+            Self::Manual => ConfirmAnswer::ManualSigned,
+        }
+    }
+}
+
 /// Options lues sur la ligne de commande.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfirmOptions {
@@ -225,6 +259,7 @@ struct ConfirmApp {
     deadline: Instant,
     answer: Arc<AtomicU8>,
     answered: Option<ConfirmAnswer>,
+    selection: ConfirmFocus,
     theme: Theme,
     focus: FocusHandle,
     timer: Option<Task<()>>,
@@ -241,6 +276,7 @@ impl ConfirmApp {
             deadline: Instant::now() + total,
             answer,
             answered: None,
+            selection: ConfirmFocus::Present,
             theme: Theme::light(Motion::from_environment()),
             focus: cx.focus_handle(),
             timer: None,
@@ -309,7 +345,18 @@ impl Render for ConfirmApp {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => this.finish(ConfirmAnswer::NoAnswer, cx),
-                    "enter" | "return" => this.finish(ConfirmAnswer::Present, cx),
+                    "tab" => {
+                        this.selection = if event.keystroke.modifiers.shift {
+                            this.selection.previous()
+                        } else {
+                            this.selection.next()
+                        };
+                        cx.notify();
+                    }
+                    "enter" | "return" => {
+                        let answer = this.selection.answer();
+                        this.finish(answer, cx);
+                    }
                     _ => {}
                 }
             }))
@@ -376,9 +423,20 @@ fn body(app: &ConfirmApp, theme: &Theme, warning: bool, cx: &mut Context<Confirm
         .child(status_row(app, theme, warning))
         .child(progress_bar(app, theme, warning))
         .child(content(app, theme))
-        .child(actions(theme, cx))
-        .child(manual_action(theme, cx))
-        .child(footer(theme))
+        .child(actions(app, theme, cx))
+        .child(manual_action(app, theme, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(4.0))
+                .child(footer(theme))
+                .child(components::hint(
+                    theme,
+                    "Entrée pour valider · Échap pour fermer",
+                )),
+        )
 }
 
 fn status_row(app: &ConfirmApp, theme: &Theme, warning: bool) -> Div {
@@ -441,7 +499,7 @@ fn content(app: &ConfirmApp, theme: &Theme) -> Div {
         ))
 }
 
-fn actions(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
+fn actions(app: &ConfirmApp, theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
     div()
         .flex()
         .gap(px(10.0))
@@ -455,6 +513,9 @@ fn actions(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
             )
             .flex_1()
             .h(px(44.0))
+            .when(app.selection == ConfirmFocus::Present, |button| {
+                button.border_2().border_color(theme.focus_ring)
+            })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.finish(ConfirmAnswer::Present, cx);
             })),
@@ -469,13 +530,16 @@ fn actions(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
             )
             .flex_1()
             .h(px(44.0))
+            .when(app.selection == ConfirmFocus::Absent, |button| {
+                button.border_2().border_color(theme.focus_ring)
+            })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.finish(ConfirmAnswer::Absent, cx);
             })),
         )
 }
 
-fn manual_action(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
+fn manual_action(app: &ConfirmApp, theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
     div().w_full().child(
         components::button(
             theme,
@@ -486,6 +550,9 @@ fn manual_action(theme: &Theme, cx: &mut Context<ConfirmApp>) -> Div {
         )
         .w_full()
         .h(px(38.0))
+        .when(app.selection == ConfirmFocus::Manual, |button| {
+            button.border_2().border_color(theme.focus_ring)
+        })
         .on_click(cx.listener(|this, _, _, cx| {
             this.finish(ConfirmAnswer::ManualSigned, cx);
         })),
@@ -533,8 +600,8 @@ fn progress_ratio(remaining: Duration, total: Duration) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConfirmAnswer, ConfirmOptions, EXIT_ABSENT, EXIT_MANUAL_SIGNED, EXIT_NO_ANSWER,
-        EXIT_PRESENT, format_countdown, progress_ratio,
+        ConfirmAnswer, ConfirmFocus, ConfirmOptions, EXIT_ABSENT, EXIT_MANUAL_SIGNED,
+        EXIT_NO_ANSWER, EXIT_PRESENT, format_countdown, progress_ratio,
     };
     use std::time::Duration;
 
@@ -574,6 +641,15 @@ mod tests {
         assert_eq!(options.timeout, Duration::from_mins(5));
         assert!(ConfirmOptions::from_args(&args(&["--timeout"])).is_err());
         assert!(ConfirmOptions::from_args(&args(&["--inconnue"])).is_err());
+    }
+
+    #[test]
+    fn la_navigation_clavier_fait_le_tour() {
+        assert_eq!(ConfirmFocus::Present.next(), ConfirmFocus::Absent);
+        assert_eq!(ConfirmFocus::Absent.next(), ConfirmFocus::Manual);
+        assert_eq!(ConfirmFocus::Manual.next(), ConfirmFocus::Present);
+        assert_eq!(ConfirmFocus::Present.previous(), ConfirmFocus::Manual);
+        assert_eq!(ConfirmFocus::Manual.answer(), ConfirmAnswer::ManualSigned);
     }
 
     #[test]
