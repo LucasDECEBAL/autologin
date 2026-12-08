@@ -48,7 +48,7 @@ fn start_emulator_with(variant: Option<&str>) -> Emulator {
     }
     let mut child = command
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::inherit())
         .spawn()
         .expect("emulateur");
     let stdout = child.stdout.take().expect("sortie");
