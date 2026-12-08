@@ -11,7 +11,7 @@
 // par l'utilisateur.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use checkmate_ui::app::{headless_summary, run, run_setup, run_setup_at};
+use checkmate_ui::app::{headless_summary, run, run_setup, run_setup_at, run_signature};
 use checkmate_ui::native_backend::NativeBackend;
 
 fn config_argument(args: &[String]) -> Option<std::path::PathBuf> {
@@ -52,6 +52,13 @@ fn main() {
     }
     if args.first().is_some_and(|argument| argument == "--tray") {
         std::process::exit(checkmate_cli::tray_runner::run(config_argument(&args)));
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--signature")
+    {
+        run_signature(config_argument(&args));
+        return;
     }
     if args.first().is_some_and(|argument| argument == "notify") {
         std::process::exit(checkmate_cli::integrations::notify(&args[1..]));

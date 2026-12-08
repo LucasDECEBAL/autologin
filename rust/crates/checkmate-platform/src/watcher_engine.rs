@@ -332,6 +332,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                         let cookie = session.as_ref().and_then(CesarHttp::session_cookie);
                         handle_decision(
                             &config,
+                            &options.config_path,
                             &mut state,
                             &mut cooldowns,
                             &signal.key,
@@ -426,6 +427,7 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
 #[allow(clippy::too_many_arguments)]
 fn handle_decision(
     config: &Config,
+    config_path: &std::path::Path,
     state: &mut StateStore,
     cooldowns: &mut BTreeMap<String, f64>,
     key: &str,
@@ -440,7 +442,16 @@ fn handle_decision(
             if plan == SignalPlan::AutoSign {
                 logger.info("watcher", "signature automatique");
             }
-            sign(config, state, cooldowns, key, window_key, cookie, logger);
+            sign(
+                config,
+                config_path,
+                state,
+                cooldowns,
+                key,
+                window_key,
+                cookie,
+                logger,
+            );
         }
         AnswerDecision::Absent => {
             if let Some(window) = window_key {
@@ -465,8 +476,10 @@ fn handle_decision(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sign(
     config: &Config,
+    config_path: &std::path::Path,
     state: &mut StateStore,
     cooldowns: &mut BTreeMap<String, f64>,
     key: &str,
@@ -474,6 +487,9 @@ fn sign(
     cookie: Option<String>,
     logger: &Logger,
 ) {
+    // La fenetre d'animation est un processus separe : elle apparait meme
+    // quand le tableau de bord est ferme, et se referme d'elle-meme.
+    spawn_signature_window(config_path);
     // L'interface lit cet etat pendant que le navigateur signe, pour afficher
     // la fenetre d'attente ; il est efface quel que soit le resultat.
     let _ = state.set_meta("signing_started_at", now_iso());
@@ -749,17 +765,27 @@ fn spawn_tray(logger: &Logger, config_path: &std::path::Path) -> Option<TrayGuar
     guard
 }
 
-fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
-    let binary = tray_binary()?;
+/// Lance la fenetre d'animation de signature, sans attendre son code de sortie.
+fn spawn_signature_window(config_path: &std::path::Path) {
+    if crate::headless_by_environment() {
+        return;
+    }
+    let Some(binary) = ui_binary() else {
+        return;
+    };
     let mut command = std::process::Command::new(binary);
+    configure_child(&mut command);
+    command.arg("--signature").arg("--config").arg(config_path);
+    let _ = command.spawn();
+}
+
+/// Reglages communs aux processus d'interface lances par le moteur.
+fn configure_child(command: &mut std::process::Command) {
     command
-        .arg("--tray")
-        .arg("--config")
-        .arg(config_path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        // Les avertissements de l'icone doivent finir dans le journal du
-        // service, sinon une icone morte reste invisible a l'utilisateur.
+        // Les avertissements de l'interface doivent finir dans le journal du
+        // service, sinon une fenetre morte reste invisible a l'utilisateur.
         .stderr(std::process::Stdio::inherit());
     #[cfg(unix)]
     {
@@ -770,13 +796,20 @@ fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW : pas de console visible, mais les handles
-        // standard restent heritables pour journaliser les erreurs de l'icone.
+        // standard restent heritables pour journaliser les erreurs.
         command.creation_flags(0x0800_0000);
     }
+}
+
+fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
+    let binary = ui_binary()?;
+    let mut command = std::process::Command::new(binary);
+    configure_child(&mut command);
+    command.arg("--tray").arg("--config").arg(config_path);
     command.spawn().ok()
 }
 
-fn tray_binary() -> Option<PathBuf> {
+fn ui_binary() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("CHECKMATE_UI_BINARY") {
         let path = PathBuf::from(value);
         if path.is_file() {

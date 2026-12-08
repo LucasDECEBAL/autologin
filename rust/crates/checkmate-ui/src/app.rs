@@ -1430,6 +1430,78 @@ pub fn run() {
     run_screen(false, None);
 }
 
+/// Duree sans signature au bout de laquelle la fenetre lancee par le moteur
+/// s'arrete d'elle-meme, pour ne pas laisser un processus perdu.
+const SIGNATURE_WINDOW_IDLE: Duration = Duration::from_secs(30);
+
+/// Duree maximale de vie de la fenetre lansee pour une signature.
+const SIGNATURE_WINDOW_MAX: Duration = Duration::from_secs(300);
+
+/// Delai accorde au resultat apres la fin de la signature avant de quitter.
+const RESULT_GRACE: Duration = Duration::from_secs(4);
+
+/// Lance la fenetre d'animation seule, pour une signature en cours.
+///
+/// Le moteur demarre ce processus au debut d'une signature, pour que la
+/// fenetre apparaisse meme quand le tableau de bord est ferme. Si un tableau
+/// de bord tourne deja, c'est lui qui affiche la fenetre et ce processus
+/// s'arrete aussitot.
+pub fn run_signature(config_path: Option<std::path::PathBuf>) {
+    let instance = checkmate_platform::instance::acquire();
+    if matches!(
+        instance,
+        checkmate_platform::instance::Acquisition::Existing
+    ) {
+        return;
+    }
+    Application::new().run(move |cx: &mut App| {
+        // Garde le verrou pendant la signature : aucune autre fenetre ne prend
+        // la main tant que l'animation tourne.
+        let _guard = match instance {
+            checkmate_platform::instance::Acquisition::Primary(guard) => Some(guard),
+            _ => None,
+        };
+        let backend = config_path.map_or_else(NativeBackend::discover, NativeBackend::new);
+        let app = cx.new(|cx| {
+            CheckmateApp::with_backend(cx, Arc::new(backend), Arc::new(NativeSetup::discover()))
+        });
+        app.update(cx, CheckmateApp::start);
+        cx.spawn(async move |cx| {
+            // Sans fenetre, rien d'autre ne retient l'entite.
+            let _app = app.clone();
+            let started = std::time::Instant::now();
+            let mut seen = false;
+            let mut ended: Option<std::time::Instant> = None;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                let signing = cx
+                    .update(|cx| app.read(cx).state.is_signing())
+                    .unwrap_or(false);
+                if signing {
+                    seen = true;
+                }
+                // Une fois la signature finie, laisse le resultat s'afficher
+                // et se refermer avant de quitter : le rafraichissement qui
+                // pose ce resultat peut arriver juste apres cette lecture.
+                if seen && !signing {
+                    let ended_at = *ended.get_or_insert_with(std::time::Instant::now);
+                    if ended_at.elapsed() > RESULT_GRACE {
+                        break;
+                    }
+                }
+                let elapsed = started.elapsed();
+                if (!seen && elapsed > SIGNATURE_WINDOW_IDLE) || elapsed > SIGNATURE_WINDOW_MAX {
+                    break;
+                }
+            }
+            let _ = cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+}
+
 /// Lance l'application directement sur l'assistant.
 pub fn run_setup() {
     run_screen(true, None);
