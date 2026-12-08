@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui::Application;
 use gpui::prelude::*;
-use gpui::{Application, WindowOptions, px};
 
 use checkmate_core::actions::ActionRequest;
 use checkmate_core::setup::{
@@ -110,28 +110,14 @@ fn main() {
 
     Application::new().run(move |cx: &mut gpui::App| {
         let state = demo.state_file.clone();
+        // Aucune fenetre de tableau de bord : comme quand CheckMate tourne en
+        // icone, seule la fenetre d'animation doit apparaitre.
         let app = cx.new(|cx| CheckmateApp::with_backend(cx, demo.clone(), demo.clone()));
         app.update(cx, CheckmateApp::start);
 
-        let options = WindowOptions {
-            app_id: Some(checkmate_platform::APP_ID.to_owned()),
-            titlebar: Some(gpui::TitlebarOptions {
-                title: Some("CheckMate".into()),
-                ..gpui::TitlebarOptions::default()
-            }),
-            window_bounds: Some(gpui::WindowBounds::Maximized(gpui::Bounds::centered(
-                None,
-                gpui::Size {
-                    width: px(1000.0),
-                    height: px(700.0),
-                },
-                cx,
-            ))),
-            ..WindowOptions::default()
-        };
-        let _ = cx.open_window(options, |_, _cx| app.clone());
-
         cx.spawn(async move |cx| {
+            // Garde l'entite vivante : sans fenetre, rien d'autre ne la retient.
+            let _app = app.clone();
             cx.background_executor().timer(Duration::from_secs(2)).await;
             write_mode(&state, "signing");
             cx.background_executor().timer(Duration::from_secs(2)).await;
