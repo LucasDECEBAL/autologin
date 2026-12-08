@@ -104,7 +104,7 @@ signature et du respect des règles de ton école. Voir les
    fenêtre CheckMate native.
 
 L'installeur crée un raccourci dans le menu Démarrer. Le raccourci ouvre le
-tableau de bord. Utilise "Reconfigurer" pour relancer l'assistant.
+tableau de bord. Utilise "Paramètres" pour relancer l'assistant.
 
 L'installeur active le démarrage automatique à l'ouverture de session ; la case
 est cochée par défaut et peut être décochée pendant l'installation.
@@ -131,9 +131,10 @@ checkmate update now --yes
 
 ### Canal stable ou beta
 
-Par défaut, CheckMate suit le canal `stable` : les préversions ne sont jamais
-proposées. Pour recevoir les betas, ajoute ceci dans `[updates]` du fichier de
-configuration :
+Par défaut, le canal suit la version installée : une version stable utilise le
+canal `stable`, une beta ou une release candidate utilise le canal `beta`. Une
+valeur explicite dans la configuration reste prioritaire. Pour recevoir les
+betas, ajoute ceci dans `[updates]` du fichier de configuration :
 
 ```toml
 [updates]
@@ -143,7 +144,8 @@ channel = "beta"
 Le canal est affiché dans le tableau de bord, à côté de la version. Le bouton
 d'installation installe toujours la version proposée pour le canal courant,
 sans réglage supplémentaire. Pour revenir au stable, remets `channel = "stable"`
-ou supprime la clé (valeur par défaut).
+ou supprime la clé. Une version déjà installée n'est jamais rétrogradée
+automatiquement.
 
 L'ancienne clé `include_prerelease = true` reste acceptée comme alias de
 `channel = "beta"` lorsqu'elle est présente sans `channel`.
@@ -157,6 +159,11 @@ la page des releases.
 L'installeur publié n'est pas encore signé : Windows SmartScreen affiche un
 avertissement au premier lancement.
 
+Après une mise à jour importante, le tableau de bord affiche une fenêtre de
+nouveautés : résumé des changements, gains mesurés et lien vers les notes
+complètes. Le résumé est livré avec l'application. Les betas ne l'ouvrent pas.
+La fenêtre se ferme avec le bouton, la croix ou la touche Échap.
+
 ## Installation sur Linux
 
 ### Ce qu'il te faut
@@ -165,8 +172,7 @@ avertissement au premier lancement.
 - une connexion Internet au premier lancement, pour télécharger Chrome for
   Testing
 - l'archive fournit les binaires `checkmate` et `checkmate-ui`, sans interpréteur
-  Python ; l'assistant de configuration en a encore besoin jusqu'au portage
-  natif
+  Python ; l'assistant de configuration est natif
 
 ### Les étapes
 
@@ -185,11 +191,9 @@ Le tableau de bord s'ouvre dans une fenêtre CheckMate native.
 
 ## L'assistant de configuration
 
-L'assistant t'accompagne en cinq écrans. Il s'appuie encore sur le service de
-configuration Python, dont le portage natif est suivi dans
-[#211](https://github.com/MattiaPARRINELLO/autologin/issues/211). Sur une
-installation sans Python, renseigne `config.toml` à la main à partir de
-`config.example.toml`.
+L'assistant t'accompagne en cinq écrans. Il est entièrement natif
+(`checkmate-ui --setup`) : il lit et écrit directement `config.toml` et la
+signature, sans serveur Python ni service local.
 
 ### 1. Mise en route
 
@@ -199,16 +203,18 @@ n'est envoyé à un serveur.
 ### 2. Connexion CESAR
 
 Tu saisis l'adresse du site, ton identifiant et ton mot de passe. Un bouton
-"Tester la connexion" ouvre un navigateur invisible et vérifie que CESAR
-accepte la connexion avant d'enregistrer quoi que ce soit.
+"Tester la connexion" vérifie que CESAR accepte la connexion avant d'enregistrer
+quoi que ce soit.
 
 ### 3. Signature
 
 Tu dessines ta signature à la souris ou au doigt. Elle sera rejouée à
 l'identique dans le canvas de CESAR.
 
-Tu peux aussi importer une signature déjà existante au format JSON (liste de
-points x/y) via le bouton "Importer le JSON".
+Tu peux aussi importer une image de signature (PNG ou JPG) via le bouton
+"Parcourir...".
+
+![Étape Signature de l'assistant](watcher/docs/assets/onboarding-signature.png)
 
 ### 4. Planning
 
@@ -217,11 +223,8 @@ Par défaut, CheckMate surveille du lundi au vendredi, de 09:00 à 12:00 et de
 
 ### 5. Finition
 
-Tu testes la notification, tu choisis si CheckMate doit démarrer
-automatiquement, puis tu termines. Un récapitulatif affiche l'identifiant, les
-créneaux et l'état du démarrage automatique.
-
-![Fin de la configuration](watcher/docs/assets/onboarding-finition.png)
+L'assistant récapitule le compte, le nombre de créneaux et de jours, puis
+propose d'ouvrir CheckMate à l'ouverture de session. Termine pour enregistrer.
 
 ## Pendant un cours
 
@@ -233,10 +236,16 @@ Voici ce qui se passe concrètement.
    "Je suis présent" ou "Absent".
 4. Si tu cliques sur "Je suis présent", un navigateur visible s'ouvre, signe,
    affiche la confirmation deux secondes, puis se referme.
-5. Si tu ne réponds pas dans les trois minutes, rien n'est signé. La demande
-   revient cinq minutes plus tard.
+5. Si tu ne réponds pas dans les trois minutes, rien n'est signé. La fenêtre
+   reste ouverte pendant le délai et se rouvre si tu la fermes sans choisir. À
+   l'expiration, une notification critique "Émargement raté" s'affiche, puis la
+   demande revient cinq minutes plus tard.
 6. Si tu réponds "Absent", CheckMate ne signe pas et ne te relance pas pour ce
    même émargement.
+
+Pendant la signature, un overlay CheckMate accompagne le tracé, puis disparaît
+avant la validation. Si tu reprends la main et signes toi-même, CheckMate
+vérifie l'émargement et enregistre ta présence au lieu de signaler une erreur.
 
 Une fois le créneau signé, CheckMate ne vérifie plus rien jusqu'au créneau
 suivant.
@@ -265,12 +274,20 @@ ni barre d'adresse.
 
 Le tableau de bord affiche l'état de la surveillance, le créneau en cours, la
 prochaine ouverture, les compteurs, la dernière détection et la dernière
-signature. Il permet aussi de reconfigurer, tester la notification, vérifier les
-mises à jour, ouvrir les logs ou quitter.
+signature. Il permet aussi d'ouvrir les paramètres, tester la notification,
+vérifier les mises à jour, ouvrir les logs ou quitter.
+
+Après chaque signature, une animation de confirmation apparaît quelques
+secondes : coche verte si la signature est passée, croix rouge avec le motif en
+cas d'échec. Le bouton "J'ai signé à la main" marque le créneau courant comme
+déjà signé sur CESAR.
+
+![Tableau de bord de CheckMate](watcher/docs/assets/dashboard.png)
 
 Une icône CheckMate apparaît dans la zone de notification Windows : verte quand
 la surveillance est active, ambre hors créneau, sombre quand le créneau est
-signé, rouge après une erreur. Un clic droit ouvre le menu.
+signé, violette pendant la signature, rouge après une erreur. Un clic droit
+ouvre le menu.
 
 Si le service n'est pas lancé, le raccourci le démarre.
 
@@ -280,8 +297,7 @@ Sur Windows, la notification est un toast système. Sur Linux, c'est une
 notification du bureau, avec une fenêtre de confirmation.
 
 **Important** : coupe le mode silencieux et le mode "Ne pas déranger" avant de
-tester. Windows peut envoyer le toast sans l'afficher. L'assistant te demande de
-confirmer que tu l'as bien vu avant de terminer la configuration.
+tester. Windows peut envoyer le toast sans l'afficher.
 
 Sur Windows, la notification s'affiche sous le nom "CheckMate" (pas "Windows
 PowerShell"). Si tu ne la vois pas, vérifie deux réglages : le mode "Ne pas
@@ -289,7 +305,7 @@ déranger" et l'interrupteur "CheckMate" dans Paramètres > Système >
 Notifications.
 
 La confirmation est volontaire. CheckMate ne signe pas dans ton dos. Si tu
-veux tester, l'assistant propose un bouton "Tester la notification".
+veux tester, utilise le bouton "Tester la notification" dans les paramètres.
 
 Si tu ne vois aucune notification, vérifie le mode "Ne pas déranger" ou le mode
 concentration de Windows, puis relance le test.
@@ -311,13 +327,12 @@ La politique complète est dans [PRIVACY.md](PRIVACY.md) et
 
 ## Modifier la configuration
 
-- **Windows** : raccourci "CheckMate" du menu Démarrer, puis "Reconfigurer".
+- **Windows** : raccourci "CheckMate" du menu Démarrer, puis "Paramètres".
 - **Linux** : `checkmate-ui --setup`.
 
 Tu peux ainsi changer le mot de passe, redessiner la signature, modifier le
-planning ou retester la notification. L'assistant s'appuie encore sur le service
-de configuration Python ; son portage natif est suivi dans
-[#211](https://github.com/MattiaPARRINELLO/autologin/issues/211).
+planning ou retester la notification. L'assistant est natif : il écrit
+directement `config.toml` et la signature, sans serveur Python.
 
 Pour marquer le créneau courant comme signé à la main sur CESAR :
 
@@ -337,12 +352,19 @@ Le diagnostic vérifie la configuration, la signature, le navigateur, le
 trousseau, le démarrage automatique, le planning et le dossier de données.
 
 Sur Windows, relance le raccourci "CheckMate" et utilise "Tester la
-notification" dans l'assistant.
+notification" dans les paramètres.
 
 ### Logs
 
 - **Windows** : `%LOCALAPPDATA%\checkmate-watcher\Logs\checkmate-watcher.log`
 - **Linux** : `journalctl --user -u checkmate-watcher -f`
+
+L'icône, les notifications et le démarrage automatique écrivent dans un journal
+séparé, utile quand la surveillance fonctionne mais que le toast ne s'affiche
+pas :
+
+- **Windows** : `%LOCALAPPDATA%\checkmate-watcher\Logs\checkmate-native.log`
+- **Linux** : `~/.local/state/checkmate-watcher/log/checkmate-native.log`
 
 ### Paquet de support
 
@@ -465,14 +487,14 @@ Le dépôt contient plusieurs surfaces, avec des statuts différents :
 | Surface | Contenu | Statut |
 |---------|---------|--------|
 | [`rust/`](rust/) | moteur, CLI `checkmate` et interface `checkmate-ui` | produit publié |
-| [`watcher/`](watcher/) | application Python historique | maintenue pendant la transition, plus livrée |
-| [`emulator/`](emulator/) | serveur CESAR de test | maintenue, outil de test |
+| [`watcher/`](watcher/) | documentation, assets, présentation et empaquetage | maintenu |
+| [`emulator/`](emulator/) | serveur CESAR de test | maintenu, outil de test |
 | [`ui/`](ui/) | interface expérimentale en Rust (egui) | expérimentale, hors release |
 
 Les releases 1.0 livrent les deux binaires Rust `checkmate` et `checkmate-ui`.
-`watcher/` reste la référence Python pour les tests de parité et l'émulateur,
-mais les installeurs ne l'embarquent plus. `ui/` explore une interface
-alternative ; elle n'est pas livrée.
+`watcher/` ne contient plus l'application Python : il garde la documentation,
+les assets, la présentation et les scripts d'empaquetage. `ui/` explore une
+interface alternative ; elle n'est pas livrée.
 
 ## Architecture
 
@@ -482,8 +504,9 @@ déroulé d'un cycle de surveillance, état persistant, tableau de bord, onboard
 et mises à jour.
 
 En résumé, `checkmate` porte la boucle, la détection HTTP, la signature CDP, le
-planning, l'état, les mises à jour et l'API locale. `checkmate-ui` porte la
-fenêtre GPUI, l'icône et les notifications.
+planning, l'état et les mises à jour. `checkmate-ui` lit directement la
+configuration et l'état, sans API locale, puis porte la fenêtre GPUI,
+l'assistant, l'icône et les notifications.
 
 ## Développement
 

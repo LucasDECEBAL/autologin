@@ -6,52 +6,6 @@ on:
   pull_request:
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: watcher
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Installer les dependances
-        run: uv sync
-
-      - name: Lint
-        run: uv run ruff check src tests
-
-      - name: Format
-        run: uv run ruff format --check src tests
-
-      - name: Tests
-        run: uv run pytest -q
-
-  lock:
-    name: Lockfile (uv)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: watcher
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Verifier uv.lock
-        run: uv lock --check
-
   version:
     name: Version alignee
     runs-on: ubuntu-latest
@@ -229,27 +183,4 @@ jobs:
           path: rust/benchmarks/report.json
           if-no-files-found: ignore
 
-  e2e:
-    name: E2E emulateur
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: watcher
-    env:
-      CHECKMATE_E2E: "1"
 
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Verifier Chromium
-        run: command -v google-chrome || command -v chromium
-
-      - name: Installer les dependances
-        run: uv sync
-
-      - name: Test de bout en bout
-        run: uv run pytest -q -rs tests/test_emulator_e2e.py

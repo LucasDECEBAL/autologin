@@ -5,11 +5,11 @@ locale du moteur Python (`/api/status`, `/api/action`) via `runtime.json`.
 
 ## Lancer
 
-Le moteur Python doit tourner :
+Le moteur doit tourner :
 
 ```bash
-cd ../watcher
-uv run checkmate-watcher --config ~/.config/checkmate-watcher/config.toml run
+cd ../rust
+cargo run -p checkmate-cli --bin checkmate -- run --config ~/.config/checkmate-watcher/config.toml
 ```
 
 Puis, dans `ui/` :
@@ -19,7 +19,7 @@ cargo run
 ```
 
 Si le moteur n'est pas lancé, la fenêtre propose de le démarrer. Le chemin du
-moteur peut être forcé avec `CHECKMATE_BACKEND=/chemin/vers/checkmate-watcher`.
+moteur peut être forcé avec `CHECKMATE_BACKEND=/chemin/vers/checkmate`.
 
 ## Etat
 

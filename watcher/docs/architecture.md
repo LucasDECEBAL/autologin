@@ -4,10 +4,9 @@ Cette page décrit l'application livrée par les releases 1.0 : les deux binaire
 Rust `checkmate` et `checkmate-ui`, le déroulé d'un cycle de surveillance et les
 frontières entre les composants. Elle sert de carte avant de lire le code.
 
-L'ancienne application Python de `watcher/` reste dans le dépôt pour les tests de
-parité et l'émulateur, mais les installeurs ne l'embarquent plus. La répartition
-des responsabilités pendant la réécriture est fixée dans
-[migration-rust.md](migration-rust.md).
+Le code applicatif est entièrement Rust dans `rust/` ; l'émulateur CESAR de
+test reste en Python dans `emulator/`. L'historique de la réécriture est
+consigné dans [migration-rust.md](migration-rust.md).
 
 ## Vue d'ensemble
 

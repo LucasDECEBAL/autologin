@@ -27,6 +27,7 @@ cp "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/config.example.toml" "$STAGE/"
 cp -a "$ROOT/docs" "$STAGE/"
 cp "$NATIVE_UI" "$STAGE/checkmate-ui"
 cp "$NATIVE_CLI" "$STAGE/checkmate"
+install -m 644 "$ROOT/assets/checkmate.png" "$STAGE/checkmate.png"
 chmod 755 "$STAGE/checkmate" "$STAGE/checkmate-ui"
 
 cat > "$STAGE/install.sh" <<'EOF'
@@ -39,10 +40,38 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/checkmate-watcher"
 CONFIG="$CONFIG_DIR/config.toml"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+ICON_DIR="$DATA_DIR/icons/hicolor/256x256/apps"
+DESKTOP_DIR="$DATA_DIR/applications"
 
-mkdir -p "$BIN_DIR" "$CONFIG_DIR"
+mkdir -p "$BIN_DIR" "$CONFIG_DIR" "$ICON_DIR" "$DESKTOP_DIR"
 install -m 755 "$ROOT/checkmate" "$BIN_DIR/checkmate"
 install -m 755 "$ROOT/checkmate-ui" "$BIN_DIR/checkmate-ui"
+install -m 644 "$ROOT/checkmate.png" "$ICON_DIR/checkmate.png"
+
+# Plasma associe la fenetre a ce fichier par l'identifiant d'application
+# (fr.checkmate.CheckMate), pas par son nom : le nom du fichier doit le
+# reprendre, sinon la barre des taches affiche l'icone de secours du theme.
+DESKTOP_FILE="$DESKTOP_DIR/fr.checkmate.CheckMate.desktop"
+rm -f "$DESKTOP_DIR/checkmate.desktop"
+cat > "$DESKTOP_FILE" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=CheckMate
+Comment=Surveillance de l'emargement CESAR
+Exec="$BIN_DIR/checkmate-ui"
+Icon=checkmate
+Terminal=false
+Categories=Utility;
+StartupNotify=true
+StartupWMClass=fr.checkmate.CheckMate
+DESKTOP
+chmod 644 "$DESKTOP_FILE"
+
+command -v update-desktop-database >/dev/null 2>&1 &&
+    update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 &&
+    gtk-update-icon-cache -f -t "$DATA_DIR/icons/hicolor" >/dev/null 2>&1 || true
 
 if [ ! -f "$CONFIG" ]; then
     install -m 600 "$ROOT/config.example.toml" "$CONFIG"

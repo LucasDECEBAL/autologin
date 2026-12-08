@@ -295,6 +295,44 @@ fn un_clic_hors_des_reglages_ferme_le_panneau(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn la_reconfiguration_offre_un_bouton_quitter_confirme(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_onboarding();
+        cx.notify();
+    });
+    draw(visual);
+    assert!(
+        visual.debug_bounds("exit-reconfigure").is_none(),
+        "la configuration initiale ne doit pas proposer de sortie"
+    );
+
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_reconfigure(SetupStep::Credentials);
+        app.state.form.username.push('x');
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    let bounds = visual
+        .debug_bounds("exit-reconfigure")
+        .expect("bouton quitter absent en reconfiguration");
+    let centre = bounds.origin + gpui::point(bounds.size.width / 2.0, bounds.size.height / 2.0);
+    visual.simulate_click(centre, Modifiers::default());
+    view.update(&mut visual.cx, |app, _| {
+        assert_eq!(
+            app.state.overlay,
+            Some(Overlay::ConfirmExitReconfigure),
+            "la sortie doit demander confirmation"
+        );
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("exit-stay").is_some());
+    assert!(visual.debug_bounds("exit-discard").is_some());
+    assert!(visual.debug_bounds("exit-save").is_some());
+}
+
+#[gpui::test]
 fn echap_ferme_la_modale_au_clavier(cx: &mut TestAppContext) {
     let (view, visual) = harness(cx);
     view.update(&mut visual.cx, |app, cx| {
@@ -347,6 +385,11 @@ fn deux_traits_de_signature_restent_tous_les_deux(cx: &mut TestAppContext) {
     let bounds = visual
         .debug_bounds("signature-pad")
         .expect("zone de signature absente");
+    assert!(
+        bounds.size.height >= gpui::px(checkmate_ui::signature::PAD_HEIGHT),
+        "zone de signature trop basse pour dessiner : {:?}",
+        bounds.size.height
+    );
     let at = |x: f32, y: f32| bounds.origin + gpui::point(gpui::px(x), gpui::px(y));
     let modifiers = Modifiers::default();
     for (x, y) in [(20.0, 20.0), (60.0, 30.0)] {

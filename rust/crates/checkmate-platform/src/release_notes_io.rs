@@ -1,16 +1,14 @@
-//! Resumes de version embarques depuis le paquet Python.
+//! Resumes de version embarques a la compilation.
 //!
-//! Le fichier `release_notes.json` reste la source unique partagee. Il est
-//! embarque a la compilation pour que le binaire Rust fonctionne meme quand le
-//! paquet Python n'est pas installe.
+//! Le fichier `assets/release_notes.json` est la source unique des resumes lus
+//! par le binaire.
 
 use serde_json::Value;
 
 use checkmate_core::release_notes::{self, dismiss_release_celebration};
 use checkmate_core::state::State;
 
-const NOTES_JSON: &str =
-    include_str!("../../../../watcher/src/checkmate_watcher/release_notes.json");
+const NOTES_JSON: &str = include_str!("../assets/release_notes.json");
 
 /// Contenu complet des resumes, ou objet vide si le fichier est invalide.
 #[must_use]
