@@ -14,6 +14,17 @@
 - `ui/` : interface Rust expérimentale, hors release.
 - `.github/workflows/` : CI, sécurité et publication.
 
+## Typographie
+
+- Toute l'interface CheckMate utilise **Geist** pour le texte et les titres, et
+  **Geist Mono** pour les chiffres, le code et les données techniques.
+- Les fontes sont embarquées dans
+  `rust/crates/checkmate-ui/assets/fonts` et enregistrées au démarrage par
+  `rust/crates/checkmate-ui/src/fonts.rs`. Ne jamais charger de police distante,
+  ne pas revenir aux polices système et ne pas introduire d'autre famille.
+- La règle couvre toutes les configurations et tous les écrans : tableau de
+  bord, assistant, réglages, dialogues et fenêtres modales.
+
 ## Vérifications locales
 
 Depuis `watcher/` :

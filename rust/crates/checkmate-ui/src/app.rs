@@ -304,6 +304,7 @@ impl CheckmateApp {
                 self.refresh_status(cx);
                 window.focus(&self.focus);
             }
+            Effect::SaveAndExit => self.save_and_exit(cx),
             Effect::Quit => cx.quit(),
         }
     }
@@ -438,6 +439,7 @@ impl CheckmateApp {
                 match result {
                     Ok(setup) => {
                         app.state.form = crate::state::FormState::from_setup(&setup);
+                        app.state.saved_form = app.state.form.clone();
                         if setup.has_signature {
                             app.state.message =
                                 Some("Une signature est déjà enregistrée.".to_owned());
@@ -485,6 +487,7 @@ impl CheckmateApp {
                 match result {
                     Ok(response) => {
                         app.state.message = Some(response.message);
+                        app.state.mark_credentials_saved();
                         if let Some(next) = app.state.step.next() {
                             app.state.step = next;
                         }
@@ -513,7 +516,10 @@ impl CheckmateApp {
             let _ = this.update(cx, |app, cx| {
                 app.state.form.password.clear();
                 match result {
-                    Ok(response) => app.state.message = Some(response.message),
+                    Ok(response) => {
+                        app.state.message = Some(response.message);
+                        app.state.mark_credentials_saved();
+                    }
                     Err(error) => {
                         app.state.error = Some(error.to_string());
                     }
@@ -539,6 +545,7 @@ impl CheckmateApp {
                 match result {
                     Ok(response) => {
                         app.state.message = Some(response.message);
+                        app.state.mark_signature_saved();
                         app.state.ensure_focus();
                     }
                     Err(error) => {
@@ -587,11 +594,112 @@ impl CheckmateApp {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 match result {
-                    Ok(response) => app.state.message = Some(response.message),
+                    Ok(response) => {
+                        app.state.message = Some(response.message);
+                        app.state.mark_signature_saved();
+                    }
                     Err(error) => {
                         app.state.error = Some(error.to_string());
                     }
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Enregistre les changements en attente puis revient au tableau de bord.
+    fn save_and_exit(&mut self, cx: &mut Context<Self>) {
+        let form = self.state.form.clone();
+        let saved = self.state.saved_form.clone();
+        let credentials_changed = form.base_url != saved.base_url
+            || form.username != saved.username
+            || form.password != saved.password;
+        let signature_changed = form.signature != saved.signature;
+        let schedule_changed = form.days != saved.days || form.windows != saved.windows;
+        let autostart_changed = form.autostart != saved.autostart;
+
+        if !credentials_changed && !signature_changed && !schedule_changed && !autostart_changed {
+            self.state.finish_onboarding();
+            self.start(cx);
+            cx.notify();
+            return;
+        }
+        if credentials_changed && form.password.trim().is_empty() {
+            self.state.error = Some(
+                "Saisis ton mot de passe pour enregistrer les identifiants, \
+                 ou quitte sans enregistrer."
+                    .to_owned(),
+            );
+            cx.notify();
+            return;
+        }
+        if signature_changed && (!form.has_signature() || !signature::is_usable(&form.signature)) {
+            self.state.error = Some(
+                "Dessine ou importe une signature valide avant d'enregistrer, \
+                 ou quitte sans enregistrer."
+                    .to_owned(),
+            );
+            cx.notify();
+            return;
+        }
+
+        let backend = self.setup.clone();
+        let credentials = Credentials {
+            base_url: form.base_url.clone(),
+            username: form.username.clone(),
+            password: form.password.clone(),
+        };
+        let signature_payload = SignaturePayload {
+            points: form.signature.clone(),
+        };
+        let schedule_payload = SchedulePayload {
+            days: form.days.clone(),
+            windows: form.windows.clone(),
+        };
+        let finish_payload = FinishPayload {
+            autostart: form.autostart,
+        };
+        self.state.error = None;
+        self.state.overlay = Some(Overlay::Progress(
+            "Enregistrement des modifications".to_owned(),
+        ));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if credentials_changed {
+                        backend
+                            .test_login(&credentials)
+                            .and_then(|_| backend.save_credentials(&credentials))?;
+                    }
+                    if signature_changed {
+                        backend.save_signature(&signature_payload)?;
+                    }
+                    if schedule_changed {
+                        backend.save_schedule(&schedule_payload)?;
+                    }
+                    if autostart_changed {
+                        backend.finish_setup(&finish_payload)?;
+                    }
+                    Ok::<(), ApiError>(())
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                match result {
+                    Ok(()) => {
+                        app.state.overlay = None;
+                        app.state.finish_onboarding();
+                        app.state.message = Some("Modifications enregistrées.".to_owned());
+                        app.start(cx);
+                    }
+                    Err(error) => {
+                        app.state.overlay = None;
+                        app.state.error = Some(error.to_string());
+                    }
+                }
+                app.state.ensure_focus();
                 cx.notify();
             });
         })
@@ -615,6 +723,7 @@ impl CheckmateApp {
                 match result {
                     Ok(response) => {
                         app.state.message = Some(response.message);
+                        app.state.mark_schedule_saved();
                         if let Some(next) = app.state.step.next() {
                             app.state.step = next;
                         }
@@ -734,6 +843,23 @@ impl CheckmateApp {
         self.state.ensure_focus();
         window.focus(&self.focus);
         cx.notify();
+    }
+
+    /// Demande la sortie de la reconfiguration, avec confirmation si besoin.
+    pub fn exit_reconfigure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let effect = self.state.request_exit_onboarding();
+        self.state.ensure_focus();
+        window.focus(&self.focus);
+        cx.notify();
+        self.run_effect(effect, window, cx);
+    }
+
+    /// Quitte la reconfiguration sans enregistrer.
+    pub fn discard_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.focus = FocusId::DialogDiscard;
+        let effect = self.state.handle_key(Key::Enter);
+        self.state.ensure_focus();
+        self.run_effect(effect, window, cx);
     }
 
     /// Ferme le panneau de parametres avec son animation de sortie.
@@ -879,15 +1005,13 @@ impl CheckmateApp {
         self.run_effect(Effect::TestNotification, window, cx);
     }
 
-    /// Revient a l'etape precedente.
+    /// Revient a l'etape precedente, ou quitte la reconfiguration.
     pub fn previous_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(previous) = self.state.step.previous() {
-            self.state.step = previous;
-            self.state.focus = FocusId::Next;
-            self.state.ensure_focus();
-            window.focus(&self.focus);
-            cx.notify();
-        }
+        let effect = self.state.go_back();
+        self.state.ensure_focus();
+        window.focus(&self.focus);
+        cx.notify();
+        self.run_effect(effect, window, cx);
     }
 
     /// Avance d'une etape, comme Entree sur Continuer.
@@ -1175,6 +1299,9 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
         return;
     }
     Application::new().run(move |cx: &mut App| {
+        if let Err(error) = crate::fonts::register(cx) {
+            checkmate_platform::log::warn(&format!("polices embarquees indisponibles : {error}"));
+        }
         let spec = checkmate_platform::DASHBOARD_WINDOW;
         let title = if setup {
             "CheckMate - configuration"
@@ -1308,6 +1435,7 @@ pub fn describe(state: &AppState) -> String {
     match &state.overlay {
         Some(Overlay::ReleaseNotes(_)) => "Nouveautes".to_owned(),
         Some(Overlay::SignatureConfirmation) => "Confirmation de signature".to_owned(),
+        Some(Overlay::ConfirmExitReconfigure) => "Quitter la configuration".to_owned(),
         Some(
             Overlay::ConfirmAction { title, .. }
             | Overlay::Notice { title, .. }
