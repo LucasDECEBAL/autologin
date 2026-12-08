@@ -1133,6 +1133,20 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
                 width: gpui::px(to_f32(spec.min_width)),
                 height: gpui::px(to_f32(spec.min_height)),
             }),
+            // Le tableau de bord s'ouvre maximise ; l'assistant reste une fenetre
+            // de taille normale pour rester lisible.
+            window_bounds: if setup {
+                None
+            } else {
+                Some(gpui::WindowBounds::Maximized(gpui::Bounds::centered(
+                    None,
+                    gpui::Size {
+                        width: gpui::px(to_f32(spec.width)),
+                        height: gpui::px(to_f32(spec.height)),
+                    },
+                    cx,
+                )))
+            },
             ..WindowOptions::default()
         };
         let window = cx.open_window(options, |window, cx| {
