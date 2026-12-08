@@ -302,7 +302,25 @@ pub fn play_sound() {
     }
     #[cfg(target_os = "windows")]
     {
-        // pas d'implementation simple, on ignore
+        use std::process::{Command, Stdio};
+
+        let mut command = Command::new("powershell");
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 250",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        crate::hide_console(&mut command);
+        if let Ok(mut child) = command.spawn() {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 }
 
