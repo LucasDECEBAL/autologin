@@ -435,14 +435,29 @@ fn handle_decision(
                     &format!("signature manuelle non enregistrée : {error}"),
                 );
             }
-            let _ = state.mark(key);
-            logger.info("watcher", "créneau marqué signé à la main");
-            notify(
-                config,
-                "Signature manuelle",
-                "Le créneau est marqué signé à la main. Aucune signature automatique n'a été envoyée.",
-                NoticeUrgency::Normal,
-            );
+            match state.mark(key) {
+                Ok(()) => {
+                    logger.info("watcher", "créneau marqué signé à la main");
+                    notify(
+                        config,
+                        "Signature manuelle",
+                        "Le créneau est marqué signé à la main. Aucune signature automatique n'a été envoyée.",
+                        NoticeUrgency::Normal,
+                    );
+                }
+                Err(error) => {
+                    logger.error(
+                        "watcher",
+                        &format!("signature manuelle non enregistrée : {error}"),
+                    );
+                    notify(
+                        config,
+                        "Signature manuelle non enregistrée",
+                        "L'état n'a pas pu être enregistré. Vérifie le créneau avant la prochaine ouverture.",
+                        NoticeUrgency::Critical,
+                    );
+                }
+            }
         }
         AnswerDecision::NoAnswer => {
             cooldowns.insert(
