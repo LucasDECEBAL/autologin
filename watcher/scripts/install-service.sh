@@ -75,7 +75,12 @@ chmod +x "$BIN"
 mkdir -p "$ICON_DIR" "$DESKTOP_DIR"
 install -m 644 "$ROOT/assets/checkmate.png" "$ICON_DIR/checkmate.png"
 
-cat > "$DESKTOP_DIR/checkmate.desktop" <<EOF
+# Plasma associe la fenetre a ce fichier par l'identifiant d'application
+# (fr.checkmate.CheckMate), pas par son nom : le nom du fichier doit le
+# reprendre, sinon la barre des taches affiche l'icone de secours du theme.
+DESKTOP_FILE="$DESKTOP_DIR/fr.checkmate.CheckMate.desktop"
+rm -f "$DESKTOP_DIR/checkmate.desktop"
+cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=CheckMate
@@ -85,9 +90,9 @@ Icon=checkmate
 Terminal=false
 Categories=Utility;
 StartupNotify=true
-StartupWMClass=CheckMate
+StartupWMClass=fr.checkmate.CheckMate
 EOF
-chmod 644 "$DESKTOP_DIR/checkmate.desktop"
+chmod 644 "$DESKTOP_FILE"
 
 command -v update-desktop-database >/dev/null 2>&1 &&
     update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
