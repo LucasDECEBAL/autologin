@@ -26,3 +26,6 @@ time.workspace = true
 
 [lints]
 workspace = true
+
+[build-dependencies]
+embed-resource = "=3.0.12"

@@ -139,9 +139,17 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "version": checkmate_core::VERSION,
         "channel": input.config.updates.channel,
         "build": option_env!("CHECKMATE_BUILD").unwrap_or("rust"),
-        "started_at": epoch_iso(input.started_at),
+        "started_at": if moteur_demarre(input.started_at) {
+            epoch_iso(input.started_at)
+        } else {
+            String::new()
+        },
         "now": input.now.iso(),
-        "uptime_seconds": (unix_now() - input.started_at).max(0),
+        "uptime_seconds": if moteur_demarre(input.started_at) {
+            (unix_now() - input.started_at).max(0)
+        } else {
+            0
+        },
         "mode": mode,
         "label": label,
         "window": situation.window.map(|window| window.to_string()),
@@ -160,7 +168,8 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "last_error_at": input.state.meta("last_error_at"),
         "last_error_kind": input.state.meta("last_error_kind"),
         "last_error_message": input.state.meta("last_error_message"),
-        "restart_required": restart_required(input.config_path, input.started_at),
+        "restart_required": moteur_demarre(input.started_at)
+            && restart_required(input.config_path, input.started_at),
         "blocked": input.blocked.map(|blocked| json!({
             "tag": blocked.tag,
             "reason": blocked.reason,
@@ -224,6 +233,11 @@ fn resolved(state: &StateStore) -> bool {
         (Some(error), Some(ok)) => ok >= error,
         _ => false,
     }
+}
+
+/// Vrai si un moteur a deja ecrit son heure de demarrage.
+fn moteur_demarre(started_at: i64) -> bool {
+    started_at > 0
 }
 
 fn restart_required(config_path: &Path, started_at: i64) -> bool {
@@ -589,7 +603,7 @@ fn spawn_detached(program: &std::ffi::OsStr, arguments: &[&str]) -> std::io::Res
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0008);
+        command.creation_flags(0x0800_0000);
     }
     command.spawn().map(|_| ())
 }
@@ -624,6 +638,33 @@ fn respond(stream: &mut TcpStream, status: u16, payload: &Value) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sans_moteur_demarre_pas_de_date_epoque() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-started-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        let config_path = directory.join("config.toml");
+        fs::write(&config_path, "[cesar]\n").expect("config");
+        let state = StateStore::open(directory.join("state.json"), 3600);
+        let config = checkmate_core::config::default_config(
+            &checkmate_core::config::DefaultPaths::placeholder(),
+            checkmate_core::VERSION,
+        );
+        let value = snapshot(&SnapshotInput {
+            config: &config,
+            state: &state,
+            config_path: &config_path,
+            started_at: 0,
+            now: PrimitiveMoment::now(),
+            blocked: None,
+        });
+        assert_eq!(value["started_at"], "");
+        assert_eq!(value["uptime_seconds"], 0);
+        assert_eq!(value["restart_required"], false);
+        let _ = fs::remove_dir_all(&directory);
+    }
 
     #[test]
     fn signale_une_signature_en_cours_recente() {

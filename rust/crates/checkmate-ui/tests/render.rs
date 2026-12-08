@@ -144,9 +144,10 @@ fn le_tableau_de_bord_se_rend(cx: &mut TestAppContext) {
     });
     draw(visual);
     for selector in [
-        "settings-reconfigure",
+        "settings-credentials",
+        "settings-signature",
+        "settings-schedule",
         "settings-check-update",
-        "settings-test-notification",
         "settings-open-logs",
         "settings-support-bundle",
         "settings-quit",
@@ -283,4 +284,99 @@ fn le_focus_se_deplace_au_clavier(cx: &mut TestAppContext) {
         // donc Tab reste sur le bouton Parametres qui est la seule cible.
         assert_eq!(app.state.focus, checkmate_ui::state::FocusId::OpenSettings);
     });
+}
+
+#[gpui::test]
+fn deux_traits_de_signature_restent_tous_les_deux(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_onboarding();
+        app.state.setup = Some(Fake::setup());
+        app.state.form = FormState::from_setup(&Fake::setup());
+        app.state.step = SetupStep::Signature;
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    let bounds = visual
+        .debug_bounds("signature-pad")
+        .expect("zone de signature absente");
+    let at = |x: f32, y: f32| bounds.origin + gpui::point(gpui::px(x), gpui::px(y));
+    let modifiers = Modifiers::default();
+    for (x, y) in [(20.0, 20.0), (60.0, 30.0)] {
+        visual.simulate_mouse_down(at(x, y), gpui::MouseButton::Left, modifiers);
+        visual.simulate_mouse_move(
+            at(x + 15.0, y + 8.0),
+            Some(gpui::MouseButton::Left),
+            modifiers,
+        );
+        visual.simulate_mouse_up(at(x + 30.0, y + 16.0), gpui::MouseButton::Left, modifiers);
+    }
+    let trace = view.read_with(&visual.cx, |app, _| app.state.form.signature.clone());
+    let starts = trace
+        .iter()
+        .filter(|point| point.kind == checkmate_core::setup::PointKind::Start)
+        .count();
+    assert_eq!(starts, 2, "le second trait a efface le premier");
+    assert!(trace.len() >= 6, "trace trop court : {}", trace.len());
+}
+
+#[gpui::test]
+#[gpui::test]
+fn le_bouton_autostart_bascule_au_clic(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.open_onboarding();
+        app.state.setup = Some(Fake::setup());
+        app.state.form = FormState::from_setup(&Fake::setup());
+        app.state.step = SetupStep::Schedule;
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    let avant = view.read_with(&visual.cx, |app, _| app.state.form.autostart);
+    let bounds = visual
+        .debug_bounds("autostart-toggle")
+        .expect("bascule absente");
+    let centre = bounds.origin + gpui::point(bounds.size.width / 2.0, bounds.size.height / 2.0);
+    visual.simulate_click(centre, Modifiers::default());
+    let apres = view.read_with(&visual.cx, |app, _| app.state.form.autostart);
+    assert_ne!(
+        avant, apres,
+        "le clic n'a pas bascule le demarrage automatique"
+    );
+}
+
+#[gpui::test]
+fn la_banniere_de_redemarrage_propose_le_bouton(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("restart-now").is_none());
+    view.update(&mut visual.cx, |app, cx| {
+        if let Loadable::Ready(status) = &mut app.state.status {
+            status.engine_running = true;
+            status.restart_required = true;
+        }
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("restart-now").is_some());
+}
+
+#[gpui::test]
+fn le_moteur_arrete_propose_de_le_demarrer(cx: &mut TestAppContext) {
+    let (_, visual) = harness(cx);
+    draw(visual);
+    assert!(visual.debug_bounds("start-engine").is_some());
+}
+
+#[gpui::test]
+fn le_demarrage_du_moteur_affiche_l_attente(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.engine_starting = Some(std::time::Instant::now());
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("engine-starting").is_some());
 }
