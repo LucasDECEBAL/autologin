@@ -15,6 +15,7 @@ use checkmate_browser::sign::{self as browser_sign, SignOptions};
 use checkmate_core::config::Config;
 use checkmate_core::engine::{self, AnswerDecision, SignalOptions, SignalPlan};
 use checkmate_core::policy;
+use checkmate_core::release_notes::PENDING_NOTE_KEY;
 use checkmate_core::updates::Release;
 use time::PrimitiveDateTime;
 use time::macros::format_description;
@@ -25,6 +26,7 @@ use crate::instance::{self, Acquisition};
 use crate::logging::Logger;
 use crate::migration;
 use crate::notify::{self, Notice, NoticeUrgency};
+use crate::release_notes_io;
 use crate::releases_io;
 use crate::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
 use crate::selectors_io;
@@ -62,6 +64,13 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     }
     let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
     let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+    if !options.dry_run
+        && let Some(note) =
+            release_notes_io::prepare_celebration(state.state_mut(), checkmate_core::VERSION)
+        && let Ok(text) = serde_json::to_string(&note)
+    {
+        let _ = state.set_meta(PENDING_NOTE_KEY, text);
+    }
     if state.meta("stop_requested") == Some("1") {
         // Marqueur laisse par une instance precedente : le nouveau processus
         // demarre parce qu'on veut qu'il tourne.
