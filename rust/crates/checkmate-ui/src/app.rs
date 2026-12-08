@@ -1299,6 +1299,9 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
         return;
     }
     Application::new().run(move |cx: &mut App| {
+        if let Err(error) = crate::fonts::register(cx) {
+            checkmate_platform::log::warn(&format!("polices embarquees indisponibles : {error}"));
+        }
         let spec = checkmate_platform::DASHBOARD_WINDOW;
         let title = if setup {
             "CheckMate - configuration"
