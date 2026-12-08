@@ -80,17 +80,13 @@ fi
 SIGNATURE="$HOME/.config/checkmate-watcher/signature.json"
 if [ ! -f "$SIGNATURE" ]; then
     SIGNATURE="$TMP/signature.json"
-    (cd "$ROOT/watcher" && uv run python - "$SIGNATURE" <<'PY'
-import sys
-from pathlib import Path
-from checkmate_watcher.signature import Point, save_signature
-
-save_signature(
-    Path(sys.argv[1]),
-    [Point(10, 10, "start"), Point(80, 45, "move"), Point(160, 30, "end")],
-)
-PY
-    )
+    cat >"$SIGNATURE" <<'JSON'
+{"signatureData": [
+  {"x": 10, "y": 10, "type": "start"},
+  {"x": 80, "y": 45, "type": "move"},
+  {"x": 160, "y": 30, "type": "end"}
+]}
+JSON
 fi
 
 cat >"$TMP/config.toml" <<EOF
@@ -131,9 +127,12 @@ if [ "$HEADLESS" = "false" ]; then
     echo "navigateur: visible pendant le cycle"
 fi
 echo
+CHECKMATE_BIN="${CHECKMATE_BIN:-$ROOT/rust/target/debug/checkmate}"
+if [ ! -x "$CHECKMATE_BIN" ]; then
+    (cd "$ROOT/rust" && cargo build -q -p checkmate-cli --bin checkmate)
+fi
 set +e
-(cd "$ROOT/watcher" && \
-    uv run checkmate-watcher --config "$TMP/config.toml" run --once -v)
+"$CHECKMATE_BIN" run --config "$TMP/config.toml" --once -v
 CODE=$?
 set -e
 
