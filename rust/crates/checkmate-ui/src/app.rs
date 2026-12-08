@@ -32,6 +32,10 @@ use crate::views;
 /// Intervalle de rafraichissement du tableau de bord.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
+/// Intervalle de surveillance du fichier d'etat, pour suivre de pres le debut
+/// et la fin d'une signature sans interroger le moteur plus souvent.
+const STATE_WATCH_INTERVAL: Duration = Duration::from_millis(200);
+
 /// Duree d'affichage de l'animation de fin de signature.
 const SIGNATURE_RESULT_DURATION: Duration = Duration::from_millis(2600);
 
@@ -43,6 +47,8 @@ pub struct CheckmateApp {
     backend: Arc<dyn Backend>,
     setup: Arc<dyn SetupBackend>,
     refresh: Option<Task<()>>,
+    /// Surveillance du fichier d'etat du moteur.
+    state_watch: Option<Task<()>>,
     drawing_signature: bool,
     /// Modale deja fermee, gardee le temps de son animation de sortie.
     closing_overlay: Option<Overlay>,
@@ -74,6 +80,7 @@ impl CheckmateApp {
             backend,
             setup,
             refresh: None,
+            state_watch: None,
             drawing_signature: false,
             closing_overlay: None,
             signature_window: None,
@@ -85,6 +92,7 @@ impl CheckmateApp {
     /// Demarre le chargement initial et la boucle de rafraichissement.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.refresh_status(cx);
+        self.start_state_watch(cx);
         if self.refresh.is_some() {
             return;
         }
@@ -98,6 +106,37 @@ impl CheckmateApp {
                     })
                     .unwrap_or(false);
                 if !running {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Suit le fichier d'etat du moteur et rafraichit des qu'il change, pour
+    /// ouvrir la fenetre de signature au vrai debut au lieu du prochain poll.
+    fn start_state_watch(&mut self, cx: &mut Context<Self>) {
+        if self.state_watch.is_some() {
+            return;
+        }
+        let Some(path) = self.backend.state_file() else {
+            return;
+        };
+        self.state_watch = Some(cx.spawn(async move |this, cx| {
+            let mut stamp = state_stamp(&path);
+            loop {
+                cx.background_executor().timer(STATE_WATCH_INTERVAL).await;
+                let current = state_stamp(&path);
+                if current == stamp {
+                    continue;
+                }
+                stamp = current;
+                let alive = this
+                    .update(cx, |app, cx| {
+                        app.refresh_status(cx);
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
                     break;
                 }
             }
@@ -256,8 +295,9 @@ impl CheckmateApp {
             ..WindowOptions::default()
         };
         let app = cx.entity();
+        let stage = views::SignatureStage::from_state(&self.state);
         match cx.open_window(options, |_window, cx| {
-            cx.new(|cx| SignaturePopup::new(app, cx))
+            cx.new(|cx| SignaturePopup::new(&app, stage, cx))
         }) {
             Ok(handle) => self.signature_window = Some(handle),
             Err(error) => checkmate_platform::log::warn(&format!(
@@ -1303,33 +1343,51 @@ impl Render for CheckmateApp {
 }
 
 /// Fenetre d'animation affichee pendant la signature.
+///
+/// Elle garde sa propre copie des donnees a afficher : lire l'etat de
+/// l'application pendant le rendu est interdit quand l'entite est deja tenue
+/// par la mise a jour qui vient d'ouvrir la fenetre.
 pub struct SignaturePopup {
-    app: Entity<CheckmateApp>,
+    stage: views::SignatureStage,
 }
 
 impl SignaturePopup {
     /// Construit la fenetre et suit les changements de l'application.
-    pub fn new(app: Entity<CheckmateApp>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&app, |_, _, cx| cx.notify()).detach();
-        Self { app }
+    pub fn new(
+        app: &Entity<CheckmateApp>,
+        stage: views::SignatureStage,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(app, |popup, app, cx| {
+            popup.stage = views::SignatureStage::from_state(&app.read(cx).state);
+            cx.notify();
+        })
+        .detach();
+        Self { stage }
     }
 }
 
 impl Render for SignaturePopup {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let motion = Motion::from_environment();
         let theme = Theme::for_appearance(window.appearance(), motion);
-        let state = &self.app.read(cx).state;
         let mut root = components::page(&theme)
             .debug_selector(|| "signature-popup".to_owned())
             .flex()
             .items_center()
             .justify_center();
-        if let Some(card) = views::signature_stage_card(state, &theme) {
+        if let Some(card) = views::signature_stage_card(&self.stage, &theme) {
             root = root.child(card);
         }
         root
     }
+}
+
+/// Date de derniere modification du fichier d'etat, si le fichier existe.
+fn state_stamp(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
 }
 
 /// Vrai quand le moteur vient d'entrer en signature.
@@ -1640,6 +1698,18 @@ mod tests {
         assert!(!signing_started(Some("signing"), Some("signing")));
         assert!(!signing_started(Some("signing"), Some("signed")));
         assert!(!signing_started(Some("watching"), Some("watching")));
+    }
+
+    #[test]
+    fn le_fichier_d_etat_est_suivi_par_sa_date() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-state-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("dossier");
+        let path = directory.join("state.json");
+        assert!(super::state_stamp(&path).is_none());
+        std::fs::write(&path, "{}").expect("etat");
+        assert!(super::state_stamp(&path).is_some());
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
