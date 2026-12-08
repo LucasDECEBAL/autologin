@@ -32,6 +32,7 @@ fn main() {
         println!(
             "checkmate-ui : coquille native de CheckMate\n\n\
              --setup      ouvre directement l'assistant\n\
+             --confirm    demande une confirmation d'emargement\n\
              --tray       lance l'icone de zone de notification\n\
              --config     chemin du fichier de configuration\n\
              --headless   ne cree aucune fenetre, affiche l'etat\n\
