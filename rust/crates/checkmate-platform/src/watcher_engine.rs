@@ -292,7 +292,12 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                     if engine::should_restart(consecutive_errors) {
                         consecutive_errors = 0;
                     }
-                    sleep_seconds(poll_seconds(&config), &stop);
+                    let attente = if error.0.contains(checkmate_core::login::REFUSED_LOGIN) {
+                        engine::CREDENTIALS_BACKOFF_SECONDS
+                    } else {
+                        poll_seconds(&config)
+                    };
+                    sleep_seconds(attente, &stop);
                     continue;
                 }
             }
@@ -755,8 +760,13 @@ fn error_notification_due(last: Option<&str>, now: f64) -> bool {
 }
 
 fn record_error(state: &mut StateStore, message: &str) {
+    let kind = if message.contains(checkmate_core::login::REFUSED_LOGIN) {
+        "credentials"
+    } else {
+        "watcher"
+    };
     let _ = state.set_meta("last_error_at", now_iso());
-    let _ = state.set_meta("last_error_kind", "watcher");
+    let _ = state.set_meta("last_error_kind", kind);
     let _ = state.set_meta("last_error_message", message);
 }
 

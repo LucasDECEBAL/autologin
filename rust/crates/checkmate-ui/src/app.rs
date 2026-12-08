@@ -687,6 +687,15 @@ impl CheckmateApp {
         self.run_effect(Effect::OpenOnboarding, window, cx);
     }
 
+    /// Ouvre l'assistant sur la mise a jour des identifiants CESAR.
+    pub fn open_credentials(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_effect(
+            Effect::OpenReconfigure(checkmate_core::setup::SetupStep::Credentials),
+            window,
+            cx,
+        );
+    }
+
     /// Ouvre le panneau de parametres.
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.open_settings();

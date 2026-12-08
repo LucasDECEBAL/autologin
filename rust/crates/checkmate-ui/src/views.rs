@@ -269,6 +269,36 @@ fn dashboard_ready(
     let hero = animate_hero(hero, theme, &status.mode);
     let mut column = components::content_column(theme)
         .child(hero)
+        .when(
+            status.last_error_kind.as_deref() == Some("credentials"),
+            |column| {
+                column.child(
+                    components::card(theme)
+                        .child(components::body(theme, "Le mot de passe CESAR est refusé."))
+                        .child(components::muted(
+                            theme,
+                            "Mets-le à jour pour reprendre la surveillance.",
+                        ))
+                        .child(
+                            div().flex().justify_end().child(
+                                components::button(
+                                    theme,
+                                    "update-password",
+                                    "Mettre à jour le mot de passe",
+                                    ButtonKind::Primary,
+                                    true,
+                                )
+                                .debug_selector(|| "update-password".to_owned())
+                                .on_click(cx.listener(
+                                    |this, _: &ClickEvent, window, cx| {
+                                        this.open_credentials(window, cx);
+                                    },
+                                )),
+                            ),
+                        ),
+                )
+            },
+        )
         .children(engine_banners(state, status, theme, cx));
 
     column = column
