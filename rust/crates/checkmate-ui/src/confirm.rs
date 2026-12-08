@@ -181,6 +181,9 @@ pub fn run(options: ConfirmOptions) -> i32 {
     let app_answer = Arc::clone(&answer);
 
     Application::new().run(move |cx: &mut App| {
+        if let Err(error) = crate::fonts::register(cx) {
+            checkmate_platform::log::warn(&format!("polices embarquées indisponibles : {error}"));
+        }
         let window_options = WindowOptions {
             app_id: Some(checkmate_platform::APP_ID.to_owned()),
             titlebar: Some(TitlebarOptions {
