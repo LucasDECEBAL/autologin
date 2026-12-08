@@ -88,6 +88,7 @@ pub enum SignalPlan {
 pub enum Answer {
     Yes,
     No,
+    ManualSigned,
     None,
 }
 
@@ -96,6 +97,7 @@ pub enum Answer {
 pub enum AnswerDecision {
     Sign,
     Absent,
+    ManualSigned,
     NoAnswer,
 }
 
@@ -106,6 +108,7 @@ impl AnswerDecision {
         match answer {
             Answer::Yes => Self::Sign,
             Answer::No => Self::Absent,
+            Answer::ManualSigned => Self::ManualSigned,
             Answer::None => Self::NoAnswer,
         }
     }
@@ -330,6 +333,10 @@ mod tests {
         assert_eq!(
             AnswerDecision::from_answer(Answer::No),
             AnswerDecision::Absent
+        );
+        assert_eq!(
+            AnswerDecision::from_answer(Answer::ManualSigned),
+            AnswerDecision::ManualSigned
         );
         assert_eq!(
             AnswerDecision::from_answer(Answer::None),

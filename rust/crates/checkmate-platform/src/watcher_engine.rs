@@ -456,6 +456,23 @@ fn handle_decision(
                 NoticeUrgency::Normal,
             );
         }
+        AnswerDecision::ManualSigned => {
+            let stamp = now_iso();
+            if let Err(error) = state.mark_manual_signed(window_key, &stamp) {
+                logger.warn(
+                    "watcher",
+                    &format!("signature manuelle non enregistrée : {error}"),
+                );
+            }
+            let _ = state.mark(key);
+            logger.info("watcher", "créneau marqué signé à la main");
+            notify(
+                config,
+                "Signature manuelle",
+                "Le créneau est marqué signé à la main. Aucune signature automatique n'a été envoyée.",
+                NoticeUrgency::Normal,
+            );
+        }
         AnswerDecision::NoAnswer => {
             cooldowns.insert(
                 key.to_owned(),
