@@ -200,10 +200,11 @@ pub fn ask(app_name: &str, label: &str, timeout_seconds: i64) -> PromptOutcome {
 
 fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<PromptOutcome, String> {
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
 
     let binary =
         crate::ui_binary().ok_or_else(|| "binaire checkmate-ui introuvable".to_owned())?;
-    let timeout = timeout_seconds.max(1).to_string();
+    let timeout = timeout_seconds.max(1);
     let mut command = Command::new(binary);
     command.args([
         "--confirm",
@@ -212,7 +213,7 @@ fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<Promp
         "--label",
         label,
         "--timeout",
-        &timeout,
+        &timeout.to_string(),
     ]);
     command
         .stdin(Stdio::null())
@@ -222,10 +223,25 @@ fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<Promp
     let mut child = command
         .spawn()
         .map_err(|error| format!("lancement impossible : {error}"))?;
-    let status = child
-        .wait()
-        .map_err(|error| format!("attente impossible : {error}"))?;
-    prompt_outcome(status.code())
+    let deadline = Instant::now()
+        + Duration::from_secs(timeout.cast_unsigned().saturating_add(5));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return prompt_outcome(status.code()),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    crate::log::warn(
+                        "la fenêtre de confirmation n'a pas rendu la main, arrêt forcé",
+                    );
+                    return Ok(PromptOutcome::NoAnswer);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(format!("attente impossible : {error}")),
+        }
+    }
 }
 
 fn prompt_outcome(code: Option<i32>) -> Result<PromptOutcome, String> {
