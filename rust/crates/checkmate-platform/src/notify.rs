@@ -164,14 +164,80 @@ fn unavailable(notice: &Notice, reason: &str) -> NotifyOutcome {
     NotifyOutcome::Unavailable(reason.to_owned())
 }
 
+/// Reponse choisie dans la fenetre de confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptAnswer {
+    Present,
+    Absent,
+    ManualSigned,
+}
+
+/// Resultat d'une demande de confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptOutcome {
+    Answered(PromptAnswer),
+    NoAnswer,
+}
+
 /// Demande une confirmation a l'utilisateur.
 ///
-/// Rend `Some(true)` pour present, `Some(false)` pour absent et `None` quand
-/// aucune reponse n'arrive dans le delai. La boucle traite `None` comme une
-/// nouvelle tentative differee.
+/// La fenetre native `checkmate-ui --confirm` porte la reponse. Sans fenetre
+/// disponible, le moteur considere qu'aucune reponse n'a ete donnee.
 #[must_use]
-pub fn ask(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
-    ask_dialog(title, body, timeout_seconds)
+pub fn ask(app_name: &str, label: &str, timeout_seconds: i64) -> PromptOutcome {
+    let timeout = timeout_seconds.max(1);
+    play_sound();
+    match native_ask(app_name, label, timeout) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            crate::log::warn(&format!(
+                "fenêtre de confirmation indisponible ({error}), aucune réponse"
+            ));
+            PromptOutcome::NoAnswer
+        }
+    }
+}
+
+fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<PromptOutcome, String> {
+    use std::process::{Command, Stdio};
+
+    let binary =
+        crate::ui_binary().ok_or_else(|| "binaire checkmate-ui introuvable".to_owned())?;
+    let timeout = timeout_seconds.max(1).to_string();
+    let mut command = Command::new(binary);
+    command.args([
+        "--confirm",
+        "--app-name",
+        app_name,
+        "--label",
+        label,
+        "--timeout",
+        &timeout,
+    ]);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    crate::hide_console(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("lancement impossible : {error}"))?;
+    let status = child
+        .wait()
+        .map_err(|error| format!("attente impossible : {error}"))?;
+    prompt_outcome(status.code())
+}
+
+fn prompt_outcome(code: Option<i32>) -> Result<PromptOutcome, String> {
+    match code {
+        Some(0) => Ok(PromptOutcome::Answered(PromptAnswer::Present)),
+        Some(2) => Ok(PromptOutcome::Answered(PromptAnswer::Absent)),
+        Some(3) => Ok(PromptOutcome::Answered(PromptAnswer::ManualSigned)),
+        Some(4) => Ok(PromptOutcome::NoAnswer),
+        Some(1) => Err("la fenêtre a signalé une erreur".to_owned()),
+        Some(other) => Err(format!("code de sortie inattendu : {other}")),
+        None => Err("fenêtre terminée sans code de sortie".to_owned()),
+    }
 }
 
 /// Joue un court son d'alerte si possible (best effort, silencieux en cas d'echec).
@@ -222,113 +288,6 @@ pub fn play_sound() {
     {
         // pas d'implementation simple, on ignore
     }
-}
-
-#[cfg(target_os = "linux")]
-fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
-    use std::process::{Command, Stdio};
-
-    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        return None;
-    }
-    let timeout = timeout_seconds.max(0).to_string();
-    let zenity = Command::new("zenity")
-        .args([
-            "--question",
-            "--title",
-            title,
-            "--text",
-            body,
-            "--timeout",
-            &timeout,
-            "--ok-label",
-            "Je suis present",
-            "--cancel-label",
-            "Absent",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    if let Ok(status) = zenity {
-        return answer_from_status(status.code());
-    }
-    let kdialog = Command::new("kdialog")
-        .args(["--title", title, "--yesno", body, "--timeout", &timeout])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    kdialog
-        .ok()
-        .and_then(|status| answer_from_status(status.code()))
-}
-
-#[cfg(target_os = "linux")]
-fn answer_from_status(code: Option<i32>) -> Option<bool> {
-    match code {
-        Some(0) => Some(true),
-        Some(1) => Some(false),
-        _ => None,
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn ask_dialog(title: &str, body: &str, _timeout_seconds: i64) -> Option<bool> {
-    use std::process::{Command, Stdio};
-
-    let script = format!(
-        "Add-Type -AssemblyName PresentationFramework; \
-         $r = [System.Windows.MessageBox]::Show('{}', '{}', 'YesNo', 'Question'); \
-         Write-Output $r",
-        body.replace('\'', "''"),
-        title.replace('\'', "''")
-    );
-    let output = {
-        let mut command = Command::new("powershell");
-        command
-            .args(["-NoProfile", "-Command", &script])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null());
-        crate::hide_console(&mut command);
-        command.output().ok()?
-    };
-    match String::from_utf8_lossy(&output.stdout).trim() {
-        "Yes" => Some(true),
-        "No" => Some(false),
-        _ => None,
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
-    use std::process::{Command, Stdio};
-
-    let script = format!(
-        "display dialog {} with title {} buttons {{\"Absent\", \"Je suis present\"}} \
-         default button \"Je suis present\" giving up after {}",
-        applescript(body),
-        applescript(title),
-        timeout_seconds.max(0)
-    );
-    let output = Command::new("osascript")
-        .args(["-e", &script])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    if text.contains("gave up:true") {
-        return None;
-    }
-    text.contains("button returned:Je suis present")
-        .then_some(true)
-        .or_else(|| text.contains("button returned:Absent").then_some(false))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-fn ask_dialog(_title: &str, _body: &str, _timeout_seconds: i64) -> Option<bool> {
-    None
 }
 
 #[cfg(target_os = "linux")]

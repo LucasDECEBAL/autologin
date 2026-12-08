@@ -372,53 +372,22 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
         }
         return AnswerDecision::Sign;
     }
-    notify(
-        config,
-        "Emargement ouvert",
-        &format!(
-            "{label}\n\nUne confirmation est demandée : choisis 'Je suis présent' pour signer."
-        ),
-        NoticeUrgency::Critical,
-    );
-    notify::play_sound();
-    let deadline =
-        Instant::now() + Duration::from_secs(config.watcher.confirm_timeout.max(1).cast_unsigned());
-    loop {
-        let remaining = deadline
-            .saturating_duration_since(Instant::now())
-            .as_secs()
-            .cast_signed();
-        if remaining <= 0 {
+    let timeout = config.watcher.confirm_timeout.max(1);
+    match notify::ask(&config.notifications.app_name, label, timeout) {
+        notify::PromptOutcome::Answered(notify::PromptAnswer::Present) => AnswerDecision::Sign,
+        notify::PromptOutcome::Answered(notify::PromptAnswer::Absent) => AnswerDecision::Absent,
+        notify::PromptOutcome::Answered(notify::PromptAnswer::ManualSigned) => {
+            AnswerDecision::ManualSigned
+        }
+        notify::PromptOutcome::NoAnswer => {
             notify(
                 config,
-                "Emargement rate !",
-                "Aucune réponse dans le delai : l'émargement à été manque.",
+                "Émargement raté",
+                "Aucune réponse avant la fin du délai. Rien n'a été signé.",
                 NoticeUrgency::Critical,
             );
             notify::play_sound();
-            return AnswerDecision::NoAnswer;
-        }
-        let answer = notify::ask(
-            &config.notifications.app_name,
-            &format!("{label}\n\nEs-tu present en cours ?"),
-            remaining.max(1),
-        );
-        match answer {
-            Some(true) => return AnswerDecision::Sign,
-            Some(false) => return AnswerDecision::Absent,
-            None => {
-                if Instant::now() >= deadline {
-                    notify(
-                        config,
-                        "Emargement rate !",
-                        "Aucune réponse dans le delai : l'émargement à été manque.",
-                        NoticeUrgency::Critical,
-                    );
-                    notify::play_sound();
-                    return AnswerDecision::NoAnswer;
-                }
-                notify::play_sound();
-            }
+            AnswerDecision::NoAnswer
         }
     }
 }
