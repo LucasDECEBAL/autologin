@@ -21,12 +21,34 @@ jobs:
 
       - name: Detecter le canal du tag
         id: detect
-        env:
-          PYTHONPATH: watcher/src
+        shell: bash
         run: |
-          output="$(python3 -m checkmate_watcher.release_channel "$GITHUB_REF_NAME")"
-          echo "$output"
-          echo "$output" >> "$GITHUB_OUTPUT"
+          # Meme regle que `checkmate release-channel` (updates::channel_for_tag) :
+          # watcher-vX.Y.Z[-beta.N|-rc.N], prerelease sur beta, stable sur main.
+          tag_version="${GITHUB_REF_NAME#watcher-v}"
+          if ! [[ "$tag_version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(beta|rc)\.?[0-9]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME invalide (attendu watcher-vX.Y.Z[-beta.N|-rc.N])."
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          if [ -n "${BASH_REMATCH[4]}" ]; then
+            prerelease=true
+            channel=beta
+            branch=beta
+          else
+            prerelease=false
+            channel=stable
+            branch=main
+          fi
+          if [ "$major" -ge 1 ]; then family=rust; else family=python; fi
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "channel=$channel"
+            echo "branch=$branch"
+            echo "family=$family"
+          } | tee -a "$GITHUB_OUTPUT"
 
       - name: Verifier la version du tag
         run: |
@@ -37,10 +59,8 @@ jobs:
           fi
 
       - name: Verifier la famille d'artefacts
-        env:
-          PYTHONPATH: watcher/src
         run: |
-          family="$(python3 -m checkmate_watcher.release_channel "$GITHUB_REF_NAME" | sed -n 's/^family=//p')"
+          family="${{ steps.detect.outputs.family }}"
           if [ "$family" != "rust" ]; then
             echo "::error::Tag $GITHUB_REF_NAME : les versions 0.x restent publiees depuis main avec les artefacts Python ; ce workflow ne publie que le Rust 1.x."
             exit 1
@@ -48,11 +68,9 @@ jobs:
 
       - name: Verifier que le tag vient de la bonne branche
         shell: bash
-        env:
-          PYTHONPATH: watcher/src
         run: |
-          branch="$(python3 -m checkmate_watcher.release_channel "$GITHUB_REF_NAME" | sed -n 's/^branch=//p')"
-          channel="$(python3 -m checkmate_watcher.release_channel "$GITHUB_REF_NAME" | sed -n 's/^channel=//p')"
+          branch="${{ steps.detect.outputs.branch }}"
+          channel="${{ steps.detect.outputs.channel }}"
           git fetch --no-tags origin "$branch:refs/remotes/origin/$branch"
           if ! git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/$branch"; then
             echo "::error::Tag $GITHUB_REF_NAME : un tag $channel doit etre construit depuis la branche $branch."
