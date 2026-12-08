@@ -327,8 +327,10 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                     SignalPlan::AutoSign | SignalPlan::Prompt => {
                         let _ = state.increment("stats.detections", 1);
                         let _ = state.set_meta("last_detection_at", now_iso());
-                        let decision = resolve_decision(&config, &signal.label, plan);
+                        // Le créneau est figé avant l'attente : une réponse tardive
+                        // ne doit pas marquer le créneau suivant comme signé.
                         let window_key = config.schedule.window_key(local_now());
+                        let decision = resolve_decision(&config, &signal.label, plan);
                         let cookie = session.as_ref().and_then(CesarHttp::session_cookie);
                         handle_decision(
                             &config,
@@ -372,53 +374,22 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
         }
         return AnswerDecision::Sign;
     }
-    notify(
-        config,
-        "Emargement ouvert",
-        &format!(
-            "{label}\n\nUne confirmation est demandée : choisis 'Je suis présent' pour signer."
-        ),
-        NoticeUrgency::Critical,
-    );
-    notify::play_sound();
-    let deadline =
-        Instant::now() + Duration::from_secs(config.watcher.confirm_timeout.max(1).cast_unsigned());
-    loop {
-        let remaining = deadline
-            .saturating_duration_since(Instant::now())
-            .as_secs()
-            .cast_signed();
-        if remaining <= 0 {
+    let timeout = config.watcher.confirm_timeout.max(1);
+    match notify::ask(&config.notifications.app_name, label, timeout) {
+        notify::PromptOutcome::Answered(notify::PromptAnswer::Present) => AnswerDecision::Sign,
+        notify::PromptOutcome::Answered(notify::PromptAnswer::Absent) => AnswerDecision::Absent,
+        notify::PromptOutcome::Answered(notify::PromptAnswer::ManualSigned) => {
+            AnswerDecision::ManualSigned
+        }
+        notify::PromptOutcome::NoAnswer => {
             notify(
                 config,
-                "Emargement rate !",
-                "Aucune réponse dans le delai : l'émargement à été manque.",
+                "Émargement raté",
+                "Aucune réponse avant la fin du délai. Rien n'a été signé.",
                 NoticeUrgency::Critical,
             );
             notify::play_sound();
-            return AnswerDecision::NoAnswer;
-        }
-        let answer = notify::ask(
-            &config.notifications.app_name,
-            &format!("{label}\n\nEs-tu present en cours ?"),
-            remaining.max(1),
-        );
-        match answer {
-            Some(true) => return AnswerDecision::Sign,
-            Some(false) => return AnswerDecision::Absent,
-            None => {
-                if Instant::now() >= deadline {
-                    notify(
-                        config,
-                        "Emargement rate !",
-                        "Aucune réponse dans le delai : l'émargement à été manque.",
-                        NoticeUrgency::Critical,
-                    );
-                    notify::play_sound();
-                    return AnswerDecision::NoAnswer;
-                }
-                notify::play_sound();
-            }
+            AnswerDecision::NoAnswer
         }
     }
 }
@@ -455,6 +426,38 @@ fn handle_decision(
                 "Tu as indique être absent. Aucune signature envoyee.",
                 NoticeUrgency::Normal,
             );
+        }
+        AnswerDecision::ManualSigned => {
+            let stamp = now_iso();
+            if let Err(error) = state.mark_manual_signed(window_key, &stamp) {
+                logger.warn(
+                    "watcher",
+                    &format!("signature manuelle non enregistrée : {error}"),
+                );
+            }
+            match state.mark(key) {
+                Ok(()) => {
+                    logger.info("watcher", "créneau marqué signé à la main");
+                    notify(
+                        config,
+                        "Signature manuelle",
+                        "Le créneau est marqué signé à la main. Aucune signature automatique n'a été envoyée.",
+                        NoticeUrgency::Normal,
+                    );
+                }
+                Err(error) => {
+                    logger.error(
+                        "watcher",
+                        &format!("signature manuelle non enregistrée : {error}"),
+                    );
+                    notify(
+                        config,
+                        "Signature manuelle non enregistrée",
+                        "L'état n'a pas pu être enregistré. Vérifie le créneau avant la prochaine ouverture.",
+                        NoticeUrgency::Critical,
+                    );
+                }
+            }
         }
         AnswerDecision::NoAnswer => {
             cooldowns.insert(

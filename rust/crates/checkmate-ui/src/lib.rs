@@ -7,6 +7,7 @@ pub mod animation;
 pub mod app;
 pub mod client;
 pub mod components;
+pub mod confirm;
 pub mod fonts;
 pub mod native_backend;
 pub mod native_setup;

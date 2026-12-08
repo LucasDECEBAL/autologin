@@ -25,6 +25,9 @@ fn native_backend(args: &[String]) -> NativeBackend {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|argument| argument == "--confirm") {
+        std::process::exit(checkmate_ui::confirm::run_from_args(&args[1..]));
+    }
     if args
         .iter()
         .any(|argument| argument == "--help" || argument == "-h")
@@ -32,6 +35,7 @@ fn main() {
         println!(
             "checkmate-ui : coquille native de CheckMate\n\n\
              --setup      ouvre directement l'assistant\n\
+             --confirm    demande une confirmation d'emargement\n\
              --tray       lance l'icone de zone de notification\n\
              --config     chemin du fichier de configuration\n\
              --headless   ne cree aucune fenetre, affiche l'etat\n\
