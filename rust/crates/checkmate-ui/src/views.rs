@@ -1136,7 +1136,7 @@ where
         .flex()
         .items_center()
         .justify_center()
-        .h(px(120.0))
+        .h(px(signature::PAD_HEIGHT))
         .w_full()
         .rounded(theme.radius_md())
         .border_1()

@@ -50,8 +50,8 @@ Télécharge l'archive `CheckMate-linux-<version>.tar.gz`, extrais-la, puis :
 ```
 
 L'archive ne contient aucun interpréteur Python : elle fournit les binaires
-`checkmate` et `checkmate-ui`. L'assistant de configuration a encore besoin
-d'un service Python jusqu'au portage natif (voir plus bas).
+`checkmate` et `checkmate-ui`. L'assistant de configuration est natif et
+utilise `checkmate-ui --setup`.
 
 L'installateur copie les deux binaires dans `~/.local/bin`, crée une
 configuration initiale dans `~/.config/checkmate-watcher/config.toml` si elle
@@ -72,17 +72,14 @@ ni d'un serveur local de configuration.
 
 1. **Mise en route** : ce que fait CheckMate et ce qui reste sur l'ordinateur.
 2. **Connexion CESAR** : identifiant et mot de passe, avec un test de connexion
-   réel dans un navigateur invisible.
+   réel avant l'enregistrement.
 3. **Signature** : dessin à la souris ou au doigt. Tu peux aussi importer une
-   signature déjà existante au format JSON (liste de points x/y) via le bouton
-   "Importer le JSON".
+   image de signature (PNG ou JPG) via le bouton "Parcourir...".
 4. **Planning** : jours et créneaux surveillés. Par défaut, du lundi au vendredi,
    09:00-12:00 et 13:30-16:30.
-5. **Finition** : test de notification, démarrage automatique, récapitulatif.
+5. **Finition** : récapitulatif du compte et démarrage automatique.
 
 ![Onboarding, première étape](assets/onboarding.png)
-
-![Fin de configuration](assets/onboarding-finition.png)
 
 ## Pendant un cours
 
@@ -107,15 +104,19 @@ ni d'un serveur local de configuration.
 - Une fois signé sur un créneau, CheckMate ne vérifie plus rien jusqu'au créneau
   suivant.
 
-Si tu ne réponds pas dans les 3 minutes, rien n'est signé. La demande revient
-5 minutes plus tard.
+Si tu ne réponds pas dans les 3 minutes, rien n'est signé. La fenêtre de
+confirmation reste ouverte pendant le délai et se rouvre si tu la fermes sans
+choisir. À l'expiration, une notification critique « Émargement raté » s'affiche,
+puis la demande revient 5 minutes plus tard.
 
 ## Tableau de bord et icône
 
 Le raccourci "CheckMate" ouvre le tableau de bord : état de la surveillance,
 créneau en cours, prochaine ouverture, compteurs, dernière signature. Il permet
-de reconfigurer, tester la notification, vérifier les mises à jour, ouvrir les
-logs ou quitter.
+d'ouvrir les paramètres, tester la notification, vérifier les mises à jour,
+ouvrir les logs ou quitter.
+
+![Tableau de bord de CheckMate](assets/dashboard.png)
 
 Une icône apparaît dans la zone de notification Linux et Windows. Elle change
 de couleur selon l'état : active, hors créneau, créneau signé, attente ou
@@ -130,14 +131,14 @@ et l'indique dans `checkmate-native.log`, sans bloquer la surveillance.
 
 Un seul CheckMate tourne à la fois. Relancer le raccourci ne démarre pas un
 second moteur : la fenêtre déjà ouverte revient au premier plan. Quitter ou
-arrêter le service ferme le navigateur, retire le tableau de bord local et
-l'icône, sans laisser de processus en arrière-plan.
+arrêter le service ferme le navigateur et l'icône, sans laisser de processus en
+arrière-plan.
 
 ## Modifier la configuration
 
-Depuis le tableau de bord, clique sur "Reconfigurer". L'assistant s'ouvre dans
-une fenêtre CheckMate. Après l'avoir terminé, quitte CheckMate puis relance-le
-depuis le menu Démarrer pour appliquer les changements.
+Depuis le tableau de bord, clique sur "Paramètres", puis sur la section à
+modifier. L'assistant s'ouvre dans une fenêtre CheckMate. Un bandeau propose de
+redémarrer CheckMate pour appliquer les changements.
 
 Pour revenir au tableau de bord depuis une section en cours de modification,
 clique sur "Quitter" en haut de l'assistant ou appuie sur Échap. Si des
@@ -220,8 +221,8 @@ checkmate notes
 checkmate support-bundle
 ```
 
-`checkmate run` lance la surveillance, l'icône et le tableau de bord local ;
-`--once` fait un seul cycle sans icône ni service local. Le code 3
+`checkmate run` lance la surveillance, l'icône et la fenêtre du tableau de bord ;
+`--once` fait un seul cycle sans icône ni fenêtre. Le code 3
 signale une mise à jour obligatoire ; si GitHub est injoignable, CheckMate
 démarre normalement. `--dry-run` détecte sans signer et `--auto` signe sans
 confirmation.
@@ -364,7 +365,7 @@ checkmate self-test --notify
 Le diagnostic vérifie la configuration, la signature, le navigateur, le
 trousseau, le démarrage automatique, le planning et le dossier de données.
 Sur Windows, relance le raccourci "CheckMate" et utilise "Tester la
-notification" dans l'assistant.
+notification" dans les paramètres.
 
 Le chemin de la configuration s'affiche avec :
 
