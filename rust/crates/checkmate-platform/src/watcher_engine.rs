@@ -776,7 +776,13 @@ fn spawn_signature_window(config_path: &std::path::Path) {
     let mut command = std::process::Command::new(binary);
     configure_child(&mut command);
     command.arg("--signature").arg("--config").arg(config_path);
-    let _ = command.spawn();
+    // La fenetre se ferme seule : un thread la moissonne pour ne pas laisser
+    // de zombie jusqu'a l'arret du moteur.
+    if let Ok(mut child) = command.spawn() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 /// Reglages communs aux processus d'interface lances par le moteur.
