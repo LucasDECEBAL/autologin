@@ -64,6 +64,7 @@ boucle toutes les poll_interval secondes
   |-- plan_signal() : dry-run, auto, ou confirmation utilisateur
   |     PRESENT -> sign
   |     ABSENT  -> marque le créneau terminé avec le motif absent
+  |     SIGNATURE MANUELLE -> marque le créneau terminé
   |     SANS REPONSE -> repropose après prompt_retry
   |-- signature CDP : Chrome for Testing, cookie de session, tracé, encre,
   |     overlay, confirmation, diagnostics
@@ -148,6 +149,15 @@ La fenêtre est une coquille GPUI. Le moteur sert une API locale limitée à
 `state.json`, et ne dépend pas de `checkmate-cli`. `checkmate-ui --headless` ou
 `CHECKMATE_HEADLESS=1` lit l'API sans créer de fenêtre ; `--check` sort en erreur
 si le service est absent.
+
+La confirmation d'émargement est une fenêtre GPUI séparée, lancée par le moteur
+avec `checkmate-ui --confirm --app-name ... --label ... --timeout ...`. Elle
+affiche le créneau, le compte à rebours et les trois réponses. Le code de sortie
+porte la réponse : `0` présent, `2` absent, `3` signature manuelle, `4` sans
+réponse, `1` fenêtre indisponible. Le moteur attend le processus avec cinq
+secondes de marge, l'arrête si nécessaire, puis retombe sur la boîte système
+quand la fenêtre n'a pas pu s'ouvrir. La fenêtre est de type `PopUp`, sans barre
+de titre native, et suit le thème clair ou sombre de Windows.
 
 Le retrait de `runtime.json` et de l'API locale est prévu une fois la lecture
 native de l'état en place, avec un test de contrat avant suppression.
@@ -282,15 +292,18 @@ avec une version de GPUI qui ne dépend plus de cette combinaison.
 
 La fenêtre est lancée par la commande `checkmate-ui` ou par le raccourci du menu
 Démarrer. L'assistant s'ouvre avec `checkmate-ui --setup`. Le moteur démarre
-`checkmate-ui --tray` après l'API locale et le relance s'il s'arrête.
+`checkmate-ui --tray` après l'API locale et le relance s'il s'arrête. La
+confirmation d'émargement est une fenêtre séparée ouverte avec
+`checkmate-ui --confirm`.
 
 ### Accessibilité
 
 GPUI 0.2.2 n'expose aucune API d'accessibilité : pas de rôle, pas de libellé de
 lecteur d'écran. La coquille fournit donc une navigation clavier complète, un
 ordre de tabulation explicite, des raccourcis, la fermeture par Échap et des
-libellés internes vérifiables par test. L'exposition aux lecteurs d'écran est
-bloquée en amont et suivie dans
+libellés internes vérifiables par test. La confirmation d'émargement suit le
+même principe : Tab parcourt les trois choix, Entrée valide et Échap ferme sans
+réponse. L'exposition aux lecteurs d'écran est bloquée en amont et suivie dans
 [#163](https://github.com/MattiaPARRINELLO/autologin/issues/163).
 
 ### Mode sans fenêtre
