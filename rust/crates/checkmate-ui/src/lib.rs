@@ -6,6 +6,7 @@
 pub mod app;
 pub mod client;
 pub mod components;
+pub mod fonts;
 pub mod native_backend;
 pub mod native_setup;
 pub mod signature;
