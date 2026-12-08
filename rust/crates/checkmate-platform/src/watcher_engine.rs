@@ -775,6 +775,10 @@ fn spawn_signature_window(config_path: &std::path::Path) {
     };
     let mut command = std::process::Command::new(binary);
     configure_child(&mut command);
+    // Le service peut avoir perdu DISPLAY ; systemd le fournit encore.
+    for (key, value) in crate::graphical_environment() {
+        command.env(key, value);
+    }
     command.arg("--signature").arg("--config").arg(config_path);
     // La fenetre se ferme seule : un thread la moissonne pour ne pas laisser
     // de zombie jusqu'a l'arret du moteur.
