@@ -1742,16 +1742,18 @@ pub fn signature_stage_card(state: &AppState, theme: &Theme) -> Option<AnyElemen
     Some(card)
 }
 
+/// Cote de la zone visuelle, partagee par le logo et le cercle de resultat.
+const STAGE_MARK_BOX: f32 = 132.0;
+
 /// Zone visuelle : logo qui respire, puis cercle et coche ou croix.
 fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
-    let container = div()
-        .relative()
-        .size(px(112.0))
-        .flex()
-        .items_center()
-        .justify_center();
+    let container = div().relative().size(px(STAGE_MARK_BOX));
     let Some(result) = result else {
-        return container.child(signing_mark(theme));
+        return container
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(signing_mark(theme));
     };
     let logo = signing_mark(theme);
     let logo = if theme.motion.reduced {
@@ -1764,7 +1766,24 @@ fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
         )
         .into_any_element()
     };
-    container.child(logo).child(result_mark(theme, result))
+    // Les deux marques sont superposees : posees cote a cote, la largeur des
+    // deux boites decalait le cercle vers la droite du conteneur.
+    container.child(centered_layer(logo)).child(centered_layer(
+        result_mark(theme, result).into_any_element(),
+    ))
+}
+
+/// Couche absolue qui centre son contenu dans la zone visuelle.
+fn centered_layer(child: AnyElement) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(child)
 }
 
 /// Textes de l'attente et du resultat, superposes pour un fondu enchainee.
@@ -1891,12 +1910,12 @@ fn result_message(success: bool, detail: Option<String>) -> String {
 }
 
 fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
-    const BOX: f32 = 112.0;
+    let box_size = STAGE_MARK_BOX;
     let success = result.outcome == SignatureOutcome::Succeeded;
     let color = if success { theme.accent } else { theme.error };
     let mark = div()
         .relative()
-        .size(px(BOX))
+        .size(px(box_size))
         .debug_selector(|| "signature-result".to_owned())
         .flex()
         .items_center()
@@ -1904,7 +1923,7 @@ fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
     if theme.motion.reduced {
         return mark.child(
             div()
-                .size(px(76.0))
+                .size(px(box_size * 0.72))
                 .rounded(px(999.0))
                 .border_2()
                 .border_color(color)
