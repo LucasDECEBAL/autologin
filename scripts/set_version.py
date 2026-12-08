@@ -2,12 +2,10 @@
 """Aligne toutes les versions du depot sur `VERSION`.
 
 `VERSION` est l'unique source de verite. Le script propage la version dans
-`__init__.py`, `pyproject.toml`, `uv.lock`, `rust/Cargo.toml` et
-`rust/Cargo.lock`, et met a jour `BUILD`.
+`rust/Cargo.toml` et `rust/Cargo.lock`.
 
-    python3 scripts/set_version.py 0.7.2-beta.1
-    python3 scripts/set_version.py 0.7.2-beta.1 --build 2026-12-01.1
-    python3 scripts/set_version.py --check
+    python3 scripts/set_version.py 1.0.0
+    python3 scripts/set_version.py 1.0.0-rc.5
 
 `--check` ne modifie rien et sort en code 1 si un fichier diverge de `VERSION`.
 """
@@ -17,14 +15,10 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = "VERSION"
-INIT_FILE = "watcher/src/checkmate_watcher/__init__.py"
-PYPROJECT = "watcher/pyproject.toml"
-UV_LOCK = "watcher/uv.lock"
 CARGO = "rust/Cargo.toml"
 CARGO_LOCK = "rust/Cargo.lock"
 CRATES = (
@@ -36,28 +30,6 @@ CRATES = (
 )
 
 
-def pep440(version: str) -> str:
-    """Convertit une version semver beta ou rc en forme normalisee PEP 440."""
-    if "-beta." in version:
-        return version.replace("-beta.", "b")
-    if "-beta" in version:
-        return version.replace("-beta", "b0")
-    if "-rc." in version:
-        return version.replace("-rc.", "rc")
-    if "-rc" in version:
-        return version.replace("-rc", "rc0")
-    return version
-
-
-def next_build(current: str | None, today: datetime) -> str:
-    prefix = f"{today:%Y-%m-%d}"
-    if current and current.startswith(f"{prefix}."):
-        suffix = current.removeprefix(f"{prefix}.")
-        if suffix.isdigit():
-            return f"{prefix}.{int(suffix) + 1}"
-    return f"{prefix}.1"
-
-
 def read_version(root: Path) -> str:
     path = root / VERSION_FILE
     if not path.is_file():
@@ -66,11 +38,6 @@ def read_version(root: Path) -> str:
     if not value or any(char.isspace() for char in value):
         raise SystemExit(f"{VERSION_FILE} invalide : {value!r}")
     return value
-
-
-def current_build(text: str) -> str | None:
-    match = re.search(r'^BUILD = "([^"]+)"', text, re.MULTILINE)
-    return match.group(1) if match else None
 
 
 def replace_once(text: str, pattern: str, replacement: str, source: str) -> str:
@@ -84,44 +51,8 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def apply(root: Path, version: str, build: str) -> None:
+def apply(root: Path, version: str) -> None:
     write(root / VERSION_FILE, f"{version}\n")
-
-    init_path = root / INIT_FILE
-    init_text = init_path.read_text(encoding="utf-8")
-    init_text = replace_once(
-        init_text,
-        r'^__version__ = "[^"]+"',
-        f'__version__ = "{version}"',
-        INIT_FILE,
-    )
-    init_text = replace_once(
-        init_text,
-        r'^BUILD = "[^"]+"',
-        f'BUILD = "{build}"',
-        INIT_FILE,
-    )
-    write(init_path, init_text)
-
-    pyproject_path = root / PYPROJECT
-    pyproject_text = pyproject_path.read_text(encoding="utf-8")
-    pyproject_text = replace_once(
-        pyproject_text,
-        r'^version = "[^"]+"',
-        f'version = "{version}"',
-        PYPROJECT,
-    )
-    write(pyproject_path, pyproject_text)
-
-    lock_path = root / UV_LOCK
-    lock_text = lock_path.read_text(encoding="utf-8")
-    lock_text = replace_once(
-        lock_text,
-        r'(name = "checkmate-watcher"\nversion = ")[^"]+(")',
-        rf"\g<1>{pep440(version)}\g<2>",
-        UV_LOCK,
-    )
-    write(lock_path, lock_text)
 
     cargo_path = root / CARGO
     cargo_text = cargo_path.read_text(encoding="utf-8")
@@ -154,15 +85,6 @@ def apply(root: Path, version: str, build: str) -> None:
 def check(root: Path) -> list[str]:
     version = read_version(root)
     errors = []
-    expected = {
-        INIT_FILE: rf'^__version__ = "{re.escape(version)}"',
-        PYPROJECT: rf'^version = "{re.escape(version)}"',
-        UV_LOCK: rf'name = "checkmate-watcher"\nversion = "{re.escape(pep440(version))}"',
-    }
-    for relative, pattern in expected.items():
-        text = (root / relative).read_text(encoding="utf-8")
-        if re.search(pattern, text, re.MULTILINE) is None:
-            errors.append(f"{relative} ne porte pas {version}")
     cargo_text = (root / CARGO).read_text(encoding="utf-8")
     if (
         re.search(
@@ -189,7 +111,6 @@ def check(root: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", nargs="?")
-    parser.add_argument("--build")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--root", type=Path, default=ROOT)
     args = parser.parse_args()
@@ -205,10 +126,8 @@ def main() -> int:
 
     if not args.version:
         parser.error("version requise sauf avec --check")
-    init_text = (args.root / INIT_FILE).read_text(encoding="utf-8")
-    build = args.build or next_build(current_build(init_text), datetime.now(UTC))
-    apply(args.root, args.version, build)
-    print(f"version {args.version}, build {build}")
+    apply(args.root, args.version)
+    print(f"version {args.version}")
     return 0
 
 

@@ -48,39 +48,35 @@ L'architecture du watcher est decrite dans
 
 Prerequis :
 
-- Python 3.11 ou plus recent ;
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) ;
-- une toolchain Rust recente (edition 2024), pour `ui/` ;
+- une toolchain Rust recente (edition 2024), pour `rust/` et `ui/` ;
+- Python 3.13 pour l'emulateur CESAR et les scripts d'outillage ;
 - Chromium, Google Chrome ou Microsoft Edge pour les tests navigateur ;
 - sur Windows, Inno Setup uniquement pour construire l'installeur.
 
 Installation et verification :
 
 ```bash
-cd watcher
-uv sync
-uv lock --check
-uv run checkmate-watcher --version
-uvx ruff check src tests
-uvx ruff format --check src tests
-uv run pytest -q
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 Pour iterer sur une page reelle sans creneau,
 `./scripts/dev-scenario.sh chemin/vers/capture` sert une capture et joue un cycle
 complet : voir [Tester avec une capture CESAR](emulator/docs/tester-sans-cesar.md).
 
-Les tests de bout en bout (`tests/test_emulator_e2e.py`) sont ignores par
-defaut. Ils demandent Chromium et lancent eux-memes l'emulateur CESAR sur un
-port libre : rien a demarrer a la main. La CI les lance avec `CHECKMATE_E2E=1` :
+Les tests de signature de bout en bout demandent Chromium et lancent eux-memes
+l'emulateur CESAR sur un port libre. La CI les lance :
 
 ```bash
-cd watcher
-uv run playwright install chromium   # ou installe Chromium, Chrome ou Edge
-CHECKMATE_E2E=1 uv run pytest -q tests/test_emulator_e2e.py
+cd rust
+chrome="$(cargo run -q -p checkmate-browser --example install_chromium -- target/chromium)"
+CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$chrome" \
+  cargo test -p checkmate-browser --test sign_emulator -- --test-threads=1
 ```
 
-Interface Rust experimentale :
+Interface Rust historique (`ui/`) :
 
 ```bash
 cd ui
@@ -88,11 +84,6 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
-
-Sans `CHECKMATE_E2E=1`, pytest ignore ces deux tests et affiche la raison
-(`tests e2e desactives : definir CHECKMATE_E2E=1`). Si aucun Chromium n'est
-trouve, ni celui de Playwright ni un navigateur systeme, les tests sont aussi
-ignores avec `aucun Chromium disponible`.
 
 ## Capturer un parcours CESAR
 
@@ -102,13 +93,8 @@ d'une capture de pages reelles. La capture est reservee aux mainteneurs : elle
 demande un compte CESAR et un creneau d'emargement, donc elle se fait sur un
 creneau dont la presence n'a pas d'importance.
 
-```bash
-cd watcher
-uv run python -m checkmate_watcher.capture \
-  --base-url https://cesar.example.fr \
-  --output captures/2026-11-20 \
-  --mask ".student-name" --mask "#login-display"
-```
+La commande de capture n'est pas encore portee dans le CLI Rust (ecart connu :
+les helpers d'assainissement sont dans `checkmate-core/src/capture.rs`).
 
 Cinq etapes sont demandees, chacune validee par Entree : page de connexion
 sans se connecter, tableau de bord avec le bouton d'emargement, popup de
@@ -139,8 +125,8 @@ Regles de stockage et de versionnement :
 Pour rejouer la capture :
 
 ```bash
-python emulator/server.py --scenario captures/2026-11-20
-cd watcher && CHECKMATE_E2E=1 uv run pytest -q tests/test_emulator_e2e.py
+python3 emulator/server.py --scenario captures/2026-11-20
+./scripts/dev-scenario.sh captures/2026-11-20
 ```
 
 Le `harness.js` genere est un modele. Sur un vrai CESAR, adapte-le pour ouvrir
@@ -218,10 +204,13 @@ qui n'a pas eu lieu.
 
 Chaque pull request vers `main` doit passer :
 
-- `test (ubuntu-latest)` et `test (windows-latest)` : lint, format et tests Python ;
-- `Lockfile (uv)` : coherence entre `pyproject.toml` et `uv.lock` ;
+- `Rust (ubuntu-latest)` et `Rust (windows-latest)` : format, clippy, tests,
+  signature CDP contre l'emulateur et frontieres des crates ;
 - `UI Rust` : format, clippy et tests de `ui/` ;
-- `E2E emulateur` : pointage complet contre l'emulateur, avec Chromium ;
+- `Collecteur de stats` : tests du serveur de statistiques ;
+- `Version alignee` et `Docs versions` : `VERSION` propagee et aucune version
+  figee dans la documentation ;
+- `Benchmark Rust` : budgets de performance ;
 - `Secrets (gitleaks)` : detection de secrets dans le diff ;
 - `Dependances (dependency-review)` : revue des dependances ajoutees ;
 - `PR title` : format conventionnel du titre ;
@@ -283,10 +272,9 @@ Points de vigilance :
   ne saute pas de MINOR.
 - Le changement de version se fait dans un commit dedie
   `chore: passe la version a X.Y.Z`. `VERSION` est l'unique source de verite :
-  `python3 scripts/set_version.py X.Y.Z` propage la version dans `__init__.py`,
-  `pyproject.toml`, `uv.lock`, `rust/Cargo.toml` et `rust/Cargo.lock`, et met a
-  jour `BUILD`. `python3 scripts/set_version.py --check` verifie l'alignement,
-  ce que la CI fait aussi.
+  `python3 scripts/set_version.py X.Y.Z` propage la version dans
+  `rust/Cargo.toml` et `rust/Cargo.lock`. `python3 scripts/set_version.py
+  --check` verifie l'alignement, ce que la CI fait aussi.
 
 ## Format des tags
 
@@ -324,8 +312,8 @@ Pendant la sortie de la version 1.0, deux familles d'artefacts coexistent :
 Le workflow de release publie une famille par version, deduite du numero
 majeur : `python` pour `0.x`, `rust` a partir de `1.0`. Un tag `0.x` pousse sur
 `beta` est refuse, pour ne jamais remplacer une release Python existante. La
-variable `family` est affichee par
-`python3 -m checkmate_watcher.release_channel watcher-vX.Y.Z`, et les deux
+meme regle est disponible via
+`checkmate release-channel watcher-vX.Y.Z` (champ `family`), et les deux
 familles ne partagent jamais le meme tag.
 
 ## Marqueurs obligatoires de release
@@ -424,13 +412,13 @@ reste optionnel et utilise ses propres variables et secrets documentes dans
 
 ## Procedure de release
 
-1. Mettre a jour la version dans `watcher/src/checkmate_watcher/__init__.py`,
-   `watcher/pyproject.toml` et `watcher/uv.lock` dans un commit dedie
+1. Mettre a jour `VERSION`, `rust/Cargo.toml` et `rust/Cargo.lock` avec
+   `python3 scripts/set_version.py X.Y.Z`, dans un commit dedie
    `chore: passe la version a X.Y.Z`.
 2. Mettre a jour `.github/release-markers.txt` dans ce meme commit. Les valeurs
    sont `0` si la release n'impose ni migration ni version minimale.
 3. Pour une version stable ou une release candidate majeure ou mineure, ajouter
-   son resume dans `watcher/src/checkmate_watcher/release_notes.json` : titre,
+   son resume dans `rust/crates/checkmate-platform/assets/release_notes.json` : titre,
    resume, gains mesures et explications accessibles. Le champ `teaser` contient
    le micro-resume affiche avant l'installation. Une version sans resume n'ouvre pas le popup de
    nouveautes. Les betas n'ouvrent jamais ce popup ; une release candidate peut
@@ -502,17 +490,13 @@ bloquer le travail courant.
 ## Verification locale
 
 ```bash
-cd watcher
-uv lock --check
-uvx ruff check src tests
-uvx ruff format --check src tests
-uv run pytest -q
-CHECKMATE_E2E=1 uv run pytest -q tests/test_emulator_e2e.py
-cd ..
-npm ci && npm run test:syntax && npm run lint
-cd ui && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cd ../ui && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-Les tests e2e tournent en CI, mais restent facultatifs pour une contribution
-ordinaire. Ils servent a verifier le parcours complet detection puis signature
-sur l'emulateur.
+Les tests de signature e2e tournent en CI, mais restent facultatifs pour une
+contribution ordinaire. Ils servent a verifier le parcours complet detection
+puis signature sur l'emulateur.

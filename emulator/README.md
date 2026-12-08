@@ -104,10 +104,9 @@ Les variantes ne s'appliquent qu'aux pages generees : un scenario capture
 
 ```bash
 cp emulator/watcher.toml ~/.config/checkmate-watcher/emulator.toml
-# signature si tu n'en as pas encore
-cd watcher && uv run checkmate-watcher --config ~/.config/checkmate-watcher/emulator.toml capture
-# lancer
-uv run checkmate-watcher --config ~/.config/checkmate-watcher/emulator.toml run -v
+# signature si tu n'en as pas encore : checkmate-ui --setup
+cd rust
+cargo run -p checkmate-cli --bin checkmate -- run --config ~/.config/checkmate-watcher/emulator.toml -v
 ```
 
 Puis ouvre `http://127.0.0.1:8787/admin` et clique sur "Ouvrir l'emargement".
@@ -117,12 +116,14 @@ L'etat passe a "signe" dans `/admin`.
 
 ## Test automatique complet
 
-Le test d'integration lance l'emulateur, ouvre l'emargement, execute le watcher
-en mode automatique et verifie que la signature est bien enregistree :
+Le test d'integration lance l'emulateur, ouvre l'emargement, execute le moteur
+en mode automatique et verifie que la signature est bien enregistree. Il vit
+cote Rust et demande Chromium :
 
 ```bash
-CHECKMATE_E2E=1 uv run --project watcher pytest watcher/tests/test_emulator_e2e.py -v
+cd rust
+CHECKMATE_CHROMIUM_TEST=1 CHECKMATE_CHROMIUM_PATH="$(cargo run -q -p checkmate-browser --example install_chromium -- target/chromium)" \
+  cargo test -p checkmate-browser --test sign_emulator -- --test-threads=1
 ```
 
-Il est ignore par defaut car il demande Chromium et ouvre un navigateur. La CI
-le lance automatiquement dans le job `E2E emulateur`.
+La CI le lance dans le job `Rust`.

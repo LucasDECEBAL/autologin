@@ -20,45 +20,34 @@ CheckMate.
    configure dans le trousseau :
 
    ```bash
-   cd watcher
-   uv run python -m checkmate_watcher.real_test \
-     --config ~/.config/checkmate-watcher/config.toml
+   cd rust
+   cargo run -p checkmate-cli --bin checkmate -- \
+     self-test --config ~/.config/checkmate-watcher/config.toml
    ```
 
-   Le script affiche la configuration de test, les chemins et la commande,
-   sans envoyer de signature. Il refuse de continuer si le binaire, la
+   Le self-test affiche la configuration, les chemins et l'etat de la
+   signature, sans envoyer de signature. Il refuse de continuer si la
    configuration ou la signature manquent.
 
-3. Relire l'affichage. La configuration de test doit indiquer :
+3. Relire l'affichage. La configuration doit indiquer :
 
-   - navigateur visible ;
-   - confirmation obligatoire ;
-   - etat isole dans un dossier temporaire ;
-   - mises a jour et statistiques desactivees ;
-   - planning, profil navigateur, cookies et identifiants inchanges.
+   - navigateur visible (`visible_on_sign = true`, le defaut) ;
+   - confirmation obligatoire (`auto_sign = false`, le defaut) ;
+   - planning et profil navigateur inchanges.
 
 ## Lancement
 
 Au moment ou un emargement est ouvert dans CESAR :
 
 ```bash
-cd watcher
-uv run python -m checkmate_watcher.real_test \
-  --config ~/.config/checkmate-watcher/config.toml \
-  --yes
+cd rust
+cargo run -p checkmate-cli --bin checkmate -- \
+  run --once --config ~/.config/checkmate-watcher/config.toml
 ```
 
-Le script lance d'abord `checkmate self-test`, qui verifie la configuration, la
-signature, le moteur CDP et la session HTTP. Il lance ensuite
-`checkmate run --once`, qui detecte l'emargement, ouvre le navigateur visible et
-demande la confirmation.
-
-Pour imposer un binaire :
-
-```bash
-CHECKMATE_BIN=~/Documents/dev/perso/autologin/rust/target/release/checkmate \
-  uv run python -m checkmate_watcher.real_test --config ... --yes
-```
+`run --once` detecte l'emargement, ouvre le navigateur visible et demande la
+confirmation. `self-test --config ...` verifie au prealable la configuration, la
+signature, le moteur CDP et la session HTTP.
 
 ## Pendant le test
 

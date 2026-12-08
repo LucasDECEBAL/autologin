@@ -1,8 +1,7 @@
 //! Resumes versionnes affiches apres les mises a jour stables importantes.
 //!
-//! Port de `watcher/src/checkmate_watcher/release_notes.py`. Le contenu reste
-//! dans `release_notes.json`, partage avec Python ; la lecture du fichier est
-//! faite par la couche plateforme.
+//! Le contenu vit dans `checkmate-platform/assets/release_notes.json` ; la
+//! lecture du fichier est faite par la couche plateforme.
 
 use serde_json::Value;
 
