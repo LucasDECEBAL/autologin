@@ -493,7 +493,9 @@ fn show_dialog(_title: &str, _body: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Notice, NoticeUrgency, NotifyOutcome};
+    use super::{
+        Notice, NoticeUrgency, NotifyOutcome, PromptAnswer, PromptOutcome, prompt_outcome,
+    };
 
     #[test]
     fn l_urgence_python_est_reconnue() {
@@ -517,5 +519,25 @@ mod tests {
             Some(("open".to_owned(), "Ouvrir".to_owned()))
         );
         assert_ne!(NotifyOutcome::Shown, NotifyOutcome::FallbackShown);
+    }
+
+    #[test]
+    fn les_codes_de_sortie_de_la_confirmation_sont_reconnus() {
+        assert_eq!(
+            prompt_outcome(Some(0)),
+            Ok(PromptOutcome::Answered(PromptAnswer::Present))
+        );
+        assert_eq!(
+            prompt_outcome(Some(2)),
+            Ok(PromptOutcome::Answered(PromptAnswer::Absent))
+        );
+        assert_eq!(
+            prompt_outcome(Some(3)),
+            Ok(PromptOutcome::Answered(PromptAnswer::ManualSigned))
+        );
+        assert_eq!(prompt_outcome(Some(4)), Ok(PromptOutcome::NoAnswer));
+        assert!(prompt_outcome(Some(1)).is_err());
+        assert!(prompt_outcome(Some(5)).is_err());
+        assert!(prompt_outcome(None).is_err());
     }
 }
