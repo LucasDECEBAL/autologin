@@ -310,10 +310,22 @@ fn dashboard_ready(
                 .flex()
                 .items_start()
                 .gap(theme.spacing.lg)
-                .child(div().flex_1().child(signature_card(state, theme)))
-                .child(div().w(px(300.0)).child(schedule_card(status, theme))),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(signature_card(state, theme)),
+                )
+                .child(
+                    div()
+                        .w(px(300.0))
+                        .flex()
+                        .flex_col()
+                        .gap(theme.spacing.lg)
+                        .child(schedule_card(status, theme))
+                        .child(grades_card(state, status, theme, cx)),
+                ),
         )
-        .child(grades_card(status, theme))
         .child(counters_card(status, theme))
         .child(events_card(status, theme));
     if state.should_offer_support() {
@@ -694,34 +706,59 @@ fn visible_error(status: &StatusSnapshot) -> Option<String> {
         .filter(|message| !message.is_empty())
 }
 
-fn grades_card(status: &StatusSnapshot, theme: &Theme) -> Div {
+fn grades_card(
+    state: &AppState,
+    status: &StatusSnapshot,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> Div {
     let count = status.grades_history.len();
+    let focused = state.focus == FocusId::GradesOpen;
     let mut card = components::card(theme).child(
         div()
             .flex()
             .items_center()
             .justify_between()
-            .child(components::section_label(theme, "Dernieres notes"))
-            .child(components::badge(theme, count.to_string(), Tone::Active)),
+            .gap(theme.spacing.sm)
+            .child(components::section_label(theme, "Dernières notes"))
+            .when(count > 3, |header| {
+                header.child(
+                    components::button(
+                        theme,
+                        "grades-open",
+                        format!("Voir tout ({count})"),
+                        ButtonKind::Ghost,
+                        true,
+                    )
+                    .h(px(26.0))
+                    .px(theme.spacing.sm)
+                    .text_size(px(11.0))
+                    .when(focused, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .debug_selector(|| "grades-open".to_owned())
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.open_grades(window, cx);
+                        },
+                    )),
+                )
+            }),
     );
     let Some(latest) = status.grades_history.last() else {
         return card.child(components::muted(
             theme,
-            "Aucune note detectee pour le moment.".to_owned(),
+            "Aucune note détectée pour le moment.".to_owned(),
         ));
     };
-    card = card.child(components::stat(
-        theme,
-        grade_row_label(latest),
-        latest.value.clone(),
-    ));
+    card = card.child(latest_grade_row(theme, latest));
     let previous = status
         .grades_history
         .iter()
         .rev()
         .skip(1)
-        .take(4)
-        .map(|entry| event_row(theme, &grade_row_label(entry), entry.value.clone()))
+        .take(2)
+        .map(|entry| compact_grade_row(theme, entry))
         .collect::<Vec<_>>();
     if !previous.is_empty() {
         card = card.child(components::divider(theme)).child(
@@ -735,14 +772,75 @@ fn grades_card(status: &StatusSnapshot, theme: &Theme) -> Div {
     card
 }
 
-fn grade_row_label(entry: &GradeHistoryView) -> String {
-    let date = timefmt::date_time(&entry.at);
-    match (entry.category.is_empty(), entry.label.is_empty()) {
-        (false, false) => format!("{date} - {} - {}", entry.category, entry.label),
-        (false, true) => format!("{date} - {}", entry.category),
-        (true, false) => format!("{date} - {}", entry.label),
-        (true, true) => date,
-    }
+fn latest_grade_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
+    div()
+        .flex()
+        .items_end()
+        .justify_between()
+        .gap(theme.spacing.md)
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .text_color(theme.text)
+                        .child(grade_course(entry)),
+                )
+                .child(components::muted(theme, timefmt::date_short(&entry.at))),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(30.0))
+                .font_family(theme.font_display.clone())
+                .font_weight(Theme::weight_bold())
+                .text_color(theme.text)
+                .child(entry.value.clone()),
+        )
+}
+
+fn compact_grade_row(theme: &Theme, entry: &GradeHistoryView) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme.spacing.sm)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(theme.spacing.xs)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_muted)
+                        .child(timefmt::date_short(&entry.at)),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .text_color(theme.text)
+                        .child(grade_course(entry)),
+                ),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(13.0))
+                .font_weight(Theme::weight_medium())
+                .text_color(theme.text)
+                .child(entry.value.clone()),
+        )
 }
 
 fn grade_course(entry: &GradeHistoryView) -> String {
@@ -785,7 +883,7 @@ fn grades_modal(
     if history.is_empty() {
         card = card.child(components::muted(
             theme,
-            "Aucune note detectee pour le moment.".to_owned(),
+            "Aucune note détectée pour le moment.".to_owned(),
         ));
     } else {
         card = card.child(
@@ -2702,7 +2800,7 @@ pub fn preview_points(points: &[SignaturePoint]) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{grade_row_label, visible_error};
+    use super::{grade_course, visible_error};
     use checkmate_core::status::{GradeHistoryView, StatusSnapshot};
 
     fn status(mode: &str, message: Option<&str>) -> StatusSnapshot {
@@ -2714,22 +2812,19 @@ mod tests {
     }
 
     #[test]
-    fn le_libelle_d_une_note_contient_la_date_et_le_cours() {
+    fn le_libelle_d_une_note_prefere_le_cours() {
         let entry = GradeHistoryView {
             at: "2026-12-03T19:00:00".to_owned(),
             label: "Maths".to_owned(),
             value: "12/20".to_owned(),
             category: "2.28 PREPA CPI - PARIS".to_owned(),
         };
-        let label = grade_row_label(&entry);
-        assert!(label.contains("03/12/2026"));
-        assert!(label.contains("2.28 PREPA CPI - PARIS"));
-        assert!(label.contains("Maths"));
+        assert_eq!(grade_course(&entry), "Maths");
         let without_label = GradeHistoryView {
             label: String::new(),
             ..entry
         };
-        assert!(grade_row_label(&without_label).contains("2.28 PREPA CPI - PARIS"));
+        assert_eq!(grade_course(&without_label), "2.28 PREPA CPI - PARIS");
     }
 
     #[test]

@@ -393,7 +393,7 @@ impl AppState {
         if self
             .status
             .ready()
-            .is_some_and(|status| !status.grades_history.is_empty())
+            .is_some_and(|status| status.grades_history.len() > 3)
         {
             order.push(FocusId::GradesOpen);
         }
