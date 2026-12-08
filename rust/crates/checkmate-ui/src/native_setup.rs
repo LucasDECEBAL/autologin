@@ -312,13 +312,18 @@ fn scratch_cookie_path() -> PathBuf {
 
 fn watcher_executable() -> PathBuf {
     let current = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("checkmate"));
-    let name = if cfg!(windows) {
-        "checkmate.exe"
+    // Le lanceur sans console n'existe que sur Windows : ailleurs, le binaire
+    // `checkmate` reste la reference du service.
+    let names: &[&str] = if cfg!(windows) {
+        &["checkmate-watcher.exe", "checkmate.exe"]
     } else {
-        "checkmate"
+        &["checkmate"]
     };
-    let sibling = current.with_file_name(name);
-    if sibling.is_file() { sibling } else { current }
+    names
+        .iter()
+        .map(|name| current.with_file_name(name))
+        .find(|path| path.is_file())
+        .unwrap_or(current)
 }
 
 fn autostart_outcome(requested: bool, config_path: &Path) -> (&'static str, &'static str) {

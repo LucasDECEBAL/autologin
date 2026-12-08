@@ -24,8 +24,9 @@ Ils sont reproductibles avec les commandes indiquées.
 Lecture :
 
 - L'installeur Windows 0.7.0 embarque Python, PyInstaller et Playwright.
-  L'installeur 1.0.0 ne contient que `checkmate.exe`, `checkmate-ui.exe`,
-  l'icône, la licence, le README et `config.example.toml`.
+  L'installeur 1.0.0 ne contient que `checkmate.exe`,
+  `checkmate-watcher.exe`, `checkmate-ui.exe`, l'icône, la licence, le README
+  et `config.example.toml`.
 - L'archive Linux 0.7.0 n'est pas un paquet autonome : elle contient les sources
   Python et un `install.sh` qui demande Python et `uv` pour installer les
   dépendances. L'archive 1.0.0 est autonome : elle contient les deux binaires

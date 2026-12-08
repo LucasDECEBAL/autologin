@@ -10,15 +10,17 @@ Le workflow `Windows validation` construit les binaires Rust, fabrique
 l'installeur Inno puis execute `packaging/verify-installer.ps1` sur le runner. Le
 script installe silencieusement l'installeur et verifie :
 
-- [x] la presence de `checkmate.exe`, `checkmate-ui.exe`, `checkmate.ico`,
-  `LICENSE`, `README.md`, `config.example.toml` et du desinstalleur ;
+- [x] la presence de `checkmate.exe`, `checkmate-watcher.exe`,
+  `checkmate-ui.exe`, `checkmate.ico`, `LICENSE`, `README.md`,
+  `config.example.toml` et du desinstalleur ;
 - [x] la disparition d'un ancien dossier `_internal` de PyInstaller depose avant
   l'installation, ce qui simule une mise a jour depuis une `0.7.x` ;
 - [x] le raccourci du menu Demarrer ;
 - [x] la valeur `CheckMate` dans
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, qui doit lancer
-  `checkmate.exe ... run` ;
-- [x] l'execution de `checkmate.exe --version` depuis le dossier installe ;
+  `checkmate-watcher.exe ... run` sans console ;
+- [x] l'execution de `checkmate.exe --version` et de
+  `checkmate-watcher.exe --version` depuis le dossier installe ;
 - [x] la desinstallation silencieuse : plus de binaires, plus de raccourci, plus
   de valeur `Run` et aucun processus restant ;
 - [x] le pointage complet contre l'emulateur avec le binaire natif, le tableau de
@@ -69,6 +71,7 @@ defaut) :
 
 ```powershell
 .\checkmate.exe --version
+.\checkmate-watcher.exe --version
 .\checkmate-ui.exe --version
 .\checkmate.exe config path
 .\checkmate.exe self-test --notify
