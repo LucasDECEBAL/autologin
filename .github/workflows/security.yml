@@ -33,8 +33,9 @@ jobs:
   dependencies:
     name: Dépendances (dependency-review)
     # l'action dependency-review nécessite GitHub Advanced Security sur les
-    # dépôts privés ; elle est gratuite sur les dépôts publics
-    if: github.event.repository.private == false
+    # dépôts privés ; elle est gratuite sur les dépôts publics. Le dependency
+    # graph n'existe pas sur un fork : la revue tourne sur le dépôt amont.
+    if: github.event.repository.private == false && github.event.repository.fork == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
