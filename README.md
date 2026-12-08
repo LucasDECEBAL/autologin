@@ -487,14 +487,14 @@ Le dépôt contient plusieurs surfaces, avec des statuts différents :
 | Surface | Contenu | Statut |
 |---------|---------|--------|
 | [`rust/`](rust/) | moteur, CLI `checkmate` et interface `checkmate-ui` | produit publié |
-| [`watcher/`](watcher/) | application Python historique | maintenue pendant la transition, plus livrée |
-| [`emulator/`](emulator/) | serveur CESAR de test | maintenue, outil de test |
+| [`watcher/`](watcher/) | documentation, assets, présentation et empaquetage | maintenu |
+| [`emulator/`](emulator/) | serveur CESAR de test | maintenu, outil de test |
 | [`ui/`](ui/) | interface expérimentale en Rust (egui) | expérimentale, hors release |
 
 Les releases 1.0 livrent les deux binaires Rust `checkmate` et `checkmate-ui`.
-`watcher/` reste la référence Python pour les tests de parité et l'émulateur,
-mais les installeurs ne l'embarquent plus. `ui/` explore une interface
-alternative ; elle n'est pas livrée.
+`watcher/` ne contient plus l'application Python : il garde la documentation,
+les assets, la présentation et les scripts d'empaquetage. `ui/` explore une
+interface alternative ; elle n'est pas livrée.
 
 ## Architecture
 
