@@ -307,7 +307,7 @@ fn la_reconfiguration_offre_un_bouton_quitter_confirme(cx: &mut TestAppContext) 
 
     view.update(&mut visual.cx, |app, cx| {
         app.state.open_reconfigure(SetupStep::Credentials);
-        app.state.form.username.push_str("x");
+        app.state.form.username.push('x');
         app.state.ensure_focus();
         cx.notify();
     });
