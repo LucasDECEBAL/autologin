@@ -29,6 +29,8 @@ pub const CANVAS_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SAVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Delai de confirmation apres le clic.
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(15);
+/// Delai accorde au premier clic avant de le rejouer une fois.
+pub const CONFIRM_RETRY_DELAY: Duration = Duration::from_secs(3);
 /// Delai avant de rafraichir pour verifier la signature.
 pub const RELOAD_VERIFY_DELAY: Duration = Duration::from_secs(1);
 /// Delai de connexion après navigation.
@@ -300,20 +302,9 @@ async fn sign_canvas(
     let save =
         session::wait_visible(page, &options.config.selectors.signature_save, SAVE_TIMEOUT).await?;
     overlay::remove(page).await?;
-    page.find_element(save)
-        .await
-        .map_err(|error| BrowserError::new(error.to_string()))?
-        .click()
-        .await
-        .map_err(|error| BrowserError::new(format!("clic de confirmation refusé : {error}")))?;
+    click_save(page, &save).await?;
     *after_confirmation = true;
-    let confirmation = confirm::wait_confirmation(
-        page,
-        &options.config.selectors.confirmation,
-        &previous,
-        CONFIRM_TIMEOUT,
-    )
-    .await?;
+    let confirmation = confirm_after_click(page, options, &previous).await?;
     if !confirm::is_success(&confirmation) {
         return Err(BrowserError::new(format!(
             "confirmation inattendue du site : {confirmation}"
@@ -322,6 +313,49 @@ async fn sign_canvas(
     tokio::time::sleep(RELOAD_VERIFY_DELAY).await;
     verify_after_reload(page, options).await?;
     Ok(Outcome::signed_with(confirmation))
+}
+
+async fn click_save(page: &Page, selector: &str) -> Result<(), BrowserError> {
+    page.find_element(selector)
+        .await
+        .map_err(|error| BrowserError::new(error.to_string()))?
+        .click()
+        .await
+        .map_err(|error| BrowserError::new(format!("clic de confirmation refusé : {error}")))?;
+    Ok(())
+}
+
+/// Attend la confirmation puis rejoue le clic une fois s'il a ete perdu.
+///
+/// Une modale animee peut deplacer le bouton entre sa mesure et le clic : le
+/// site accuse alors la presence sans que le navigateur ne lise le message.
+async fn confirm_after_click(
+    page: &Page,
+    options: &SignOptions,
+    previous: &str,
+) -> Result<String, BrowserError> {
+    let selectors = &options.config.selectors.confirmation;
+    let first = confirm::wait_confirmation(page, selectors, previous, CONFIRM_RETRY_DELAY).await;
+    if let Ok(text) = first {
+        return Ok(text);
+    }
+    if click_save_again(page, options).await {
+        let again =
+            confirm::wait_confirmation(page, selectors, previous, CONFIRM_RETRY_DELAY).await;
+        if let Ok(text) = again {
+            return Ok(text);
+        }
+    }
+    confirm::wait_confirmation(page, selectors, previous, CONFIRM_TIMEOUT).await
+}
+
+/// Reclique le bouton s'il est encore affiche, sinon la modale est deja fermee.
+async fn click_save_again(page: &Page, options: &SignOptions) -> bool {
+    let save = &options.config.selectors.signature_save;
+    let Ok(selector) = session::wait_visible(page, save, CONFIRM_RETRY_DELAY).await else {
+        return false;
+    };
+    click_save(page, &selector).await.is_ok()
 }
 
 async fn draw_signature(
