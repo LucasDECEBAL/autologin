@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, App, Application, ClipboardItem, Context, FocusHandle, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions,
-    Render, Task, Window, WindowOptions, ease_out_quint, px,
+    AnimationExt, App, Application, ClipboardItem, Context, FocusHandle, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Render, Task,
+    Window, WindowOptions, px,
 };
 
 use checkmate_core::actions::{ActionKind, ActionRequest};
@@ -17,6 +17,7 @@ use checkmate_core::setup::{
 use checkmate_core::status::StatusSnapshot;
 use checkmate_platform::notify::{Notice, NoticeUrgency, NotifyOutcome};
 
+use crate::animation;
 use crate::client::{ApiError, Backend, SetupBackend};
 use crate::components;
 use crate::native_backend::NativeBackend;
@@ -1078,7 +1079,7 @@ impl Render for CheckmateApp {
                 } else {
                     root.child(dashboard.with_animation(
                         "dashboard-enter",
-                        Animation::new(Duration::from_millis(420)).with_easing(ease_out_quint()),
+                        animation::tween(Duration::from_millis(420), animation::ease_out_quint),
                         |element, delta| element.opacity(delta).mt(px((1.0 - delta) * 18.0)),
                     ))
                 }
