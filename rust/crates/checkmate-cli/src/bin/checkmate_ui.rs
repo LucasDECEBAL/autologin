@@ -50,6 +50,9 @@ fn main() {
         println!("checkmate-ui {}", checkmate_core::VERSION);
         return;
     }
+    if args.first().is_some_and(|argument| argument == "--confirm") {
+        std::process::exit(checkmate_ui::confirm::run_from_args(&args[1..]));
+    }
     if args.first().is_some_and(|argument| argument == "--tray") {
         std::process::exit(checkmate_cli::tray_runner::run(config_argument(&args)));
     }
