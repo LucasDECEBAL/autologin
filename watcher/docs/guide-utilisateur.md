@@ -118,6 +118,75 @@ une absence de réponse. La demande peut revenir après le délai de nouvelle
 tentative configuré. Ces deux délais se règlent dans `[watcher]` avec
 `confirm_timeout` et `prompt_retry`.
 
+## Veille du soir
+
+La veille du soir vérifie une fois par jour, à 19:00 par défaut, si une absence
+enregistrée dans CESAR sort de ton habitude. Elle ne remplace pas la
+surveillance des émargements : elle lit les présences et absences après les
+cours.
+
+Ouvre l'onglet "Veille du soir" du tableau de bord. L'écran affiche les cours du
+jour, les absences signalées, la référence utilisée, les absences prévues et
+l'historique. Le bouton "Vérifier maintenant" lance un contrôle immédiat.
+
+Le contrôle par défaut :
+
+- se déclenche à l'heure configurée, dans le fuseau local de l'ordinateur ;
+- est rattrapé au démarrage suivant si CheckMate était fermé à cette heure ;
+- compare le même jour de la semaine et le même cours sur les 8 dernières
+  semaines ;
+- signale une absence sur un cours où tu es habituellement présent ;
+- signale aussi une journée qui dépasse la médiane habituelle de plus d'une
+  absence ;
+- ne signale rien pour une absence prévue, un cours annulé, un jour férié, un
+  week-end ou un émargement jamais ouvert.
+
+Une absence signalée peut être marquée comme prévue depuis l'écran, avec le
+bouton "Marquer prévue". La même action existe en terminal :
+
+```bash
+checkmate veille expect --date 2026-12-10 --course Histoire --start 14:00
+checkmate veille unexpect --date 2026-12-10 --course Histoire --start 14:00
+```
+
+Les réglages se trouvent dans le bouton "Réglages" de l'écran, ou dans
+`[veille]` :
+
+```toml
+[veille]
+enabled = true
+time = "19:00"
+reference_weeks = 8
+per_course = true
+daily_volume = true
+volume_threshold = 1
+retention_days = 365
+notify = true
+absences_path = "/absences"
+```
+
+`volume_threshold = 1` correspond au réglage prudent : si la médiane est 0, il
+faut 2 absences pour déclencher le signal de volume ; si la médiane est 1, il en
+faut 3. Le signal par cours reste actif séparément.
+
+Commandes utiles :
+
+```bash
+checkmate veille status
+checkmate veille check
+checkmate veille on
+checkmate veille off
+checkmate veille reset --yes
+```
+
+L'historique est stocké dans `history.json`, dans le dossier de données local,
+et conservé 12 mois par défaut. Il ne quitte jamais l'ordinateur. Le bouton
+"Réinitialiser l'historique" ou `checkmate veille reset --yes` l'efface.
+
+La page CESAR lue par défaut est `/absences`, avec le marqueur
+`data-checkmate-absences-value`. Le mode capture permet d'adapter ces valeurs à
+la vraie page : voir [Capturer la page d'absences](capture-absences.md).
+
 ## Tableau de bord et icône
 
 Le raccourci "CheckMate" ouvre le tableau de bord : état de la surveillance,
