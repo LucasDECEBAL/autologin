@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>CheckMate · Maquette réglages et notification</title>
+<style>
+  @font-face {
+    font-family: "Geist";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/Geist-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/Geist-Medium.ttf") format("truetype");
+    font-weight: 500;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/Geist-SemiBold.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist Mono";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/GeistMono-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+  }
+
+  :root {
+    --cm-bg: #14111f;
+    --cm-surface: #1c1829;
+    --cm-raised: #241f33;
+    --cm-border: #2e2842;
+    --cm-border-strong: #3d3554;
+    --cm-text: #f3f0ff;
+    --cm-muted: #a49dbe;
+    --cm-faint: #817b96;
+    --cm-accent: #8b7bf0;
+    --cm-accent-soft: #2a2344;
+    --cm-active: #6fd3b1;
+    --cm-active-soft: #1e3a33;
+    --cm-warning: #f0b44c;
+    --cm-warning-soft: #3a2c18;
+    --cm-error: #ff968b;
+    --cm-error-soft: #3a2022;
+    --cm-on-accent: #140f26;
+    --cm-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body {
+    font-family: "Geist", system-ui, -apple-system, Segoe UI, sans-serif;
+    color: var(--cm-text);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .sheet {
+    width: 820px;
+    margin: 0 auto;
+    padding: 4px 0 8px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 4px 10px;
+  }
+  .sheet-head strong {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cm-muted);
+  }
+  .sheet-head span { font-size: 11.5px; color: var(--cm-faint); }
+
+  .artboard {
+    background: var(--cm-bg);
+    border: 1px solid var(--cm-border);
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 18px 48px rgba(27, 24, 38, 0.14);
+    margin-bottom: 18px;
+  }
+  .artboard-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: var(--cm-surface);
+    border-bottom: 1px solid var(--cm-border);
+  }
+  .artboard-head b { font-size: 12px; font-weight: 600; }
+  .artboard-head span { font-size: 10.5px; color: var(--cm-faint); }
+  .eyebrow {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cm-muted);
+  }
+  .mono { font-family: "Geist Mono", ui-monospace, monospace; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--cm-border-strong);
+    background: var(--cm-surface);
+    color: var(--cm-text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .btn.primary {
+    background: var(--cm-accent);
+    border-color: var(--cm-accent);
+    color: var(--cm-on-accent);
+  }
+  .btn.ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--cm-muted);
+  }
+
+  /* ---------- Réglages ---------- */
+  .modal-stage {
+    position: relative;
+    min-height: 620px;
+    padding: 28px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    background:
+      linear-gradient(180deg, rgba(27, 24, 38, 0.10), rgba(27, 24, 38, 0.18)),
+      var(--cm-bg);
+  }
+  .backdrop-app {
+    position: absolute;
+    inset: 18px;
+    border-radius: 16px;
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    opacity: 0.78;
+    overflow: hidden;
+  }
+  .backdrop-app .bar {
+    height: 52px;
+    border-bottom: 1px solid var(--cm-border);
+    background: var(--cm-surface);
+  }
+  .backdrop-app .body {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 12px;
+    padding: 18px;
+  }
+  .backdrop-app .block {
+    height: 120px;
+    border-radius: 12px;
+    background: var(--cm-raised);
+    border: 1px solid var(--cm-border);
+  }
+  .backdrop-app .block.tall { height: 280px; }
+
+  .modal {
+    position: relative;
+    width: 610px;
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    border-radius: 18px;
+    box-shadow: var(--cm-shadow);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--cm-border);
+  }
+  .modal-title {
+    margin: 0;
+    font-size: 19px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .modal-sub {
+    margin: 4px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--cm-muted);
+  }
+  .close {
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--cm-border);
+    border-radius: 7px;
+    background: var(--cm-surface);
+    color: var(--cm-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+  .modal-body { padding: 4px 20px 16px; }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--cm-border);
+  }
+  .setting-row:last-child { border-bottom: 0; }
+  .setting-main { flex: 1; min-width: 0; }
+  .setting-title { font-size: 12.5px; font-weight: 500; }
+  .setting-help {
+    margin-top: 2px;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--cm-muted);
+  }
+  .setting-control { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+
+  .toggle {
+    position: relative;
+    width: 36px;
+    height: 21px;
+    border-radius: 999px;
+    background: var(--cm-accent);
+    flex: 0 0 auto;
+  }
+  .toggle::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 18px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #f3f0ff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+  .toggle.off { background: var(--cm-border-strong); }
+  .toggle.off::after { left: 3px; }
+
+  .field {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--cm-border-strong);
+    border-radius: 8px;
+    background: var(--cm-surface);
+    font-size: 12px;
+  }
+  .field .zone {
+    font-size: 10px;
+    color: var(--cm-faint);
+    border-left: 1px solid var(--cm-border);
+    padding-left: 8px;
+  }
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--cm-border-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--cm-surface);
+    height: 30px;
+  }
+  .stepper button {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    background: transparent;
+    color: var(--cm-muted);
+    font-size: 14px;
+  }
+  .stepper span {
+    min-width: 52px;
+    padding: 0 6px;
+    text-align: center;
+    font-size: 11px;
+    border-left: 1px solid var(--cm-border);
+    border-right: 1px solid var(--cm-border);
+  }
+  .section-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0 2px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cm-muted);
+  }
+  .section-label::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--cm-border);
+  }
+
+  .segmented {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--cm-raised);
+    border: 1px solid var(--cm-border);
+    border-radius: 8px;
+    gap: 2px;
+  }
+  .segmented span {
+    height: 24px;
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    border-radius: 6px;
+    font-size: 10.5px;
+    color: var(--cm-muted);
+  }
+  .segmented span.active {
+    background: var(--cm-surface);
+    color: var(--cm-text);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(27, 24, 38, 0.08);
+  }
+
+  .checkline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    font-size: 11.5px;
+  }
+  .check {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    background: var(--cm-accent);
+    color: var(--cm-on-accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+  .check.off {
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border-strong);
+    color: transparent;
+  }
+  .hint {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--cm-raised);
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--cm-muted);
+  }
+  .modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 20px;
+    border-top: 1px solid var(--cm-border);
+    background: #181423;
+  }
+  .danger-link {
+    font-size: 10.5px;
+    color: var(--cm-error);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .foot-actions { display: flex; gap: 8px; }
+
+  /* ---------- Notifications et cartes ---------- */
+  .showcase {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    padding: 18px;
+  }
+  .col-title {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cm-muted);
+    margin: 0 0 8px 2px;
+  }
+  .toast {
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    border-radius: 14px;
+    box-shadow: 0 14px 34px rgba(27, 24, 38, 0.16);
+    padding: 12px 13px;
+  }
+  .toast-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .toast-logo { width: 22px; height: 22px; display: block; }
+  .toast-app { font-size: 10.5px; font-weight: 600; }
+  .toast-time { margin-left: auto; font-size: 9.5px; color: var(--cm-faint); }
+  .toast-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    margin-bottom: 3px;
+  }
+  .toast-body {
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--cm-muted);
+  }
+  .toast-action {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--cm-border);
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--cm-accent);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .toast.normal { box-shadow: 0 8px 20px rgba(27, 24, 38, 0.08); }
+  .quiet {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 13px;
+    border: 1px dashed var(--cm-border-strong);
+    border-radius: 14px;
+    background: #181423;
+  }
+  .quiet-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: var(--cm-raised);
+    color: var(--cm-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+  .quiet b { font-size: 12px; font-weight: 600; }
+  .quiet p {
+    margin: 3px 0 0;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--cm-muted);
+  }
+
+  .dash-card {
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    border-radius: 16px;
+    padding: 14px;
+  }
+  .dash-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .dash-title { font-size: 12.5px; font-weight: 600; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .badge.warn { background: var(--cm-warning-soft); color: var(--cm-warning); }
+  .badge.ok { background: var(--cm-active-soft); color: var(--cm-active); }
+  .dash-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: var(--cm-warning-soft);
+    border: 1px solid #4a3a20;
+  }
+  .dash-status.ok {
+    background: #182b26;
+    border-color: #25483f;
+  }
+  .dash-status b { font-size: 12px; font-weight: 600; }
+  .dash-status p { margin: 2px 0 0; font-size: 10.5px; line-height: 1.4; color: var(--cm-muted); }
+  .dash-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 10px;
+    color: var(--cm-faint);
+  }
+  .dash-foot .btn { height: 26px; font-size: 10.5px; }
+
+  .mock-note {
+    margin: 14px 4px 0;
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--cm-faint);
+  }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <div class="sheet-head">
+    <strong>Maquette 2</strong>
+    <span>Réglages, notification et intégration au tableau de bord</span>
+  </div>
+
+  <section class="artboard">
+    <div class="artboard-head">
+      <b>Réglages de la veille</b>
+      <span>Modale ouverte depuis l'écran Veille ou les Paramètres</span>
+    </div>
+    <div class="modal-stage">
+      <div class="backdrop-app" aria-hidden="true">
+        <div class="bar"></div>
+        <div class="body">
+          <div class="block tall"></div>
+          <div class="block tall"></div>
+        </div>
+      </div>
+
+      <div class="modal" role="img" aria-label="Maquette des réglages de la veille du soir">
+        <div class="modal-head">
+          <div>
+            <h2 class="modal-title">Réglages de la veille</h2>
+            <p class="modal-sub">Un contrôle par soir, après les cours, puis une notification seulement si quelque chose sort de l'ordinaire.</p>
+          </div>
+          <span class="close" aria-hidden="true">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="m3 3 6 6M9 3 3 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </span>
+        </div>
+
+        <div class="modal-body">
+          <div class="setting-row">
+            <div class="setting-main">
+              <div class="setting-title">Activer la veille du soir</div>
+              <div class="setting-help">Un seul contrôle par jour, sans surveiller CESAR en continu.</div>
+            </div>
+            <div class="setting-control"><span class="toggle" aria-hidden="true"></span></div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-main">
+              <div class="setting-title">Heure du contrôle</div>
+              <div class="setting-help">Après le dernier cours. Un contrôle manqué est rattrapé au prochain démarrage.</div>
+            </div>
+            <div class="setting-control">
+              <span class="field"><span class="mono">19:00</span><span class="zone">Europe/Paris</span></span>
+            </div>
+          </div>
+
+          <div class="section-label">Détection</div>
+
+          <div class="setting-row">
+            <div class="setting-main">
+              <div class="setting-title">Fenêtre de référence</div>
+              <div class="setting-help">Compare le même jour de la semaine et le même cours.</div>
+            </div>
+            <div class="setting-control">
+              <div class="segmented" aria-hidden="true">
+                <span>4 sem.</span><span class="active">8 sem.</span><span>12 sem.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-main">
+              <div class="setting-title">Signaux</div>
+              <label class="checkline"><span class="check"><svg width="9" height="9" viewBox="0 0 12 12" fill="none"><path d="m2.4 6.2 2.2 2.2 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Absence sur un cours habituellement suivi</label>
+              <label class="checkline"><span class="check"><svg width="9" height="9" viewBox="0 0 12 12" fill="none"><path d="m2.4 6.2 2.2 2.2 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Volume quotidien au-dessus de la médiane</label>
+            </div>
+            <div class="setting-control">
+              <div class="stepper" aria-hidden="true">
+                <button type="button">−</button>
+                <span>Médiane + 1</span>
+                <button type="button">+</button>
+              </div>
+            </div>
+          </div>
+
+          <p class="hint">Les cours annulés, les jours fériés et les vacances sont ignorés à partir des données lues dans CESAR. Une absence marquée « prévue » ne déclenche rien.</p>
+
+          <div class="section-label">Notification</div>
+
+          <div class="setting-row">
+            <div class="setting-main">
+              <div class="setting-title">Résumé avec action</div>
+              <div class="setting-help">Une notification listant les absences, avec un bouton vers cet écran.</div>
+            </div>
+            <div class="setting-control"><span class="toggle" aria-hidden="true"></span></div>
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <span class="danger-link">Réinitialiser l'historique</span>
+          <div class="foot-actions">
+            <button class="btn ghost" type="button">Annuler</button>
+            <button class="btn primary" type="button">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="artboard">
+    <div class="artboard-head">
+      <b>Notification et tableau de bord</b>
+      <span>Alerte le soir, état calme le lendemain</span>
+    </div>
+    <div class="showcase">
+      <div>
+        <p class="col-title">Notification Windows</p>
+        <div class="toast" role="img" aria-label="Maquette de la notification Windows">
+          <div class="toast-head">
+            <img class="toast-logo" src="../../../assets/checkmate.png" alt="">
+            <span class="toast-app">CheckMate</span>
+            <span class="toast-time">maintenant</span>
+          </div>
+          <div class="toast-title">2 absences inhabituelles</div>
+          <div class="toast-body">Anglais à 10:00 et Histoire à 14:00. Ouvre la veille pour confirmer ou marquer ces absences comme prévues.</div>
+          <div class="toast-action">
+            Ouvrir la veille
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 6h6M6.5 3.5 9 6l-2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+
+        <p class="col-title" style="margin-top:14px">Journée normale</p>
+        <div class="quiet" role="img" aria-label="Maquette de l'absence de notification quand tout va bien">
+          <span class="quiet-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M4.3 6.8a3.7 3.7 0 0 1 7.4 0c0 3 1.2 3.7 1.2 3.7H3.1s1.2-.7 1.2-3.7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.6 12.4a1.5 1.5 0 0 0 2.8 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="m2.5 2.5 11 11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </span>
+          <div>
+            <b>Aucune notification envoyée</b>
+            <p>Journée normale : aucune absence inhabituelle. CheckMate reste silencieux.</p>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <p class="col-title">Carte du tableau de bord</p>
+        <div class="dash-card" role="img" aria-label="Maquette de la carte Veille du soir dans le tableau de bord">
+          <div class="dash-head">
+            <span class="dash-title">Veille du soir</span>
+            <span class="badge warn">À vérifier</span>
+          </div>
+          <div class="dash-status">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="color:#8a5200;flex:0 0 auto;margin-top:1px"><path d="M10 2.6 18 17H2L10 2.6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.2v4.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="14.1" r="0.9" fill="currentColor"/></svg>
+            <div>
+              <b>2 absences inhabituelles</b>
+              <p>Anglais 10:00 · Histoire 14:00</p>
+            </div>
+          </div>
+          <div class="dash-foot">
+            <span>Dernier contrôle <span class="mono">19:02</span></span>
+            <button class="btn" type="button">Voir le détail</button>
+          </div>
+        </div>
+
+        <p class="col-title" style="margin-top:14px">Le lendemain</p>
+        <div class="dash-card" role="img" aria-label="Maquette de la carte Veille du soir quand tout va bien">
+          <div class="dash-head">
+            <span class="dash-title">Veille du soir</span>
+            <span class="badge ok">Normale</span>
+          </div>
+          <div class="dash-status ok">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="color:#2f7d63;flex:0 0 auto;margin-top:1px"><circle cx="10" cy="10" r="7.2" stroke="currentColor" stroke-width="1.6"/><path d="m6.6 10.2 2.3 2.3 4.6-4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div>
+              <b>Aucune absence inhabituelle</b>
+              <p>Prochain contrôle demain à <span class="mono">19:00</span></p>
+            </div>
+          </div>
+          <div class="dash-foot">
+            <span>Historique à jour</span>
+            <button class="btn" type="button">Ouvrir la veille</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="mock-note">Maquette statique pour valider la direction visuelle. Les valeurs, les cours et les dates sont des exemples. L'écran réel sera implémenté dans le tableau de bord GPUI avec Geist et Geist Mono.</p>
+</main>
+</body>
+</html>

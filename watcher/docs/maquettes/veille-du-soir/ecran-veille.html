@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>CheckMate · Maquette Veille du soir</title>
+<style>
+  @font-face {
+    font-family: "Geist";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/Geist-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/Geist-Medium.ttf") format("truetype");
+    font-weight: 500;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/Geist-SemiBold.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist Mono";
+    src: url("../../../../rust/crates/checkmate-ui/assets/fonts/GeistMono-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+  }
+
+  :root {
+    --cm-bg: #14111f;
+    --cm-surface: #1c1829;
+    --cm-raised: #241f33;
+    --cm-border: #2e2842;
+    --cm-border-strong: #3d3554;
+    --cm-text: #f3f0ff;
+    --cm-muted: #a49dbe;
+    --cm-faint: #817b96;
+    --cm-accent: #8b7bf0;
+    --cm-accent-soft: #2a2344;
+    --cm-active: #6fd3b1;
+    --cm-active-soft: #1e3a33;
+    --cm-warning: #f0b44c;
+    --cm-warning-soft: #3a2c18;
+    --cm-error: #ff968b;
+    --cm-error-soft: #3a2022;
+    --cm-on-accent: #140f26;
+    --cm-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body {
+    font-family: "Geist", system-ui, -apple-system, Segoe UI, sans-serif;
+    color: var(--cm-text);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .sheet {
+    width: 820px;
+    margin: 0 auto;
+    padding: 4px 0 8px;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 4px 10px;
+  }
+  .sheet-head strong {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cm-muted);
+  }
+  .sheet-head span {
+    font-size: 11.5px;
+    color: var(--cm-faint);
+  }
+
+  .app {
+    background: var(--cm-bg);
+    border: 1px solid var(--cm-border);
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: var(--cm-shadow);
+  }
+
+  .app-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    height: 60px;
+    padding: 0 22px;
+    background: var(--cm-surface);
+    border-bottom: 1px solid var(--cm-border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 132px;
+  }
+  .brand img { width: 28px; height: 28px; display: block; }
+  .brand-name {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .version {
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 9.5px;
+    color: var(--cm-muted);
+    background: var(--cm-raised);
+    border: 1px solid var(--cm-border);
+    border-radius: 999px;
+    padding: 2px 6px;
+    margin-left: 2px;
+  }
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 8px;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--cm-muted);
+    border: 1px solid transparent;
+  }
+  .nav-item.active {
+    color: var(--cm-text);
+    background: var(--cm-raised);
+    border-color: var(--cm-border);
+    font-weight: 500;
+  }
+  .nav-item svg { opacity: 0.7; }
+  .header-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--cm-border);
+    border-radius: 8px;
+    background: var(--cm-surface);
+    color: var(--cm-muted);
+  }
+  .avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--cm-accent-soft);
+    color: var(--cm-accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .app-main { padding: 22px 24px 24px; }
+
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 16px;
+  }
+  .page-title {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  .page-sub {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--cm-muted);
+    max-width: 430px;
+  }
+  .page-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--cm-border);
+    border-radius: 8px;
+    background: var(--cm-surface);
+    font-size: 11.5px;
+    color: var(--cm-muted);
+    white-space: nowrap;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cm-active);
+    box-shadow: 0 0 0 3px var(--cm-active-soft);
+  }
+  .mono { font-family: "Geist Mono", ui-monospace, monospace; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--cm-border-strong);
+    background: var(--cm-surface);
+    color: var(--cm-text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .btn.primary {
+    background: var(--cm-accent);
+    border-color: var(--cm-accent);
+    color: var(--cm-on-accent);
+  }
+  .btn.ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--cm-muted);
+  }
+  .btn.small {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .card {
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    border-radius: 16px;
+    padding: 16px;
+  }
+  .card-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .eyebrow {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cm-muted);
+  }
+  .card-meta {
+    font-size: 10.5px;
+    color: var(--cm-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hero {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: 18px;
+    padding: 16px 16px 14px;
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    border-radius: 16px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--cm-warning);
+  }
+  .hero-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+    padding-left: 2px;
+  }
+  .status-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    background: var(--cm-warning-soft);
+    color: var(--cm-warning);
+  }
+  .hero-title {
+    margin: 1px 0 3px;
+    font-size: 19px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .hero-sub {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--cm-muted);
+  }
+  .hero-stats {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    border-left: 1px solid var(--cm-border);
+    padding-left: 16px;
+    flex: 0 0 auto;
+  }
+  .stat {
+    min-width: 62px;
+    padding: 0 10px;
+    border-right: 1px solid var(--cm-border);
+  }
+  .stat:last-child { border-right: 0; padding-right: 0; }
+  .stat-value {
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 17px;
+    line-height: 1.15;
+    color: var(--cm-text);
+  }
+  .stat-label {
+    margin-top: 3px;
+    font-size: 9.5px;
+    color: var(--cm-muted);
+    white-space: nowrap;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1.52fr 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .stack { display: flex; flex-direction: column; gap: 14px; }
+
+  .course-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 0;
+    border-top: 1px solid var(--cm-border);
+  }
+  .course-row:first-of-type { border-top: 0; padding-top: 2px; }
+  .course-time {
+    width: 38px;
+    flex: 0 0 auto;
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 11px;
+    color: var(--cm-muted);
+  }
+  .course-main { flex: 1; min-width: 0; }
+  .course-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .course-room {
+    margin-top: 1px;
+    font-size: 10.5px;
+    color: var(--cm-faint);
+  }
+  .course-ref {
+    width: 34px;
+    flex: 0 0 auto;
+    text-align: right;
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 10px;
+    color: var(--cm-faint);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .badge.ok { background: var(--cm-active-soft); color: var(--cm-active); }
+  .badge.alert { background: var(--cm-error-soft); color: var(--cm-error); }
+  .badge.neutral { background: var(--cm-raised); color: var(--cm-muted); }
+  .badge.warn { background: var(--cm-warning-soft); color: var(--cm-warning); }
+  .row-action {
+    font-size: 10.5px;
+    color: var(--cm-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--cm-border-strong);
+    text-underline-offset: 2px;
+    white-space: nowrap;
+  }
+
+  .ref-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 0;
+    border-top: 1px solid var(--cm-border);
+    font-size: 11.5px;
+  }
+  .ref-line:first-of-type { border-top: 0; padding-top: 0; }
+  .ref-line .k { color: var(--cm-muted); }
+  .ref-line .v { font-weight: 500; text-align: right; }
+  .ref-line .v.mono { font-size: 11px; }
+
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    height: 44px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--cm-border);
+  }
+  .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .bar {
+    width: 100%;
+    border-radius: 3px 3px 1px 1px;
+    background: var(--cm-active-soft);
+    border: 1px solid #2b5148;
+  }
+  .bar.alert { background: var(--cm-error-soft); border-color: #5a2f33; }
+  .bar-label {
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 8px;
+    color: var(--cm-faint);
+  }
+
+  .expected-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 0;
+    border-top: 1px solid var(--cm-border);
+    font-size: 11.5px;
+  }
+  .expected-row:first-of-type { border-top: 0; padding-top: 0; }
+  .expected-date {
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 10px;
+    color: var(--cm-muted);
+    width: 48px;
+    flex: 0 0 auto;
+  }
+  .expected-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .expected-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    height: 26px;
+    margin-top: 8px;
+    border: 1px dashed var(--cm-border-strong);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--cm-muted);
+    font-size: 10.5px;
+  }
+
+  .history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .history-stats {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .history-stat { text-align: right; }
+  .history-stat b {
+    display: block;
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .history-stat span { font-size: 9.5px; color: var(--cm-muted); }
+
+  .heatmap {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .heatmap-days {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 15px;
+  }
+  .heatmap-days span {
+    height: 13px;
+    display: flex;
+    align-items: center;
+    font-size: 8.5px;
+    color: var(--cm-faint);
+    width: 10px;
+  }
+  .heatmap-grid {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(5, 13px);
+    gap: 4px;
+    flex: 1;
+  }
+  .cell {
+    border-radius: 3px;
+    background: var(--cm-raised);
+    border: 1px solid var(--cm-border);
+  }
+  .cell.present { background: var(--cm-active-soft); border-color: #2b5148; }
+  .cell.absent { background: var(--cm-error-soft); border-color: #5a2f33; }
+  .cell.alert { background: var(--cm-error); border-color: var(--cm-error); position: relative; }
+  .cell.alert::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    background: var(--cm-bg);
+    opacity: 0.9;
+  }
+  .cell.expected { background: #3a3348; border-color: #4a4160; }
+  .cell.empty { background: #1a1625; border-color: #251f33; }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--cm-border);
+    font-size: 9.5px;
+    color: var(--cm-muted);
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    border: 1px solid var(--cm-border-strong);
+  }
+  .legend-swatch.present { background: var(--cm-active-soft); border-color: #2b5148; }
+  .legend-swatch.absent { background: var(--cm-error-soft); border-color: #5a2f33; }
+  .legend-swatch.alert { background: var(--cm-error); border-color: var(--cm-error); }
+  .legend-swatch.expected { background: #3a3348; border-color: #4a4160; }
+  .legend-swatch.empty { background: #1a1625; border-color: #251f33; }
+  .legend-spacer { flex: 1; }
+  .reset {
+    color: var(--cm-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--cm-border-strong);
+    text-underline-offset: 2px;
+    font-size: 9.5px;
+  }
+
+  .footnote {
+    margin: 10px 4px 0;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--cm-faint);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <div class="sheet-head">
+    <strong>Maquette 1</strong>
+    <span>Écran Veille du soir · journée avec alerte</span>
+  </div>
+
+  <div class="app" role="img" aria-label="Maquette de l'écran Veille du soir de CheckMate">
+    <header class="app-header">
+      <div class="brand">
+        <img src="../../../assets/checkmate.png" alt="">
+        <span class="brand-name">CheckMate</span>
+        <span class="version">1.0.0</span>
+      </div>
+      <nav class="nav" aria-label="Navigation principale">
+        <span class="nav-item">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 6.2h11" stroke="currentColor" stroke-width="1.3"/><path d="M5.2 9.2h2.2M5.2 11h3.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          Tableau de bord
+        </span>
+        <span class="nav-item active">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2a4.2 4.2 0 0 0-2.4 7.65c.4.3.65.75.7 1.25h3.4c.05-.5.3-.95.7-1.25A4.2 4.2 0 0 0 8 2.2Z" stroke="currentColor" stroke-width="1.3"/><path d="M6.6 13.1h2.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          Veille du soir
+        </span>
+      </nav>
+      <div class="header-right">
+        <span class="icon-btn" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.9v1.4M8 12.7v1.4M1.9 8h1.4M12.7 8h1.4M3.7 3.7l1 1M11.3 11.3l1 1M12.3 3.7l-1 1M4.7 11.3l-1 1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </span>
+        <span class="avatar" aria-hidden="true">LD</span>
+      </div>
+    </header>
+
+    <div class="app-main">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Veille du soir</h1>
+          <p class="page-sub">Chaque soir, CheckMate compare les absences enregistrées dans CESAR à ton habitude, sans rien envoyer sur un serveur.</p>
+        </div>
+        <div class="page-actions">
+          <span class="status-chip"><span class="dot"></span> Active <span class="mono">19:00</span></span>
+          <button class="btn" type="button">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.52-3.68" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M13.2 2.8v3.1h-3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Vérifier
+          </button>
+        </div>
+      </div>
+
+      <section class="hero">
+        <div class="hero-status">
+          <span class="status-mark">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.6 18 17H2L10 2.6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.2v4.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="14.1" r="0.9" fill="currentColor"/></svg>
+          </span>
+          <div>
+            <h2 class="hero-title">2 absences inhabituelles</h2>
+            <p class="hero-sub">Contrôle de ce soir à <span class="mono">19:02</span> · 6 cours analysés · 2 à confirmer</p>
+          </div>
+        </div>
+        <div class="hero-stats">
+          <div class="stat"><div class="stat-value">2</div><div class="stat-label">Absences</div></div>
+          <div class="stat"><div class="stat-value">0</div><div class="stat-label">Prévues</div></div>
+          <div class="stat"><div class="stat-value">1</div><div class="stat-label">Annulé</div></div>
+          <div class="stat"><div class="stat-value">8<span style="font-size:11px"> sem.</span></div><div class="stat-label">Référence</div></div>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card">
+          <div class="card-label">
+            <span class="eyebrow">Aujourd'hui</span>
+            <span class="card-meta">Mercredi 9 décembre</span>
+          </div>
+
+          <div class="course-row">
+            <span class="course-time">08:30</span>
+            <div class="course-main">
+              <div class="course-name">Mathématiques</div>
+              <div class="course-room">Salle B12</div>
+            </div>
+            <span class="course-ref">8/8</span>
+            <span class="badge ok">
+              <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m2.4 6.2 2.2 2.2 5-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Présent
+            </span>
+          </div>
+
+          <div class="course-row">
+            <span class="course-time">10:00</span>
+            <div class="course-main">
+              <div class="course-name">Anglais</div>
+              <div class="course-room">Salle A04</div>
+            </div>
+            <span class="course-ref">7/8</span>
+            <span class="badge alert">Inhabituelle</span>
+            <button class="btn small ghost" type="button">Marquer prévue</button>
+          </div>
+
+          <div class="course-row">
+            <span class="course-time">11:30</span>
+            <div class="course-main">
+              <div class="course-name">Physique</div>
+              <div class="course-room">Salle D08</div>
+            </div>
+            <span class="course-ref">8/8</span>
+            <span class="badge ok">
+              <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m2.4 6.2 2.2 2.2 5-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Présent
+            </span>
+          </div>
+
+          <div class="course-row">
+            <span class="course-time">14:00</span>
+            <div class="course-main">
+              <div class="course-name">Histoire</div>
+              <div class="course-room">Salle C21</div>
+            </div>
+            <span class="course-ref">6/8</span>
+            <span class="badge alert">Inhabituelle</span>
+            <button class="btn small ghost" type="button">Marquer prévue</button>
+          </div>
+
+          <div class="course-row">
+            <span class="course-time">15:00</span>
+            <div class="course-main">
+              <div class="course-name">Espagnol</div>
+              <div class="course-room">Salle A12</div>
+            </div>
+            <span class="course-ref">7/8</span>
+            <span class="badge ok">
+              <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m2.4 6.2 2.2 2.2 5-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Présent
+            </span>
+          </div>
+
+          <div class="course-row">
+            <span class="course-time">17:00</span>
+            <div class="course-main">
+              <div class="course-name">Sport</div>
+              <div class="course-room">Gymnase</div>
+            </div>
+            <span class="course-ref">aucun</span>
+            <span class="badge neutral">Cours annulé</span>
+          </div>
+        </section>
+
+        <div class="stack">
+          <section class="card">
+            <div class="card-label">
+              <span class="eyebrow">Référence</span>
+              <span class="card-meta">8 semaines</span>
+            </div>
+            <div class="ref-line"><span class="k">Fenêtre</span><span class="v mono">8 semaines</span></div>
+            <div class="ref-line"><span class="k">Seuil</span><span class="v">Médiane + 1</span></div>
+            <div class="ref-line"><span class="k">Cours suivis</span><span class="v mono">14</span></div>
+            <div class="bars" aria-hidden="true">
+              <div class="bar-wrap"><div class="bar" style="height:18px"></div><span class="bar-label">S1</span></div>
+              <div class="bar-wrap"><div class="bar" style="height:26px"></div><span class="bar-label">S2</span></div>
+              <div class="bar-wrap"><div class="bar" style="height:14px"></div><span class="bar-label">S3</span></div>
+              <div class="bar-wrap"><div class="bar" style="height:22px"></div><span class="bar-label">S4</span></div>
+              <div class="bar-wrap"><div class="bar" style="height:30px"></div><span class="bar-label">S5</span></div>
+              <div class="bar-wrap"><div class="bar" style="height:20px"></div><span class="bar-label">S6</span></div>
+              <div class="bar-wrap"><div class="bar alert" style="height:34px"></div><span class="bar-label">S7</span></div>
+              <div class="bar-wrap"><div class="bar alert" style="height:38px"></div><span class="bar-label">S8</span></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-label">
+              <span class="eyebrow">Absences prévues</span>
+              <span class="card-meta">1</span>
+            </div>
+            <div class="expected-row">
+              <span class="expected-date">12 déc.</span>
+              <span class="expected-name">Histoire · 14:00</span>
+              <span class="badge neutral">Prévue</span>
+            </div>
+            <button class="expected-add" type="button">
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              Ajouter une absence prévue
+            </button>
+          </section>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="history-head">
+          <div>
+            <div class="eyebrow">Historique</div>
+            <div class="card-meta" style="margin-top:3px">8 dernières semaines · mise à jour ce soir</div>
+          </div>
+          <div class="history-stats">
+            <div class="history-stat"><b>96 %</b><span>Présence</span></div>
+            <div class="history-stat"><b>3</b><span>Inhabituelles</span></div>
+          </div>
+        </div>
+        <div class="heatmap" aria-hidden="true">
+          <div class="heatmap-days">
+            <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span>
+          </div>
+          <div class="heatmap-grid">
+            <div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div>
+            <div class="cell present"></div><div class="cell absent"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div>
+            <div class="cell present"></div><div class="cell present"></div><div class="cell expected"></div><div class="cell present"></div><div class="cell present"></div>
+            <div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell absent"></div><div class="cell present"></div>
+            <div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell alert"></div>
+            <div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div>
+            <div class="cell present"></div><div class="cell present"></div><div class="cell absent"></div><div class="cell present"></div><div class="cell present"></div>
+            <div class="cell present"></div><div class="cell alert"></div><div class="cell present"></div><div class="cell present"></div><div class="cell present"></div>
+          </div>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="legend-swatch present"></span>Présent</span>
+          <span class="legend-item"><span class="legend-swatch absent"></span>Absence habituelle</span>
+          <span class="legend-item"><span class="legend-swatch alert"></span>Inhabituelle</span>
+          <span class="legend-item"><span class="legend-swatch expected"></span>Prévue</span>
+          <span class="legend-item"><span class="legend-swatch empty"></span>Pas de cours</span>
+          <span class="legend-spacer"></span>
+          <span class="reset">Réinitialiser l'historique</span>
+        </div>
+      </section>
+
+      <p class="footnote">Les données sont lues dans CESAR puis conservées uniquement sur cet appareil. Un cours annulé, un jour férié ou une absence prévue ne déclenche aucune notification.</p>
+    </div>
+  </div>
+</main>
+</body>
+</html>
