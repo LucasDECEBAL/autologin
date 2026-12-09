@@ -35,6 +35,8 @@ pub struct StatusSnapshot {
     #[serde(default)]
     pub schedule: ScheduleView,
     #[serde(default)]
+    pub veille: Option<VeilleView>,
+    #[serde(default)]
     pub counters: CountersView,
     #[serde(default)]
     pub last_signed_at: Option<String>,
@@ -71,6 +73,30 @@ impl StatusSnapshot {
     }
 }
 
+impl VeilleView {
+    /// Ton visuel de la carte de veille.
+    pub fn tone(&self) -> Tone {
+        if !self.enabled {
+            Tone::Neutral
+        } else if self.unusual {
+            Tone::Warning
+        } else {
+            Tone::Active
+        }
+    }
+
+    /// Libelle court de l'etat de la veille.
+    pub fn status_label(&self) -> &'static str {
+        if !self.enabled {
+            "Désactivée"
+        } else if self.unusual {
+            "Absences inhabituelles"
+        } else {
+            "Journée normale"
+        }
+    }
+}
+
 /// Famille de couleur d'un etat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -90,6 +116,119 @@ pub struct ScheduleView {
     pub days: Vec<String>,
     #[serde(default)]
     pub windows: Vec<String>,
+}
+
+/// Veille du soir, telle que l'affiche le tableau de bord.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VeilleView {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub time: String,
+    #[serde(default)]
+    pub reference_weeks: u8,
+    #[serde(default)]
+    pub per_course: bool,
+    #[serde(default)]
+    pub daily_volume: bool,
+    #[serde(default)]
+    pub volume_threshold: i64,
+    #[serde(default)]
+    pub notify: bool,
+    #[serde(default)]
+    pub last_check_at: Option<String>,
+    #[serde(default)]
+    pub last_check_date: Option<String>,
+    #[serde(default)]
+    pub lessons: Vec<VeilleLessonView>,
+    #[serde(default)]
+    pub findings: Vec<VeilleFindingView>,
+    #[serde(default)]
+    pub expected: Vec<VeilleExpectedView>,
+    #[serde(default)]
+    pub history: Vec<VeilleHistoryPoint>,
+    #[serde(default)]
+    pub reference_days: u64,
+    #[serde(default)]
+    pub daily_absences: u64,
+    #[serde(default)]
+    pub daily_median: i64,
+    #[serde(default)]
+    pub daily_threshold: i64,
+    #[serde(default)]
+    pub expected_count: u64,
+    #[serde(default)]
+    pub cancelled: u64,
+    #[serde(default)]
+    pub not_open: u64,
+    #[serde(default)]
+    pub unusual: bool,
+}
+
+/// Cours affiche dans la veille.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VeilleLessonView {
+    #[serde(default)]
+    pub start: String,
+    #[serde(default)]
+    pub end: String,
+    #[serde(default)]
+    pub course: String,
+    #[serde(default)]
+    pub room: Option<String>,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub expected: bool,
+    #[serde(default)]
+    pub finding: bool,
+}
+
+/// Absence inhabituelle affichee dans la veille.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VeilleFindingView {
+    #[serde(default)]
+    pub course: String,
+    #[serde(default)]
+    pub start: String,
+    #[serde(default)]
+    pub end: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub reference_seen: u64,
+    #[serde(default)]
+    pub reference_present: u64,
+}
+
+/// Absence marquee comme prevue.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VeilleExpectedView {
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub course: String,
+    #[serde(default)]
+    pub start: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Point de l'historique pour la carte des semaines.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VeilleHistoryPoint {
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub lessons: u64,
+    #[serde(default)]
+    pub absences: u64,
+    #[serde(default)]
+    pub unusual: bool,
+    #[serde(default)]
+    pub findings: u64,
+    #[serde(default)]
+    pub expected: u64,
 }
 
 /// Compteurs cumules.

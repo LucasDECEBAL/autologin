@@ -75,6 +75,8 @@ pub struct ActionRequest {
     pub action: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
 }
 
 impl ActionRequest {
@@ -82,6 +84,7 @@ impl ActionRequest {
         Self {
             action: kind.name(),
             channel: None,
+            payload: None,
         }
     }
 
@@ -89,6 +92,16 @@ impl ActionRequest {
         Self {
             action: kind.name(),
             channel: Some(channel.to_owned()),
+            payload: None,
+        }
+    }
+
+    /// Action de la veille, avec ses parametres.
+    pub fn veille(action: &'static str, payload: serde_json::Value) -> Self {
+        Self {
+            action,
+            channel: None,
+            payload: Some(payload),
         }
     }
 }
@@ -121,5 +134,18 @@ mod tests {
         let body =
             serde_json::to_string(&ActionRequest::channel(ActionKind::SetChannel, "beta")).unwrap();
         assert_eq!(body, r#"{"action":"set-channel","channel":"beta"}"#);
+    }
+
+    #[test]
+    fn serialise_une_action_de_veille() {
+        let body = serde_json::to_string(&ActionRequest::veille(
+            "veille-check",
+            serde_json::json!({"date": "2026-12-09"}),
+        ))
+        .unwrap();
+        assert_eq!(
+            body,
+            r#"{"action":"veille-check","payload":{"date":"2026-12-09"}}"#
+        );
     }
 }

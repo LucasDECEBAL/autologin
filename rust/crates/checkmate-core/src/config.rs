@@ -256,7 +256,8 @@ pub struct BroadcastConfig {
 }
 
 /// Veille du soir et detection des absences.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct VeilleConfig {
     /// Active le controle quotidien.
     pub enabled: bool,

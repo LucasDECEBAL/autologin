@@ -14,17 +14,19 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use checkmate_core::absence::{self, LessonStatus};
 use checkmate_core::config::Config;
 use checkmate_core::schedule::SituationReason;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use time::macros::format_description;
 
+use crate::history_io::HistoryStore;
 use crate::http::Http;
 use crate::paths;
 use crate::releases_io;
 use crate::state_io::StateStore;
-use crate::{config_io, notify, release_notes_io};
+use crate::{config_io, notify, release_notes_io, veille};
 use checkmate_core::release_notes::PENDING_NOTE_KEY;
 
 const TOKEN_HEADER: &str = "x-checkmate-token";
@@ -118,6 +120,7 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
             schedule.days.contains(&index)
         })
         .collect();
+    let veille = veille_snapshot(input.config, input.now);
     json!({
         "version": checkmate_core::VERSION,
         "channel": input.config.updates.channel,
@@ -142,6 +145,7 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
             "days": days,
             "windows": schedule.windows.iter().map(ToString::to_string).collect::<Vec<_>>(),
         },
+        "veille": veille,
         "counters": counters,
         "last_signed_at": input.state.meta("last_signed_at"),
         "last_detection_at": input.state.meta("last_detection_at"),
@@ -160,6 +164,131 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
         "release_note": pending_release_note(input.state),
         "log_file": paths::default_log_file().display().to_string(),
     })
+}
+
+fn veille_snapshot(config: &Config, now: PrimitiveMoment) -> Value {
+    let store = HistoryStore::open(&config.watcher.history_file);
+    let history = store.history();
+    let detection = absence::detect(history, now.date, config.veille.detection());
+    let lessons = history.day(now.date).map_or_else(Vec::new, |day| {
+        day.lessons
+            .iter()
+            .map(|lesson| {
+                let expected = history.is_expected(now.date, &lesson.course, &lesson.start);
+                let finding = detection
+                    .findings
+                    .iter()
+                    .any(|item| item.key() == lesson.key());
+                json!({
+                    "start": lesson.start,
+                    "end": lesson.end,
+                    "course": lesson.course,
+                    "room": lesson.room,
+                    "status": lesson.status.as_str(),
+                    "expected": expected,
+                    "finding": finding,
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    let findings = detection
+        .findings
+        .iter()
+        .map(|finding| {
+            json!({
+                "course": finding.course,
+                "start": finding.start,
+                "end": finding.end,
+                "reason": match finding.reason {
+                    absence::FindingReason::UsualPresence => "usual_presence",
+                    absence::FindingReason::DailyVolume => "daily_volume",
+                },
+                "reference_seen": finding.reference_seen,
+                "reference_present": finding.reference_present,
+            })
+        })
+        .collect::<Vec<_>>();
+    let expected = history
+        .expected
+        .iter()
+        .filter(|item| absence::parse_date(&item.date).is_some_and(|date| date >= now.date))
+        .take(8)
+        .map(|item| {
+            json!({
+                "date": item.date,
+                "course": item.course,
+                "start": item.start,
+                "note": item.note,
+            })
+        })
+        .collect::<Vec<_>>();
+    let points = history_points(history, now.date, config.veille.reference_weeks);
+    json!({
+        "enabled": config.veille.enabled,
+        "time": config.veille.time,
+        "reference_weeks": config.veille.reference_weeks,
+        "per_course": config.veille.per_course,
+        "daily_volume": config.veille.daily_volume,
+        "volume_threshold": config.veille.volume_threshold,
+        "notify": config.veille.notify,
+        "last_check_at": history.last_check,
+        "last_check_date": history.last_check_date,
+        "lessons": lessons,
+        "findings": findings,
+        "expected": expected,
+        "history": points,
+        "reference_days": detection.reference_days,
+        "daily_absences": detection.daily.absences,
+        "daily_median": detection.daily.median,
+        "daily_threshold": detection.daily.threshold,
+        "expected_count": detection.expected,
+        "cancelled": detection.cancelled,
+        "not_open": detection.not_open,
+        "unusual": detection.unusual(),
+    })
+}
+
+fn history_points(history: &absence::History, today: time::Date, weeks: u8) -> Vec<Value> {
+    let weeks = weeks.clamp(absence::MIN_REFERENCE_WEEKS, absence::MAX_REFERENCE_WEEKS);
+    let start = today - time::Duration::days(i64::from(weeks) * 7);
+    let mut points = Vec::new();
+    for (key, day) in &history.days {
+        let Some(date) = absence::parse_date(key) else {
+            continue;
+        };
+        if date < start || date > today {
+            continue;
+        }
+        let absences = day
+            .lessons
+            .iter()
+            .filter(|lesson| {
+                lesson.status == LessonStatus::Absent
+                    && !history.is_expected(date, &lesson.course, &lesson.start)
+            })
+            .count();
+        let flags = history.flags.get(key);
+        let expected = history
+            .expected
+            .iter()
+            .filter(|item| item.date == *key)
+            .count();
+        points.push(json!({
+            "date": key,
+            "lessons": day.lessons.len(),
+            "absences": absences,
+            "unusual": flags.is_some_and(|value| value.unusual),
+            "findings": flags.map_or(0, |value| value.findings),
+            "expected": expected,
+        }));
+    }
+    points.sort_by(|left, right| {
+        left["date"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["date"].as_str().unwrap_or_default())
+    });
+    points
 }
 
 fn pending_release_note(state: &StateStore) -> Value {
@@ -448,6 +577,11 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
                 "message": "Notification de test envoyee."
             }))
         }
+        "veille-check" => veille_check(context, payload),
+        "veille-expect" => veille_expect(context, payload),
+        "veille-unexpect" => veille_unexpect(context, payload),
+        "veille-reset" => veille_reset(context),
+        "veille-save" => veille_save(context, payload),
         "mark-signed" => {
             let now = PrimitiveMoment::now();
             let moment = time::PrimitiveDateTime::new(now.date, now.time);
@@ -526,6 +660,127 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
         }
         _ => Err((400, "action inconnue".to_owned())),
     }
+}
+
+fn action_payload(payload: &Value) -> &Value {
+    payload.get("payload").unwrap_or(payload)
+}
+
+fn veille_check(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+    let data = action_payload(payload);
+    let date = data
+        .get("date")
+        .and_then(Value::as_str)
+        .and_then(absence::parse_date)
+        .unwrap_or_else(veille::today);
+    let dry_run = data
+        .get("dry_run")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let config =
+        config_io::load_with(&context.config_path, true).map_err(|error| (500, error.0))?;
+    let outcome = veille::check(&config, date, dry_run).map_err(|error| (502, error))?;
+    Ok(json!({
+        "status": "ok",
+        "date": absence::date_key(outcome.date),
+        "lessons": outcome.lessons.len(),
+        "findings": outcome.detection.findings.len(),
+        "unusual": outcome.detection.unusual(),
+        "summary": outcome.detection.summary(),
+        "message": outcome.detection.summary(),
+    }))
+}
+
+fn veille_expect(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+    let data = action_payload(payload);
+    let date = data
+        .get("date")
+        .and_then(Value::as_str)
+        .and_then(absence::parse_date)
+        .ok_or((400, "date manquante ou invalide".to_owned()))?;
+    let course = data
+        .get("course")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((400, "cours manquant".to_owned()))?;
+    let start = data
+        .get("start")
+        .and_then(Value::as_str)
+        .ok_or((400, "heure manquante".to_owned()))?;
+    let start = checkmate_core::schedule::parse_time(start)
+        .map(|time| checkmate_core::schedule::time_text(time))
+        .map_err(|error| (400, error.0))?;
+    let note = data.get("note").and_then(Value::as_str);
+    let mut store = HistoryStore::open(&context.config.watcher.history_file);
+    let inserted = store
+        .expect(date, course, &start, note, Some(&veille::now_iso()))
+        .map_err(|error| (500, format!("historique non enregistré : {error}")))?;
+    Ok(json!({
+        "status": "ok",
+        "inserted": inserted,
+        "message": if inserted {
+            "Absence prévue ajoutée."
+        } else {
+            "Cette absence était déjà prévue."
+        },
+    }))
+}
+
+fn veille_unexpect(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+    let data = action_payload(payload);
+    let date = data
+        .get("date")
+        .and_then(Value::as_str)
+        .and_then(absence::parse_date)
+        .ok_or((400, "date manquante ou invalide".to_owned()))?;
+    let course = data
+        .get("course")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((400, "cours manquant".to_owned()))?;
+    let start = data
+        .get("start")
+        .and_then(Value::as_str)
+        .ok_or((400, "heure manquante".to_owned()))?;
+    let start = checkmate_core::schedule::parse_time(start)
+        .map(|time| checkmate_core::schedule::time_text(time))
+        .map_err(|error| (400, error.0))?;
+    let mut store = HistoryStore::open(&context.config.watcher.history_file);
+    let removed = store
+        .remove_expected(date, course, &start)
+        .map_err(|error| (500, format!("historique non enregistré : {error}")))?;
+    Ok(json!({
+        "status": "ok",
+        "removed": removed,
+        "message": if removed {
+            "Absence prévue retirée."
+        } else {
+            "Aucune absence prévue à retirer."
+        },
+    }))
+}
+
+fn veille_reset(context: &ActionContext) -> Result<Value, (u16, String)> {
+    let mut store = HistoryStore::open(&context.config.watcher.history_file);
+    store
+        .reset()
+        .map_err(|error| (500, format!("historique non enregistré : {error}")))?;
+    Ok(json!({
+        "status": "ok",
+        "message": "Historique de la veille effacé.",
+    }))
+}
+
+fn veille_save(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+    let data = action_payload(payload);
+    let value = data.get("veille").cloned().unwrap_or_else(|| data.clone());
+    let veille: checkmate_core::config::VeilleConfig = serde_json::from_value(value)
+        .map_err(|error| (400, format!("réglages de la veille invalides : {error}")))?;
+    config_io::save_veille(&context.config_path, &veille).map_err(|error| (500, error.0))?;
+    Ok(json!({
+        "status": "ok",
+        "message": "Réglages de la veille enregistrés. Un redémarrage peut être nécessaire.",
+    }))
 }
 
 fn check_update(context: &ActionContext) -> Result<Value, (u16, String)> {
