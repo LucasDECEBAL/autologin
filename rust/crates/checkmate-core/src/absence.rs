@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::macros::format_description;
-use time::{Date, Duration, Weekday};
+use time::{Date, Duration, PrimitiveDateTime, Time, Weekday};
 
 use crate::html;
 
@@ -644,6 +644,65 @@ pub fn parse_date(value: &str) -> Option<Date> {
     Date::parse(value.trim(), &format_description!("[year]-[month]-[day]")).ok()
 }
 
+/// Decision de planification du controle du soir.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CheckDecision {
+    /// La veille est desactivee.
+    Disabled,
+    /// Un controle est du pour cette date.
+    Check { date: Date },
+    /// Attendre le prochain controle.
+    Wait {
+        next: PrimitiveDateTime,
+        seconds: f64,
+    },
+}
+
+/// Decide s'il faut controler maintenant, et pour quelle date.
+///
+/// Le controle a lieu une fois par jour a `check_time`. Si l'application etait
+/// fermee le soir, le demarrage suivant rattrape la veille (une seule fois, la
+/// plus recente). Un controle deja fait aujourd'hui attend le lendemain.
+#[must_use]
+pub fn check_decision(
+    enabled: bool,
+    check_time: Time,
+    now: PrimitiveDateTime,
+    last_check_date: Option<Date>,
+) -> CheckDecision {
+    if !enabled {
+        return CheckDecision::Disabled;
+    }
+    let today = now.date();
+    if last_check_date.is_some_and(|last| last >= today) {
+        let next = PrimitiveDateTime::new(today + Duration::days(1), check_time);
+        return CheckDecision::Wait {
+            next,
+            seconds: seconds_until(next, now),
+        };
+    }
+    if now.time() >= check_time {
+        return CheckDecision::Check { date: today };
+    }
+    if let Some(last) = last_check_date
+        && last < today - Duration::days(1)
+    {
+        return CheckDecision::Check {
+            date: today - Duration::days(1),
+        };
+    }
+    let next = PrimitiveDateTime::new(today, check_time);
+    CheckDecision::Wait {
+        next,
+        seconds: seconds_until(next, now),
+    }
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn seconds_until(next: PrimitiveDateTime, now: PrimitiveDateTime) -> f64 {
+    ((next - now).whole_milliseconds() as f64 / 1000.0).max(1.0)
+}
+
 /// Attribut qui porte la liste des cours et absences du jour.
 pub const ABSENCES_MARKER: &str = "data-checkmate-absences-value";
 
@@ -1049,5 +1108,98 @@ mod tests {
     fn refuse_un_json_d_absences_invalide() {
         let page = r#"<div data-checkmate-absences-value="pas du json"></div>"#;
         assert!(parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).is_err());
+    }
+
+    fn moment(text: &str) -> PrimitiveDateTime {
+        let pattern = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+        PrimitiveDateTime::parse(text, &pattern).expect("instant")
+    }
+
+    fn check_time() -> Time {
+        Time::from_hms(19, 0, 0).expect("heure")
+    }
+
+    #[test]
+    fn planifie_le_controle_du_soir() {
+        assert_eq!(
+            check_decision(false, check_time(), moment("2026-12-09T19:00:00"), None),
+            CheckDecision::Disabled
+        );
+        assert!(matches!(
+            check_decision(true, check_time(), moment("2026-12-09T18:59:00"), None),
+            CheckDecision::Wait { .. }
+        ));
+        assert_eq!(
+            check_decision(true, check_time(), moment("2026-12-09T19:00:00"), None),
+            CheckDecision::Check {
+                date: date!(2026 - 12 - 09)
+            }
+        );
+    }
+
+    #[test]
+    fn rattrape_la_veille_une_seule_fois() {
+        assert_eq!(
+            check_decision(
+                true,
+                check_time(),
+                moment("2026-12-09T08:00:00"),
+                Some(date!(2026 - 12 - 09))
+            ),
+            CheckDecision::Wait {
+                next: moment("2026-12-10T19:00:00"),
+                seconds: 126_000.0
+            }
+        );
+        assert_eq!(
+            check_decision(
+                true,
+                check_time(),
+                moment("2026-12-09T08:00:00"),
+                Some(date!(2026 - 12 - 08))
+            ),
+            CheckDecision::Wait {
+                next: moment("2026-12-09T19:00:00"),
+                seconds: 39_600.0
+            }
+        );
+        assert_eq!(
+            check_decision(
+                true,
+                check_time(),
+                moment("2026-12-09T08:00:00"),
+                Some(date!(2026 - 12 - 07))
+            ),
+            CheckDecision::Check {
+                date: date!(2026 - 12 - 08)
+            }
+        );
+        assert_eq!(
+            check_decision(
+                true,
+                check_time(),
+                moment("2026-12-09T00:30:00"),
+                Some(date!(2026 - 12 - 06))
+            ),
+            CheckDecision::Check {
+                date: date!(2026 - 12 - 08)
+            }
+        );
+    }
+
+    #[test]
+    fn attend_le_lendemain_apres_un_controle() {
+        assert_eq!(
+            check_decision(
+                true,
+                check_time(),
+                moment("2026-12-09T20:00:00"),
+                Some(date!(2026 - 12 - 09))
+            ),
+            CheckDecision::Wait {
+                next: moment("2026-12-10T19:00:00"),
+                seconds: 82_800.0
+            }
+        );
     }
 }
