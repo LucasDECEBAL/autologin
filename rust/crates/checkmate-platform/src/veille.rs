@@ -4,10 +4,15 @@
 //! le fichier `history.json` et les notifications du bureau. Il est utilise par
 //! la commande `checkmate veille check` et par la boucle de surveillance.
 
-use std::path::Path;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
+use checkmate_browser::launch::{BrowserSession, LaunchOptions};
+use checkmate_browser::session;
 use checkmate_core::absence::{self, Detection, Lesson};
 use checkmate_core::config::Config;
+use serde_json::json;
 use time::Date;
 use time::macros::format_description;
 
@@ -77,6 +82,108 @@ pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, Stri
         notify_detection(&outcome.detection);
     }
     Ok(outcome)
+}
+
+/// Fichiers produits par une capture de la page d'absences.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureOutcome {
+    /// HTML enregistre.
+    pub html: PathBuf,
+    /// Metadonnees de la capture.
+    pub metadata: PathBuf,
+    /// URL de la page au moment de la capture.
+    pub url: String,
+}
+
+/// Ouvre un navigateur visible, laisse le mainteneur se connecter et capturer
+/// la page d'absences. La capture reste locale : elle peut contenir des donnees
+/// personnelles et ne doit jamais etre committee.
+pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, String> {
+    fs::create_dir_all(output).map_err(|error| {
+        format!(
+            "dossier de capture inutilisable ({}) : {error}",
+            output.display()
+        )
+    })?;
+    let executable = if let Some(configured) = &config.watcher.executable_path {
+        let path = PathBuf::from(configured);
+        if !path.is_file() {
+            return Err(format!("executable_path introuvable : {}", path.display()));
+        }
+        path
+    } else {
+        checkmate_browser::download::ensure(&crate::paths::default_chromium_dir())
+            .map_err(|error| error.0)?
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|error| format!("moteur asynchrone indisponible : {error}"))?;
+    runtime.block_on(async {
+        let browser = BrowserSession::open(&LaunchOptions {
+            executable,
+            profile_dir: config.watcher.profile_dir.clone(),
+            headless: false,
+        })
+        .await
+        .map_err(|error| error.0)?;
+        let page = &browser.page;
+        session::navigate(page, &config.cesar.login_url())
+            .await
+            .map_err(|error| error.0)?;
+        println!(
+            "Connecte-toi à CESAR, ouvre la page des présences et absences, puis appuie sur Entrée ici."
+        );
+        println!(
+            "La capture peut contenir des données personnelles : ne la commite jamais."
+        );
+        io::stdout().flush().ok();
+        tokio::task::spawn_blocking(|| {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line).map(|_| ())
+        })
+        .await
+        .map_err(|error| format!("attente du terminal interrompue : {error}"))?
+        .map_err(|error| format!("lecture du terminal impossible : {error}"))?;
+        let value = session::evaluate(
+            page,
+            "function() { return document.documentElement.outerHTML; }",
+            Vec::new(),
+        )
+        .await
+        .map_err(|error| error.0)?;
+        let html = value
+            .as_str()
+            .ok_or_else(|| "page CESAR vide, rien n'a été capturé".to_owned())?;
+        let url = session::current_url(page).await;
+        let html_path = output.join("absences.html");
+        let metadata_path = output.join("capture.json");
+        fs::write(&html_path, html).map_err(|error| {
+            format!("écriture de la capture impossible ({}) : {error}", html_path.display())
+        })?;
+        let metadata = json!({
+            "url": url,
+            "captured_at": now_iso(),
+            "marker": config.veille.absences_marker,
+        });
+        fs::write(
+            &metadata_path,
+            serde_json::to_string_pretty(&metadata).unwrap_or_default(),
+        )
+        .map_err(|error| {
+            format!(
+                "écriture des métadonnées impossible ({}) : {error}",
+                metadata_path.display()
+            )
+        })?;
+        browser.close().await;
+        Ok(CaptureOutcome {
+            html: html_path,
+            metadata: metadata_path,
+            url,
+        })
+    })
 }
 
 /// Envoie la notification de resume avec l'action d'ouverture de la veille.
