@@ -5,6 +5,7 @@
 //! `setup` sont decrits ici.
 //! embarque, reserve aux mainteneurs.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use checkmate_core::absence::{self, Detection, Lesson};
@@ -170,6 +171,10 @@ pub enum VeilleCommand {
     On(VeilleToggleArgs),
     /// Desactive la veille
     Off(VeilleToggleArgs),
+    /// Capture la page d'absences CESAR pour le spike
+    Capture(VeilleCaptureArgs),
+    /// Lit un HTML de page d'absences deja capture
+    Inspect(VeilleInspectArgs),
 }
 
 /// `checkmate veille check`.
@@ -275,6 +280,31 @@ pub struct VeilleToggleArgs {
     /// Fichier de configuration TOML
     #[arg(long, value_name = "FICHIER")]
     pub config: Option<PathBuf>,
+}
+
+/// `checkmate veille capture`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleCaptureArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Dossier de sortie de la capture
+    #[arg(long, value_name = "DOSSIER", default_value = "captures/absences")]
+    pub output: PathBuf,
+}
+
+/// `checkmate veille inspect`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleInspectArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// HTML de la page d'absences capturee
+    #[arg(long, value_name = "FICHIER")]
+    pub html: PathBuf,
+    /// Date des cours (AAAA-MM-JJ, defaut : aujourd'hui)
+    #[arg(long, value_name = "DATE")]
+    pub date: Option<String>,
 }
 
 /// Analyse les arguments et rend le code de sortie.
@@ -531,6 +561,8 @@ fn veille_command(args: &VeilleArgs) -> i32 {
         VeilleCommand::Reset(args) => veille_reset(args),
         VeilleCommand::On(args) => veille_toggle(args, true),
         VeilleCommand::Off(args) => veille_toggle(args, false),
+        VeilleCommand::Capture(args) => veille_capture(args),
+        VeilleCommand::Inspect(args) => veille_inspect(args),
     }
 }
 
@@ -778,6 +810,91 @@ fn veille_toggle(args: &VeilleToggleArgs, enabled: bool) -> i32 {
     }
 }
 
+fn veille_capture(args: &VeilleCaptureArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    match veille::capture_page(&config, &args.output) {
+        Ok(outcome) => {
+            println!("capture : {}", outcome.html.display());
+            println!("metadonnees : {}", outcome.metadata.display());
+            println!("url : {}", outcome.url);
+            println!(
+                "Ne commite jamais cette capture : elle peut contenir des donnees personnelles."
+            );
+            println!(
+                "Verifie la lecture avec : checkmate veille inspect --html {}",
+                outcome.html.display()
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("capture impossible : {error}");
+            1
+        }
+    }
+}
+
+fn veille_inspect(args: &VeilleInspectArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    let day = match veille_date(args.date.as_deref()) {
+        Ok(day) => day,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    let html = match fs::read_to_string(&args.html) {
+        Ok(html) => html,
+        Err(error) => {
+            eprintln!("lecture impossible ({}): {error}", args.html.display());
+            return 1;
+        }
+    };
+    match absence::parse_absences(&html, day, &config.veille.absences_marker) {
+        Ok(lessons) => {
+            println!(
+                "{} cours lus le {} avec le marqueur {}",
+                lessons.len(),
+                absence::date_key(day),
+                config.veille.absences_marker
+            );
+            for lesson in lessons {
+                println!(
+                    "  {} - {}  {}  {}  [{}]",
+                    lesson.start,
+                    lesson.end,
+                    lesson.course,
+                    lesson.room.as_deref().unwrap_or(""),
+                    lesson.status.as_str()
+                );
+            }
+            0
+        }
+        Err(error) => {
+            eprintln!("lecture impossible : {error}");
+            eprintln!(
+                "La page ne correspond pas au marqueur [veille] absences_marker = {}.",
+                config.veille.absences_marker
+            );
+            eprintln!("Garde le HTML hors du depot et transmets-le pour adapter le lecteur.");
+            1
+        }
+    }
+}
+
 fn print_detection(detection: &Detection) {
     println!("veille : {}", absence::date_key(detection.date));
     println!(
@@ -964,6 +1081,26 @@ mod tests {
                     assert_eq!(expect.date, "2026-12-10");
                     assert_eq!(expect.course, "Histoire");
                     assert_eq!(expect.start, "14:00");
+                }
+                other => panic!("commande de veille inattendue : {other:?}"),
+            },
+            other => panic!("commande inattendue : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn analyse_la_capture_de_la_veille() {
+        let cli = Cli::parse_from([
+            "checkmate",
+            "veille",
+            "capture",
+            "--output",
+            "captures/absences",
+        ]);
+        match cli.command {
+            Some(Command::Veille(args)) => match args.command {
+                VeilleCommand::Capture(capture) => {
+                    assert_eq!(capture.output, PathBuf::from("captures/absences"));
                 }
                 other => panic!("commande de veille inattendue : {other:?}"),
             },
