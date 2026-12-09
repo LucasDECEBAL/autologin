@@ -15,16 +15,48 @@ Identifiants par defaut : `demo` / `demo`.
 |-----|------|
 | `/connexion` | formulaire de connexion, cookie de session |
 | `/` | tableau de bord, bouton d'emargement affiche seulement si ouvert |
-| `/admin` | ouvrir, fermer, reinitialiser l'emargement |
+| `/absences` | presences et absences du jour, avec le marqueur de la veille |
+| `/admin` | ouvrir, fermer, reinitialiser l'emargement et simuler des absences |
 | `/api/state` | etat courant en JSON |
+| `/api/absences?date=AAAA-MM-JJ` | cours et absences d'une journee en JSON |
 | `POST /api/attendance/open` | ouvre une session d'emargement |
 | `POST /api/attendance/close` | ferme l'emargement |
 | `POST /api/attendance/reset` | remet tout a zero |
+| `POST /api/absences` | remplace les cours d'une journee `{date, lessons}` |
+| `POST /api/absences/reset` | retire les journees simulees |
+| `POST /api/absences/scenario` | applique `normal`, `alert` ou `absent` |
 | `POST /api/signature` | enregistre la signature `{points: [...]}` |
 
 Le bouton est rendu cote serveur : un onglet deja ouvert ne le voit apparaitre
 qu'apres un rafraichissement, exactement comme sur le vrai CESAR. C'est ce que
 le watcher teste en rechargeant la page a chaque cycle.
+
+## Veille du soir
+
+`/absences` sert la journee demandee avec `?date=AAAA-MM-JJ` et expose un
+marqueur HTML `data-checkmate-absences-value`. Sa valeur est une liste JSON de
+cours :
+
+```json
+[
+  {
+    "date": "2026-12-09",
+    "start": "10:00",
+    "end": "11:00",
+    "course": "Anglais",
+    "room": "A04",
+    "status": "absent"
+  }
+]
+```
+
+Les statuts sont `present`, `absent`, `cancelled` et `not_open`. Le dernier
+represente un emargement jamais ouvert : ce n'est pas une absence. Les boutons
+de `/admin` appliquent une journee `normal`, `alert` ou `absent`, et
+`POST /api/absences` permet aux tests d'ecrire une journee precise.
+
+Le nom du marqueur reste configurable dans `[veille] absences_marker` : il sera
+ajuste apres la capture de la vraie page CESAR.
 
 ## Servir un scenario capture
 

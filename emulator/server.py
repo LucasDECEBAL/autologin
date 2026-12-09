@@ -26,6 +26,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -68,6 +69,7 @@ class Emulator:
     def _init_state(self) -> None:
         self.lock = threading.Lock()
         self.state = AttendanceState()
+        self.absences: dict[str, list[dict]] = {}
 
     def _reset_attendance_state(self) -> None:
         self.state.open = True
@@ -125,6 +127,30 @@ class Emulator:
                 "signed_at": self.state.signed_at,
                 "opened_at": self.state.opened_at,
             }
+
+    def absences_for(self, day: str) -> list[dict]:
+        with self.lock:
+            lessons = self.absences.get(day)
+            if lessons is None:
+                return default_absences(day)
+            return [dict(lesson) for lesson in lessons]
+
+    def set_absences(self, day: str, lessons: list[dict]) -> list[dict]:
+        cleaned = [clean_lesson(day, lesson) for lesson in lessons]
+        with self.lock:
+            self.absences[day] = cleaned
+        return [dict(lesson) for lesson in cleaned]
+
+    def reset_absences(self) -> None:
+        with self.lock:
+            self.absences = {}
+
+    def set_absence_scenario(self, name: str) -> list[dict]:
+        day = datetime.now().date().isoformat()
+        lessons = absence_scenario(day, name)
+        with self.lock:
+            self.absences[day] = lessons
+        return [dict(lesson) for lesson in lessons]
 
 
 EMULATOR: Emulator | None = None
@@ -430,6 +456,187 @@ def calendar_markup() -> str:
     )
 
 
+ABSENCES_MARKER = "data-checkmate-absences-value"
+ABSENCE_STATUSES = {"present", "absent", "cancelled", "not_open", "unknown"}
+
+
+def clean_lesson(day: str, lesson: object) -> dict:
+    if not isinstance(lesson, dict):
+        lesson = {}
+    status = str(lesson.get("status") or "unknown").strip().lower()
+    if status not in ABSENCE_STATUSES:
+        status = "unknown"
+    return {
+        "date": str(lesson.get("date") or day),
+        "start": str(lesson.get("start") or ""),
+        "end": str(lesson.get("end") or ""),
+        "course": str(lesson.get("course") or "Cours"),
+        "room": str(lesson.get("room") or ""),
+        "status": status,
+    }
+
+
+def default_absences(day: str) -> list[dict]:
+    """Journee sans anomalie : rien a signaler."""
+    return [
+        {
+            "date": day,
+            "start": "08:30",
+            "end": "09:30",
+            "course": "Mathématiques",
+            "room": "B12",
+            "status": "present",
+        },
+        {
+            "date": day,
+            "start": "10:00",
+            "end": "11:00",
+            "course": "Anglais",
+            "room": "A04",
+            "status": "present",
+        },
+        {
+            "date": day,
+            "start": "14:00",
+            "end": "15:00",
+            "course": "Histoire",
+            "room": "C21",
+            "status": "cancelled",
+        },
+        {
+            "date": day,
+            "start": "16:00",
+            "end": "17:00",
+            "course": "Sport",
+            "room": "Gymnase",
+            "status": "not_open",
+        },
+    ]
+
+
+def absence_scenario(day: str, name: str) -> list[dict]:
+    if name == "normal":
+        return default_absences(day)
+    if name == "alert":
+        return [
+            {
+                "date": day,
+                "start": "08:30",
+                "end": "09:30",
+                "course": "Mathématiques",
+                "room": "B12",
+                "status": "present",
+            },
+            {
+                "date": day,
+                "start": "10:00",
+                "end": "11:00",
+                "course": "Anglais",
+                "room": "A04",
+                "status": "absent",
+            },
+            {
+                "date": day,
+                "start": "14:00",
+                "end": "15:00",
+                "course": "Histoire",
+                "room": "C21",
+                "status": "absent",
+            },
+            {
+                "date": day,
+                "start": "16:00",
+                "end": "17:00",
+                "course": "Sport",
+                "room": "Gymnase",
+                "status": "cancelled",
+            },
+            {
+                "date": day,
+                "start": "17:00",
+                "end": "18:00",
+                "course": "Espagnol",
+                "room": "A12",
+                "status": "present",
+            },
+        ]
+    if name == "absent":
+        return [
+            {**lesson, "status": "absent"}
+            for lesson in default_absences(day)
+            if lesson["status"] != "cancelled"
+        ]
+    raise ValueError(f"scenario d'absences inconnu : {name}")
+
+
+ABSENCES_STYLE = """
+  .absences-table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+  .absences-table th, .absences-table td {
+    text-align: left; padding: 11px 8px; border-bottom: 1px solid #334155;
+    font-size: 14px;
+  }
+  .absences-table th { color: #94a3b8; font-weight: 600; }
+  .absences-table td.num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #94a3b8; white-space: nowrap;
+  }
+  .st {
+    display: inline-block; padding: 4px 9px; border-radius: 999px;
+    font-size: 12px; font-weight: 700;
+  }
+  .st.present { background: #14532d; color: #bbf7d0; }
+  .st.absent { background: #450a0a; color: #fecaca; }
+  .st.cancelled { background: #334155; color: #cbd5e1; }
+  .st.not_open { background: #422006; color: #fde68a; }
+  .st.unknown { background: #312e81; color: #c7d2fe; }
+"""
+
+ABSENCE_LABELS = {
+    "present": "Présent",
+    "absent": "Absent",
+    "cancelled": "Annulé",
+    "not_open": "Émargement non ouvert",
+    "unknown": "Inconnu",
+}
+
+
+def render_absences(day: str, lessons: list[dict]) -> bytes:
+    rows = []
+    for lesson in lessons:
+        status = lesson.get("status", "unknown")
+        rows.append(
+            "<tr>"
+            f'<td class="num">{escape(str(lesson.get("start", "")))}'
+            f'-{escape(str(lesson.get("end", "")))}</td>'
+            f"<td>{escape(str(lesson.get('course', '')))}</td>"
+            f"<td>{escape(str(lesson.get('room', '')))}</td>"
+            f'<td><span class="st {escape(status)}">'
+            f"{escape(ABSENCE_LABELS.get(status, ABSENCE_LABELS['unknown']))}"
+            "</span></td>"
+            "</tr>"
+        )
+    payload = escape(json.dumps(lessons, ensure_ascii=False), quote=True)
+    body = f"""
+<header>
+  <h1>CESAR Emineo</h1>
+  <nav><a href="/">Tableau de bord</a><a href="/admin">Administration</a><a
+  href="/connexion?logout=1">Deconnexion</a></nav>
+</header>
+<main>
+  <div class="card">
+    <h2 style="margin-top:0">Présences et absences</h2>
+    <p class="muted">Journée du {escape(day)}.</p>
+    <table class="absences-table">
+      <thead><tr><th>Horaire</th><th>Cours</th><th>Salle</th><th>Statut</th></tr></thead>
+      <tbody>{''.join(rows)}</tbody>
+    </table>
+  </div>
+  <div hidden {ABSENCES_MARKER}="{payload}"></div>
+</main>
+"""
+    return render_page("CESAR - absences", body, style=ABSENCES_STYLE)
+
+
 OPEN_MODAL = """
 <div id="modal">
   <div class="dialog">
@@ -557,10 +764,30 @@ ADMIN_BODY = """
       Le watcher doit rafraichir la page pour voir le bouton.
     </p>
   </div>
+  <div class="card" style="margin-top:18px">
+    <h2 style="margin-top:0">Absences du jour</h2>
+    <p class="muted">Simule une journee pour tester la veille du soir.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:18px">
+      <button class="success" onclick="absenceScenario('normal')">Journee
+      normale</button>
+      <button class="danger" onclick="absenceScenario('alert')">Journee avec
+      absences</button>
+      <button class="ghost" onclick="location.href='/absences'">Voir la page
+      absences</button>
+    </div>
+  </div>
 </main>
 <script>
   async function action(name) {{
     await fetch('/api/attendance/' + name, {{ method: 'POST' }});
+    location.reload();
+  }}
+  async function absenceScenario(name) {{
+    await fetch('/api/absences/scenario', {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ name }})
+    }});
     location.reload();
   }}
 </script>
@@ -666,7 +893,7 @@ class Handler(BaseHTTPRequestHandler):
         self._route_get(parsed.path, parse_qs(parsed.query))
 
     def _route_get(self, path: str, query: dict) -> None:
-        if self._route_public(path):
+        if self._route_public(path, query):
             return
         if self._route_page(path, query):
             return
@@ -682,14 +909,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             self._serve_dashboard()
             return True
+        if path == "/absences":
+            self._serve_absences(query)
+            return True
         if path == "/upload/cvec" and CESAR_HTTP in self.emulator.variants:
             self._serve_cvec()
             return True
         return False
 
-    def _route_public(self, path: str) -> bool:
+    def _route_public(self, path: str, query: dict) -> bool:
         if path == "/api/state":
             self.send_json(self.emulator.as_dict())
+            return True
+        if path == "/api/absences":
+            day = (query.get("date") or [datetime.now().date().isoformat()])[0]
+            self.send_json(
+                {"date": day, "lessons": self.emulator.absences_for(day)}
+            )
             return True
         if path == "/favicon.ico":
             self.send_response(204)
@@ -735,6 +971,13 @@ class Handler(BaseHTTPRequestHandler):
             )
         return page
 
+    def _serve_absences(self, query: dict) -> None:
+        if not self.is_authenticated():
+            self.redirect("/connexion")
+            return
+        day = (query.get("date") or [datetime.now().date().isoformat()])[0]
+        self.send_html(render_absences(day, self.emulator.absences_for(day)))
+
     def _serve_asset(self, path: str) -> None:
         asset = scenario_asset(path)
         if asset is not None:
@@ -750,6 +993,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._post_cvec()
         if path == "/api/signature":
             return self._post_signature()
+        if path == "/api/absences":
+            return self._post_absences()
+        if path == "/api/absences/reset":
+            return self._post_absences_reset()
+        if path == "/api/absences/scenario":
+            return self._post_absences_scenario()
         if path.startswith("/api/attendance/"):
             return self._post_attendance(path)
         self.send_json({"error": "route inconnue"}, status=404)
@@ -819,6 +1068,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(
             {"success": ok, "message": message},
             status=200 if ok else 409,
+        )
+
+    def _post_absences(self) -> None:
+        payload = self.read_json()
+        if payload is None:
+            self._reject(400, "Corps JSON invalide.")
+            return
+        day = str(payload.get("date") or datetime.now().date().isoformat())
+        lessons = payload.get("lessons")
+        if not isinstance(lessons, list):
+            self._reject(400, "lessons doit être une liste.")
+            return
+        cleaned = self.emulator.set_absences(day, lessons)
+        self.send_json({"ok": True, "date": day, "lessons": cleaned})
+
+    def _post_absences_reset(self) -> None:
+        self.emulator.reset_absences()
+        self.send_json({"ok": True, "date": datetime.now().date().isoformat()})
+
+    def _post_absences_scenario(self) -> None:
+        payload = self.read_json()
+        if payload is None:
+            self._reject(400, "Corps JSON invalide.")
+            return
+        name = str(payload.get("name") or "normal")
+        try:
+            lessons = self.emulator.set_absence_scenario(name)
+        except ValueError as error:
+            self._reject(400, str(error))
+            return
+        self.send_json(
+            {
+                "ok": True,
+                "date": datetime.now().date().isoformat(),
+                "lessons": lessons,
+            }
         )
 
     def _reject(self, status: int, message: str) -> None:
