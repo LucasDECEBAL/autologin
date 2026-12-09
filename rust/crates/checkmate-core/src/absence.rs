@@ -8,10 +8,11 @@
 
 use std::collections::BTreeMap;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::macros::format_description;
-use time::{Date, Duration, PrimitiveDateTime, Time, Weekday};
+use time::{Date, Duration, Month, PrimitiveDateTime, Time, Weekday};
 
 use crate::html;
 
@@ -40,6 +41,8 @@ pub enum LessonStatus {
     Present,
     /// Absence enregistree par CESAR.
     Absent,
+    /// Absence enregistree mais justifiee par l'etudiant.
+    Justified,
     /// Cours annule par l'etablissement.
     Cancelled,
     /// Emargement jamais ouvert : ce n'est pas une absence.
@@ -56,6 +59,7 @@ impl LessonStatus {
         match self {
             Self::Present => "present",
             Self::Absent => "absent",
+            Self::Justified => "justified",
             Self::Cancelled => "cancelled",
             Self::NotOpen => "not_open",
             Self::Unknown => "unknown",
@@ -509,7 +513,7 @@ pub fn detect(history: &History, date: Date, config: DetectionConfig) -> Detecti
             LessonStatus::Absent => absences.push(lesson),
             LessonStatus::Cancelled => cancelled += 1,
             LessonStatus::NotOpen => not_open += 1,
-            LessonStatus::Present | LessonStatus::Unknown => {}
+            LessonStatus::Justified | LessonStatus::Present | LessonStatus::Unknown => {}
         }
     }
 
@@ -651,6 +655,59 @@ fn reference_for_lesson(reference: &[(Date, &DayRecord)], lesson: &Lesson) -> (u
     (seen, present)
 }
 
+/// Fusionne les cours du calendrier avec les absences du tableau CESAR.
+///
+/// Le calendrier donne les cours attendus et le statut de la ligne de
+/// l'etudiant. Le tableau d'absences est prioritaire lorsqu'il connait le meme
+/// cours : une absence justifiee remplace une presence ou un emargement non
+/// ouvert. Les cours du calendrier sans timestamp exploitable sont ignores.
+#[must_use]
+pub fn merge_lessons(day: Vec<Lesson>, absences: Vec<Lesson>) -> Vec<Lesson> {
+    let mut merged = day;
+    for absence in absences {
+        if let Some(existing) = merged
+            .iter_mut()
+            .find(|lesson| same_lesson(lesson, &absence))
+        {
+            if !absence.start.is_empty() {
+                existing.start.clone_from(&absence.start);
+            }
+            if !absence.end.is_empty() {
+                existing.end.clone_from(&absence.end);
+            }
+            if absence.room.is_some() {
+                existing.room.clone_from(&absence.room);
+            }
+            if !absence.course.is_empty() {
+                existing.course.clone_from(&absence.course);
+            }
+            existing.status = absence.status;
+        } else {
+            merged.push(absence);
+        }
+    }
+    merged.sort_by(|left, right| {
+        left.start
+            .cmp(&right.start)
+            .then_with(|| left.course.cmp(&right.course))
+    });
+    merged
+}
+
+fn same_lesson(left: &Lesson, right: &Lesson) -> bool {
+    let time_matches = left.start == right.start || left.start.is_empty() || right.start.is_empty();
+    time_matches && course_base(&left.course) == course_base(&right.course)
+}
+
+fn course_base(course: &str) -> String {
+    let trimmed = course.trim();
+    let base = trimmed
+        .split_once('[')
+        .map_or(trimmed, |(base, _)| base)
+        .trim();
+    normalize_course(base)
+}
+
 /// Normalise un libelle de cours.
 #[must_use]
 pub fn normalize_course(value: &str) -> String {
@@ -664,13 +721,13 @@ pub fn normalize_course(value: &str) -> String {
 /// Cle stable d'un cours : libelle normalise et heure de debut.
 #[must_use]
 pub fn course_key(course: &str, start: &str) -> String {
-    format!("{}|{}", normalize_course(course), start.trim())
+    format!("{}|{}", course_base(course), start.trim())
 }
 
 /// Cle stable d'une absence prevue.
 #[must_use]
 pub fn expected_key(date: &str, course: &str, start: &str) -> String {
-    format!("{date}|{}|{}", normalize_course(course), start.trim())
+    format!("{date}|{}|{}", course_base(course), start.trim())
 }
 
 /// Date ISO `AAAA-MM-JJ`.
@@ -752,19 +809,29 @@ pub const ABSENCES_MARKER: &str = "data-checkmate-absences-value";
 ///
 /// Le marqueur est configurable pour permettre d'adapter la lecture apres une
 /// capture du vrai site sans modifier le code. Le JSON accepte soit une liste
-/// de cours, soit un objet qui contient une cle `lessons`.
+/// de cours, soit un objet qui contient une cle `lessons`. Si le marqueur est
+/// absent, la page reelle est lue comme un tableau dont les en-tetes sont
+/// `Date de séance`, `Matière` et `Statut justificatif`.
 pub fn parse_absences(page: &str, date: Date, marker: &str) -> Result<Vec<Lesson>, String> {
     let marker = if marker.trim().is_empty() {
         ABSENCES_MARKER
     } else {
         marker.trim()
     };
-    let payload = html::elements(page)
+    if let Some(payload) = html::elements(page)
         .into_iter()
         .find_map(|element| element.attributes.get(marker).cloned())
-        .ok_or_else(|| format!("marqueur d'absences CESAR absent : {marker}"))?;
+    {
+        return parse_absences_payload(&payload, date);
+    }
+    parse_absence_table(page, date).ok_or_else(|| {
+        format!("marqueur d'absences CESAR absent et tableau d'absences introuvable : {marker}")
+    })
+}
+
+fn parse_absences_payload(payload: &str, date: Date) -> Result<Vec<Lesson>, String> {
     let value: Value =
-        serde_json::from_str(&payload).map_err(|_| "liste d'absences CESAR invalide".to_owned())?;
+        serde_json::from_str(payload).map_err(|_| "liste d'absences CESAR invalide".to_owned())?;
     let items = match value {
         Value::Array(items) => items,
         Value::Object(mut object) => match object.remove("lessons") {
@@ -813,6 +880,133 @@ pub fn parse_absences(page: &str, date: Date, marker: &str) -> Result<Vec<Lesson
     Ok(lessons)
 }
 
+fn parse_absence_table(page: &str, date: Date) -> Option<Vec<Lesson>> {
+    let table_re = Regex::new(r"(?is)<table\b[^>]*>(.*?)</table>").ok()?;
+    let row_re = Regex::new(r"(?is)<tr\b[^>]*>(.*?)</tr>").ok()?;
+    let cell_re = Regex::new(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>").ok()?;
+    let tag_re = Regex::new(r"(?is)<[^>]+>").ok()?;
+    for table in table_re.captures_iter(page) {
+        let Some(body) = table.get(1) else {
+            continue;
+        };
+        let rows = row_re
+            .captures_iter(body.as_str())
+            .map(|row| {
+                cell_re
+                    .captures_iter(row.get(1).map_or("", |capture| capture.as_str()))
+                    .map(|cell| {
+                        clean_table_cell(
+                            cell.get(1).map_or("", |capture| capture.as_str()),
+                            &tag_re,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let Some(header_index) = rows.iter().position(|cells| {
+            let joined = cells.join(" ").to_lowercase();
+            joined.contains("date de séance") || joined.contains("date de seance")
+        }) else {
+            continue;
+        };
+        let headers = &rows[header_index];
+        let column = |needle: &str| {
+            headers
+                .iter()
+                .position(|cell| cell.to_lowercase().contains(needle))
+        };
+        let Some(date_index) = column("date de séance").or_else(|| column("date de seance"))
+        else {
+            continue;
+        };
+        let Some(course_index) = column("matière").or_else(|| column("matiere")) else {
+            continue;
+        };
+        let nature_index = column("nature");
+        let status_index = column("statut");
+        let mut lessons = Vec::new();
+        for cells in rows.iter().skip(header_index + 1) {
+            if cells.is_empty() {
+                continue;
+            }
+            let Some((lesson_date, start, end)) =
+                parse_table_date(cells.get(date_index).map_or("", String::as_str))
+            else {
+                continue;
+            };
+            if lesson_date != date {
+                continue;
+            }
+            if let Some(nature) = nature_index.and_then(|index| cells.get(index)) {
+                let nature = nature.to_lowercase();
+                if !nature.is_empty() && !nature.contains("absence") {
+                    continue;
+                }
+            }
+            let course = cells
+                .get(course_index)
+                .map_or("", String::as_str)
+                .trim()
+                .to_owned();
+            if course.is_empty() {
+                continue;
+            }
+            let status = status_index
+                .and_then(|index| cells.get(index))
+                .map_or("", String::as_str)
+                .to_lowercase();
+            let status = if status.contains("non justifi") {
+                LessonStatus::Absent
+            } else if status.contains("justifi") {
+                LessonStatus::Justified
+            } else {
+                LessonStatus::Absent
+            };
+            lessons.push(Lesson {
+                start,
+                end,
+                course,
+                room: None,
+                status,
+            });
+        }
+        lessons.sort_by(|left, right| left.start.cmp(&right.start));
+        return Some(lessons);
+    }
+    None
+}
+
+fn clean_table_cell(html: &str, tag_re: &Regex) -> String {
+    let text = tag_re.replace_all(html, " ");
+    html::unescape_entities(&text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn parse_table_date(text: &str) -> Option<(Date, String, String)> {
+    let regex =
+        Regex::new(r"(\d{1,2})/(\d{1,2})/(\d{4})\s+(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})")
+            .ok()?;
+    let capture = regex.captures(text)?;
+    let day = capture.get(1)?.as_str().parse::<u8>().ok()?;
+    let month = Month::try_from(capture.get(2)?.as_str().parse::<u8>().ok()?).ok()?;
+    let year = capture.get(3)?.as_str().parse::<i32>().ok()?;
+    let start_hour = capture.get(4)?.as_str().parse::<u8>().ok()?;
+    let start_minute = capture.get(5)?.as_str().parse::<u8>().ok()?;
+    let end_hour = capture.get(6)?.as_str().parse::<u8>().ok()?;
+    let end_minute = capture.get(7)?.as_str().parse::<u8>().ok()?;
+    if start_hour > 23 || start_minute > 59 || end_hour > 23 || end_minute > 59 {
+        return None;
+    }
+    let date = Date::from_calendar_date(year, month, day).ok()?;
+    Some((
+        date,
+        format!("{start_hour:02}:{start_minute:02}"),
+        format!("{end_hour:02}:{end_minute:02}"),
+    ))
+}
+
 fn text_field(object: &serde_json::Map<String, Value>, key: &str) -> String {
     object
         .get(key)
@@ -826,6 +1020,7 @@ fn lesson_status(object: &serde_json::Map<String, Value>) -> LessonStatus {
         return match status.trim().to_lowercase().as_str() {
             "present" | "presence" | "signed" | "signe" => LessonStatus::Present,
             "absent" | "absence" => LessonStatus::Absent,
+            "justified" | "justifie" | "justifiee" | "justifiée" => LessonStatus::Justified,
             "cancelled" | "canceled" | "annule" | "annulee" => LessonStatus::Cancelled,
             "not_open" | "not-open" | "non_ouvert" | "non-ouvert" => LessonStatus::NotOpen,
             _ => LessonStatus::Unknown,
@@ -1123,6 +1318,33 @@ mod tests {
     }
 
     #[test]
+    fn lit_le_tableau_reel_des_absences() {
+        let page = r#"<table id="studentsList" class="table table-borderless mt-2 align-middle" data-controller="student--checkbox-list">
+            <thead><tr><th></th><th>Date de séance</th><th>Nature</th><th>Durée</th><th>Matière</th><th>Statut justificatif</th><th>Actions</th></tr></thead>
+            <tbody>
+              <tr class="border-top"><td></td><td><a href="/mes-cours/x/seances/y/emargement">04/12/2026 13:30 - 16:30</a></td><td>Absence</td><td>03h00</td><td>E22 ANGLAIS [B2]</td><td>Absence justifiée</td><td></td></tr>
+              <tr class="border-bottom"></tr>
+              <tr class="border-top"><td></td><td>09/12/2026 09:00 - 12:00</td><td>Absence</td><td>03h00</td><td>E194 MATHS [B2]</td><td>Absence non justifiée</td><td></td></tr>
+              <tr class="border-bottom"></tr>
+            </tbody>
+        </table>"#;
+        let justified =
+            parse_absences(page, date!(2026 - 12 - 04), ABSENCES_MARKER).expect("tableau");
+        assert_eq!(justified.len(), 1);
+        assert_eq!(justified[0].course, "E22 ANGLAIS [B2]");
+        assert_eq!(justified[0].start, "13:30");
+        assert_eq!(justified[0].status, LessonStatus::Justified);
+        assert!(!justified[0].is_absence());
+        let unjustified =
+            parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).expect("tableau");
+        assert_eq!(unjustified.len(), 1);
+        assert_eq!(unjustified[0].status, LessonStatus::Absent);
+        assert!(unjustified[0].is_absence());
+        let empty = parse_absences(page, date!(2026 - 12 - 10), ABSENCES_MARKER).expect("tableau");
+        assert_eq!(empty, Vec::<Lesson>::new());
+    }
+
+    #[test]
     fn accepte_un_objet_avec_lessons() {
         let page = r#"<div data-checkmate-absences-value="{&quot;date&quot;:&quot;2026-12-09&quot;,&quot;lessons&quot;:[{&quot;start&quot;:&quot;14:00&quot;,&quot;end&quot;:&quot;15:00&quot;,&quot;course&quot;:&quot;Histoire&quot;,&quot;absent&quot;:true}]}"></div>"#;
         let lessons = parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).expect("page");
@@ -1149,6 +1371,20 @@ mod tests {
     fn refuse_un_json_d_absences_invalide() {
         let page = r#"<div data-checkmate-absences-value="pas du json"></div>"#;
         assert!(parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).is_err());
+    }
+
+    #[test]
+    fn fusionne_le_calendrier_et_les_absences() {
+        let day = vec![
+            lesson("E194 MATHS", "09:00", LessonStatus::Present),
+            lesson("E14 WINDOWS SERVER", "13:30", LessonStatus::NotOpen),
+        ];
+        let absences = vec![lesson("E194 MATHS [B2]", "09:00", LessonStatus::Justified)];
+        let merged = merge_lessons(day, absences);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].course, "E194 MATHS [B2]");
+        assert_eq!(merged[0].status, LessonStatus::Justified);
+        assert_eq!(merged[1].status, LessonStatus::NotOpen);
     }
 
     fn moment(text: &str) -> PrimitiveDateTime {
