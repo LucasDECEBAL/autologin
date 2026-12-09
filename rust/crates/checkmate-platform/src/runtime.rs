@@ -86,7 +86,7 @@ impl PrimitiveMoment {
     }
 }
 
-/// Construit l'instantane compatible `status_data.build_snapshot`.
+/// Construit l'instantane compatible `status_fields.build_snapshot`.
 #[must_use]
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
@@ -557,6 +557,7 @@ fn serve(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
     let action = payload["action"].as_str().unwrap_or_default();
     match action {
@@ -667,13 +668,13 @@ fn action_payload(payload: &Value) -> &Value {
 }
 
 fn veille_check(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
-    let data = action_payload(payload);
-    let date = data
+    let fields = action_payload(payload);
+    let date = fields
         .get("date")
         .and_then(Value::as_str)
         .and_then(absence::parse_date)
         .unwrap_or_else(veille::today);
-    let dry_run = data
+    let dry_run = fields
         .get("dry_run")
         .and_then(Value::as_bool)
         .unwrap_or(false);
@@ -692,25 +693,25 @@ fn veille_check(context: &ActionContext, payload: &Value) -> Result<Value, (u16,
 }
 
 fn veille_expect(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
-    let data = action_payload(payload);
-    let date = data
+    let fields = action_payload(payload);
+    let date = fields
         .get("date")
         .and_then(Value::as_str)
         .and_then(absence::parse_date)
         .ok_or((400, "date manquante ou invalide".to_owned()))?;
-    let course = data
+    let course = fields
         .get("course")
         .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .ok_or((400, "cours manquant".to_owned()))?;
-    let start = data
+    let start = fields
         .get("start")
         .and_then(Value::as_str)
         .ok_or((400, "heure manquante".to_owned()))?;
     let start = checkmate_core::schedule::parse_time(start)
-        .map(|time| checkmate_core::schedule::time_text(time))
+        .map(checkmate_core::schedule::time_text)
         .map_err(|error| (400, error.0))?;
-    let note = data.get("note").and_then(Value::as_str);
+    let note = fields.get("note").and_then(Value::as_str);
     let mut store = HistoryStore::open(&context.config.watcher.history_file);
     let inserted = store
         .expect(date, course, &start, note, Some(&veille::now_iso()))
@@ -727,23 +728,23 @@ fn veille_expect(context: &ActionContext, payload: &Value) -> Result<Value, (u16
 }
 
 fn veille_unexpect(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
-    let data = action_payload(payload);
-    let date = data
+    let fields = action_payload(payload);
+    let date = fields
         .get("date")
         .and_then(Value::as_str)
         .and_then(absence::parse_date)
         .ok_or((400, "date manquante ou invalide".to_owned()))?;
-    let course = data
+    let course = fields
         .get("course")
         .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .ok_or((400, "cours manquant".to_owned()))?;
-    let start = data
+    let start = fields
         .get("start")
         .and_then(Value::as_str)
         .ok_or((400, "heure manquante".to_owned()))?;
     let start = checkmate_core::schedule::parse_time(start)
-        .map(|time| checkmate_core::schedule::time_text(time))
+        .map(checkmate_core::schedule::time_text)
         .map_err(|error| (400, error.0))?;
     let mut store = HistoryStore::open(&context.config.watcher.history_file);
     let removed = store
@@ -772,8 +773,11 @@ fn veille_reset(context: &ActionContext) -> Result<Value, (u16, String)> {
 }
 
 fn veille_save(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
-    let data = action_payload(payload);
-    let value = data.get("veille").cloned().unwrap_or_else(|| data.clone());
+    let fields = action_payload(payload);
+    let value = fields
+        .get("veille")
+        .cloned()
+        .unwrap_or_else(|| fields.clone());
     let veille: checkmate_core::config::VeilleConfig = serde_json::from_value(value)
         .map_err(|error| (400, format!("réglages de la veille invalides : {error}")))?;
     config_io::save_veille(&context.config_path, &veille).map_err(|error| (500, error.0))?;
