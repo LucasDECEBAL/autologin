@@ -18,6 +18,7 @@ pub mod cesar_http;
 pub mod config_io;
 pub mod cookies;
 pub mod credentials;
+pub mod history_io;
 pub mod http;
 pub mod icon;
 pub mod instance;
