@@ -96,6 +96,12 @@ creneau dont la presence n'a pas d'importance.
 La commande de capture n'est pas encore portee dans le CLI Rust (ecart connu :
 les helpers d'assainissement sont dans `checkmate-core/src/capture.rs`).
 
+La page d'absences de la veille se capture séparément, sans Playwright :
+`checkmate veille capture --output captures/absences`. La procédure et les règles
+de stockage sont décrites dans
+[`watcher/docs/capture-absences.md`](watcher/docs/capture-absences.md). Une
+capture brute ne se commite jamais.
+
 Cinq etapes sont demandees, chacune validee par Entree : page de connexion
 sans se connecter, tableau de bord avec le bouton d'emargement, popup de
 signature ouverte, message de confirmation affiche, puis tableau de bord apres

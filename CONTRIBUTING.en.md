@@ -68,6 +68,12 @@ an attendance slot whose presence does not matter.
 The capture command is not ported to the Rust CLI yet (known gap: the
 sanitizing helpers live in `checkmate-core/src/capture.rs`).
 
+The evening-check absences page is captured separately, without Playwright:
+`checkmate veille capture --output captures/absences`. The procedure and storage
+rules are described in
+[`watcher/docs/capture-absences.md`](watcher/docs/capture-absences.md). A raw
+capture is never committed.
+
 Five steps are captured, each confirmed with Enter: login page, dashboard with
 the attendance button, signature popup opened, confirmation message shown, then
 the dashboard after closing the message. The script stores the page HTML, static
