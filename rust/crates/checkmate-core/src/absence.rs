@@ -49,6 +49,20 @@ pub enum LessonStatus {
     Unknown,
 }
 
+impl LessonStatus {
+    /// Libelle stable pour le statut de l'interface.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Present => "present",
+            Self::Absent => "absent",
+            Self::Cancelled => "cancelled",
+            Self::NotOpen => "not_open",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// Cours d'une journee.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lesson {
@@ -131,6 +145,17 @@ impl ExpectedAbsence {
     }
 }
 
+/// Resume d'anomalie d'une journee, pour l'historique de l'interface.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DayFlags {
+    /// Vrai si la journee contenait une absence inhabituelle.
+    #[serde(default)]
+    pub unusual: bool,
+    /// Nombre d'absences signalees.
+    #[serde(default)]
+    pub findings: u64,
+}
+
 /// Historique local conserve dans `history.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
@@ -140,6 +165,9 @@ pub struct History {
     /// Journees indexees par date ISO.
     #[serde(default)]
     pub days: BTreeMap<String, DayRecord>,
+    /// Resume des anomalies par date.
+    #[serde(default)]
+    pub flags: BTreeMap<String, DayFlags>,
     /// Absences prevues.
     #[serde(default)]
     pub expected: Vec<ExpectedAbsence>,
@@ -160,6 +188,7 @@ impl Default for History {
         Self {
             version: HISTORY_VERSION,
             days: BTreeMap::new(),
+            flags: BTreeMap::new(),
             expected: Vec::new(),
             last_check: None,
             last_check_date: None,
@@ -262,7 +291,10 @@ impl History {
         let cutoff = today - Duration::days(retention_days.max(0));
         let before_days = self.days.len();
         let before_expected = self.expected.len();
+        let before_flags = self.flags.len();
         self.days
+            .retain(|date, _| parse_date(date).is_none_or(|value| value >= cutoff));
+        self.flags
             .retain(|date, _| parse_date(date).is_none_or(|value| value >= cutoff));
         self.expected
             .retain(|item| parse_date(&item.date).is_none_or(|value| value >= cutoff));
@@ -270,7 +302,9 @@ impl History {
             .last_check_date
             .take()
             .filter(|date| parse_date(date).is_none_or(|value| value >= cutoff));
-        before_days != self.days.len() || before_expected != self.expected.len()
+        before_days != self.days.len()
+            || before_flags != self.flags.len()
+            || before_expected != self.expected.len()
     }
 
     /// Efface tout l'historique et les absences prevues.
@@ -443,8 +477,16 @@ pub fn record_and_detect(
     };
     history.record_day(date, day, Some(fetched_at));
     history.set_last_check(date, fetched_at);
+    let detection = detect(history, date, config);
+    history.flags.insert(
+        date_key(date),
+        DayFlags {
+            unusual: detection.unusual(),
+            findings: u64::try_from(detection.findings.len()).unwrap_or(u64::MAX),
+        },
+    );
     history.prune(date, retention_days);
-    detect(history, date, config)
+    detection
 }
 
 /// Detecte les absences inhabituelles du jour.
