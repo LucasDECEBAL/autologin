@@ -162,7 +162,7 @@ daily_volume = true
 volume_threshold = 1
 retention_days = 365
 notify = true
-absences_path = "/absences"
+absences_path = "/mes-absences"
 ```
 
 `volume_threshold = 1` correspond au réglage prudent : si la médiane est 0, il
@@ -183,9 +183,12 @@ L'historique est stocké dans `history.json`, dans le dossier de données local,
 et conservé 12 mois par défaut. Il ne quitte jamais l'ordinateur. Le bouton
 "Réinitialiser l'historique" ou `checkmate veille reset --yes` l'efface.
 
-La page CESAR lue par défaut est `/absences`, avec le marqueur
-`data-checkmate-absences-value`. Le mode capture permet d'adapter ces valeurs à
-la vraie page : voir [Capturer la page d'absences](capture-absences.md).
+La page CESAR lue par défaut est `/mes-absences`. La commande comprend le
+tableau réel « Mes Absences » (colonnes Date de séance, Nature, Matière, Statut
+justificatif) et le marqueur `data-checkmate-absences-value` utilisé par
+l'émulateur. Une absence justifiée reste visible mais ne déclenche pas de
+notification. Le mode capture permet d'adapter ces valeurs à la vraie page :
+voir [Capturer la page d'absences](capture-absences.md).
 
 ## Tableau de bord et icône
 

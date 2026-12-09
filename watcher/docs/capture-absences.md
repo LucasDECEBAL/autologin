@@ -12,8 +12,9 @@ Depuis le dossier `rust/`, avec un binaire construit :
 checkmate veille capture --output captures/absences
 ```
 
-La commande ouvre un Chromium visible. Connecte-toi à CESAR, ouvre la page des
-présences et absences, puis reviens au terminal et appuie sur Entrée.
+La commande ouvre un Chromium visible. Connecte-toi à CESAR, ouvre la page
+« Mes Absences » (`/mes-absences`), puis reviens au terminal et appuie sur
+Entrée. Le lecteur comprend le tableau réel et ignore les absences justifiées.
 
 Deux fichiers sont écrits dans le dossier de sortie :
 

@@ -75,9 +75,10 @@ detecte`, `transport HTTP indisponible`, `connexion reussie`, `signature` ou
    ```bash
    checkmate veille check
    ```
-   Une erreur `marqueur d'absences CESAR absent` signifie que la page réelle ne
-   correspond plus au marqueur `[veille] absences_marker`. Refais une capture et
-   compare-la avec `checkmate veille inspect` (voir
+   Une erreur `marqueur d'absences CESAR absent et tableau d'absences
+   introuvable` signifie que ni le tableau « Mes Absences » ni le marqueur
+   `[veille] absences_marker` n'ont été reconnus. Vérifie `absences_path`,
+   refais une capture et compare-la avec `checkmate veille inspect` (voir
    [Capturer la page d'absences](capture-absences.md)).
 3. Vérifie que la veille est active et que l'heure est correcte :
    ```bash

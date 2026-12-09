@@ -106,8 +106,11 @@ les cours, puis conserve un historique local.
 | `checkmate-platform::runtime` | vue `veille` de `/api/status` et actions locales |
 | `checkmate-ui` | écran, carte du tableau de bord, réglages et confirmation de reset |
 
-La source par défaut est `[veille] absences_path = "/absences"`, avec un
-marqueur `data-checkmate-absences-value`. Le marqueur reste configurable pour
+La source par défaut est `[veille] absences_path = "/mes-absences"`. Le lecteur
+comprend le tableau réel « Mes Absences » (Date de séance, Nature, Matière,
+Statut justificatif) ainsi que le marqueur `data-checkmate-absences-value`
+utilisé par l'émulateur. Une absence justifiée est conservée pour l'affichage
+mais exclue de la détection. Le chemin et le marqueur restent configurables pour
 permettre d'adapter la lecture après une capture du vrai site, sans reconstruire
 le binaire. La procédure est décrite dans
 [capture-absences.md](capture-absences.md).
