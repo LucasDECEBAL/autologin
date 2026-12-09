@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use checkmate_browser::SignError;
 use checkmate_browser::sign::{self as browser_sign, SignOptions};
+use checkmate_core::absence::{self, CheckDecision};
 use checkmate_core::config::Config;
 use checkmate_core::engine::{self, AnswerDecision, SignalOptions, SignalPlan};
 use checkmate_core::policy;
@@ -22,6 +23,7 @@ use time::macros::format_description;
 
 use crate::cesar_http::CesarHttp;
 use crate::config_io;
+use crate::history_io::HistoryStore;
 use crate::instance::{self, Acquisition};
 use crate::logging::Logger;
 use crate::migration;
@@ -31,7 +33,7 @@ use crate::releases_io;
 use crate::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
 use crate::selectors_io;
 use crate::state_io::{StateStore, now};
-use crate::{http::Http, paths};
+use crate::{http::Http, paths, veille};
 
 /// Options de la commande `checkmate run`.
 #[derive(Debug, Clone)]
@@ -43,6 +45,8 @@ pub struct Options {
 }
 
 const SIGNATURE_TIMEOUT: Duration = Duration::from_mins(15);
+/// Delai avant de retenter un controle du soir en echec.
+const VEILLE_RETRY: Duration = Duration::from_mins(15);
 
 /// Point d'entree de la boucle. Rend le code de sortie du processus.
 #[allow(clippy::too_many_lines)]
@@ -177,6 +181,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         return stop_exit_code(sigint.load(Ordering::Relaxed));
     }
 
+    let mut veille_attempt: Option<Instant> = None;
     if let Some(pause) = pause(&config, &state) {
         logger.info(
             "watcher",
@@ -205,6 +210,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             &stop,
             tray.as_mut(),
             logger,
+            veille_attempt,
         );
         if stop.load(Ordering::Relaxed) {
             return stop_exit_code(sigint.load(Ordering::Relaxed));
@@ -243,6 +249,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             started_at,
             None,
         );
+        if !options.once {
+            try_veille(&config, options.dry_run, &mut veille_attempt, logger);
+        }
         if let Some(pause) = pause(&config, &state) {
             logger.info(
                 "watcher",
@@ -259,6 +268,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 &stop,
                 tray.as_mut(),
                 logger,
+                veille_attempt,
             );
             continue;
         }
@@ -652,6 +662,7 @@ fn wait_for_new_window(
     stop: &AtomicBool,
     tray: Option<&mut TrayGuard>,
     logger: &Logger,
+    veille_attempt: Option<Instant>,
 ) {
     let mut tray = tray;
     loop {
@@ -664,13 +675,67 @@ fn wait_for_new_window(
             None => schedule.active_window(now).is_some(),
             Some(key) => schedule.window_key(now).as_deref() != Some(key),
         };
-        if changed {
+        if changed || veille_due(config, veille_attempt) {
             return;
         }
         let remaining = engine::seconds_until_next(schedule, now);
         sleep_seconds(engine::wait_chunk(remaining), stop);
         if let Some(guard) = tray.as_deref_mut() {
             guard.ensure_alive(logger);
+        }
+    }
+}
+
+fn veille_decision(config: &Config) -> CheckDecision {
+    let Ok(time) = checkmate_core::schedule::parse_time(&config.veille.time) else {
+        return CheckDecision::Disabled;
+    };
+    let store = HistoryStore::open(&config.watcher.history_file);
+    absence::check_decision(
+        config.veille.enabled,
+        time,
+        local_now(),
+        store.last_check_date(),
+    )
+}
+
+fn veille_due(config: &Config, attempt: Option<Instant>) -> bool {
+    if attempt.is_some_and(|at| at.elapsed() < VEILLE_RETRY) {
+        return false;
+    }
+    matches!(veille_decision(config), CheckDecision::Check { .. })
+}
+
+fn try_veille(config: &Config, dry_run: bool, attempt: &mut Option<Instant>, logger: &Logger) {
+    if attempt.is_some_and(|at| at.elapsed() < VEILLE_RETRY) {
+        return;
+    }
+    let CheckDecision::Check { date } = veille_decision(config) else {
+        return;
+    };
+    logger.info(
+        "veille",
+        &format!("controle du {} en cours", absence::date_key(date)),
+    );
+    match veille::check(config, date, dry_run) {
+        Ok(outcome) => {
+            *attempt = None;
+            if outcome.detection.unusual() {
+                logger.info(
+                    "veille",
+                    &format!(
+                        "{} ({} cours lus)",
+                        outcome.detection.summary(),
+                        outcome.lessons.len()
+                    ),
+                );
+            } else {
+                logger.info("veille", "journee normale");
+            }
+        }
+        Err(error) => {
+            *attempt = Some(Instant::now());
+            logger.warn("veille", &format!("controle impossible : {error}"));
         }
     }
 }
