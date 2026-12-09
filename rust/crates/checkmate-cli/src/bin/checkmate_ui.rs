@@ -11,7 +11,9 @@
 // par l'utilisateur.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use checkmate_ui::app::{headless_summary, run, run_setup, run_setup_at, run_signature};
+use checkmate_ui::app::{
+    headless_summary, run, run_setup, run_setup_at, run_signature, run_veille,
+};
 use checkmate_ui::native_backend::NativeBackend;
 
 fn config_argument(args: &[String]) -> Option<std::path::PathBuf> {
@@ -35,6 +37,7 @@ fn main() {
         println!(
             "checkmate-ui : coquille native de CheckMate\n\n\
              --setup      ouvre directement l'assistant\n\
+             --veille     ouvre directement la veille du soir\n\
              --confirm    demande une confirmation d'emargement\n\
              --tray       lance l'icone de zone de notification\n\
              --config     chemin du fichier de configuration\n\
@@ -73,6 +76,10 @@ fn main() {
             .is_some_and(|argument| argument == "--signature")
     {
         run_signature(config_argument(&args));
+        return;
+    }
+    if !headless && args.iter().any(|argument| argument == "--veille") {
+        run_veille();
         return;
     }
     if !headless {

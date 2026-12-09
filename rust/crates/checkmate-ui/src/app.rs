@@ -1637,7 +1637,12 @@ fn status_changed(before: &StatusSnapshot, after: &StatusSnapshot) -> bool {
 
 /// Lance l'application en fenetre sur le tableau de bord.
 pub fn run() {
-    run_screen(false, None);
+    run_screen(false, None, None);
+}
+
+/// Lance l'application en fenetre sur la veille du soir.
+pub fn run_veille() {
+    run_screen(false, None, Some(Screen::Veille));
 }
 
 /// Duree sans signature au bout de laquelle la fenetre lancee par le moteur
@@ -1720,15 +1725,16 @@ pub fn run_signature(config_path: Option<std::path::PathBuf>) {
 
 /// Lance l'application directement sur l'assistant.
 pub fn run_setup() {
-    run_screen(true, None);
+    run_screen(true, None, None);
 }
 
 /// Lance l'assistant sur un fichier de configuration explicite.
 pub fn run_setup_at(config_path: std::path::PathBuf) {
-    run_screen(true, Some(config_path));
+    run_screen(true, Some(config_path), None);
 }
 
-fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
+#[allow(clippy::too_many_lines)]
+fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>, initial: Option<Screen>) {
     let _ = launched_at();
     let instance = checkmate_platform::instance::acquire();
     if matches!(
@@ -1794,6 +1800,16 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>) {
                 app.update(cx, CheckmateApp::open_onboarding_initial);
             } else {
                 app.update(cx, CheckmateApp::start);
+                if let Some(screen) = initial {
+                    app.update(cx, |app, _| {
+                        app.state.screen = screen;
+                        app.state.focus = if screen == Screen::Veille {
+                            FocusId::VeilleCheck
+                        } else {
+                            FocusId::OpenSettings
+                        };
+                    });
+                }
             }
             let focus = app.read(cx).focus.clone();
             window.focus(&focus);
