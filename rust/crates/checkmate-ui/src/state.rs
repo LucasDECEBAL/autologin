@@ -245,6 +245,7 @@ impl FormState {
 
 /// Saisie des reglages de la veille.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct VeilleForm {
     pub time: String,
     pub reference_weeks: String,
@@ -286,7 +287,7 @@ impl VeilleForm {
     /// Construit le corps JSON envoye a l'API locale.
     pub fn payload(&self) -> Result<serde_json::Value, String> {
         let time = checkmate_core::schedule::parse_time(&self.time)
-            .map(|value| checkmate_core::schedule::time_text(value))
+            .map(checkmate_core::schedule::time_text)
             .map_err(|error| error.0)?;
         let reference_weeks = self
             .reference_weeks
@@ -320,6 +321,7 @@ impl VeilleForm {
 
 /// Etat complet de la coquille.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct AppState {
     pub screen: Screen,
     pub overlay: Option<Overlay>,
@@ -481,7 +483,9 @@ impl AppState {
                 Overlay::ReleaseNotes(_) | Overlay::Notice { .. } => {
                     vec![FocusId::DialogCancel]
                 }
-                Overlay::SignatureConfirmation | Overlay::ConfirmAction { .. } => {
+                Overlay::SignatureConfirmation
+                | Overlay::ConfirmAction { .. }
+                | Overlay::ConfirmVeilleReset => {
                     vec![FocusId::DialogAccept, FocusId::DialogCancel]
                 }
                 Overlay::ConfirmExitReconfigure => {
@@ -492,10 +496,7 @@ impl AppState {
                     ]
                 }
                 Overlay::Settings => self.settings_focus(),
-                Overlay::VeilleSettings => self.veille_settings_focus(),
-                Overlay::ConfirmVeilleReset => {
-                    vec![FocusId::DialogAccept, FocusId::DialogCancel]
-                }
+                Overlay::VeilleSettings => Self::veille_settings_focus(),
                 Overlay::Progress(_) => Vec::new(),
             };
         }
@@ -524,7 +525,7 @@ impl AppState {
         order
     }
 
-    fn veille_settings_focus(&self) -> Vec<FocusId> {
+    fn veille_settings_focus() -> Vec<FocusId> {
         vec![
             FocusId::VeilleToggleEnabled,
             FocusId::Field(Field::VeilleTime),
@@ -740,6 +741,7 @@ impl AppState {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn activate(&mut self) -> Effect {
         if let Some(overlay) = &self.overlay {
             return match (overlay.clone(), self.focus.clone()) {
@@ -770,9 +772,14 @@ impl AppState {
                     self.overlay = None;
                     Effect::Run(action)
                 }
+                (Overlay::ConfirmVeilleReset, FocusId::DialogAccept) => {
+                    self.overlay = None;
+                    Effect::VeilleReset
+                }
                 (
                     Overlay::ConfirmExitReconfigure
                     | Overlay::ConfirmAction { .. }
+                    | Overlay::ConfirmVeilleReset
                     | Overlay::Notice { .. },
                     _,
                 ) => {
@@ -782,14 +789,6 @@ impl AppState {
                 (Overlay::Progress(_), _) => Effect::None,
                 (Overlay::Settings, _) => self.activate_settings(),
                 (Overlay::VeilleSettings, _) => self.activate_veille_settings(),
-                (Overlay::ConfirmVeilleReset, FocusId::DialogAccept) => {
-                    self.overlay = None;
-                    Effect::VeilleReset
-                }
-                (Overlay::ConfirmVeilleReset, _) => {
-                    self.overlay = None;
-                    Effect::CloseOverlay
-                }
             };
         }
         match self.focus.clone() {
@@ -876,8 +875,8 @@ impl AppState {
             | FocusId::VeilleToggleEnabled
             | FocusId::VeilleTogglePerCourse
             | FocusId::VeilleToggleDailyVolume
-            | FocusId::VeilleToggleNotify => Effect::None,
-            FocusId::SettingsCredentials
+            | FocusId::VeilleToggleNotify
+            | FocusId::SettingsCredentials
             | FocusId::SettingsSignature
             | FocusId::SettingsSchedule
             | FocusId::SettingsCheckUpdate
@@ -944,10 +943,6 @@ impl AppState {
                 Effect::None
             }
             FocusId::VeilleSave => Effect::SaveVeille,
-            FocusId::VeilleCancel => {
-                self.overlay = None;
-                Effect::CloseOverlay
-            }
             _ => {
                 self.overlay = None;
                 Effect::CloseOverlay

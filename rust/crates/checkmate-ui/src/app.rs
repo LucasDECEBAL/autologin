@@ -466,7 +466,7 @@ impl CheckmateApp {
                 date,
                 course,
                 start,
-            } => self.veille_expect(date, course, start, cx),
+            } => self.veille_expect(&date, &course, &start, cx),
             Effect::SetChannel(channel) => self.run_channel(channel, cx),
             Effect::DismissRelease => self.run_action(ActionKind::DismissRelease, cx),
             Effect::SaveCredentials => self.save_credentials(cx),
@@ -1076,13 +1076,7 @@ impl CheckmateApp {
         self.run_veille_action("veille-check", payload, cx);
     }
 
-    fn veille_expect(
-        &mut self,
-        date: String,
-        course: String,
-        start: String,
-        cx: &mut Context<Self>,
-    ) {
+    fn veille_expect(&mut self, date: &str, course: &str, start: &str, cx: &mut Context<Self>) {
         let payload = serde_json::json!({
             "date": date,
             "course": course,

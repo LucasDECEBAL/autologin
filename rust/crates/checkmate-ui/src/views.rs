@@ -46,6 +46,7 @@ fn logo() -> gpui::Img {
     )))
 }
 
+#[allow(clippy::too_many_lines)]
 pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -> Div {
     let version = state.status.ready().map_or_else(
         || checkmate_core::VERSION.to_owned(),
@@ -114,7 +115,7 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
                             cx,
                             "Tableau de bord",
                             Screen::Dashboard,
-                            FocusId::OpenDashboard,
+                            &FocusId::OpenDashboard,
                         ))
                         .child(nav_item(
                             state,
@@ -122,7 +123,7 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
                             cx,
                             "Veille du soir",
                             Screen::Veille,
-                            FocusId::OpenVeille,
+                            &FocusId::OpenVeille,
                         )),
                 )
             },
@@ -176,7 +177,7 @@ fn nav_item(
     cx: &mut Context<CheckmateApp>,
     label: &'static str,
     screen: Screen,
-    focus: FocusId,
+    focus: &FocusId,
 ) -> gpui::Stateful<Div> {
     let active = state.screen == screen;
     let id = format!("nav-{}", label.replace(' ', "-").to_lowercase());
@@ -192,7 +193,7 @@ fn nav_item(
         true,
     )
     .when(active, |button| button.border_color(theme.accent))
-    .when(state.focus == focus, |button| {
+    .when(state.focus == *focus, |button| {
         button.border_2().border_color(theme.focus_ring)
     })
     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -541,6 +542,7 @@ pub fn veille(
         )
 }
 
+#[allow(clippy::too_many_lines)]
 fn veille_ready(
     state: &AppState,
     status: &StatusSnapshot,
@@ -1003,7 +1005,7 @@ fn veille_history_grid(state: &AppState, veille: &VeilleView, theme: &Theme) -> 
                 .child(label)
         }),
     );
-    let grid = div()
+    div()
         .flex()
         .items_start()
         .gap(px(8.0))
@@ -1032,8 +1034,7 @@ fn veille_history_grid(state: &AppState, veille: &VeilleView, theme: &Theme) -> 
                         .border_1()
                         .border_color(theme.border)
                 }))
-        }));
-    grid
+        }))
 }
 
 fn veille_history_legend(theme: &Theme) -> Div {
@@ -3538,7 +3539,7 @@ fn veille_settings_card(
             "Activer la veille",
             "Un seul contrôle par jour, sans surveiller CESAR en continu.",
             state.veille_form.enabled,
-            FocusId::VeilleToggleEnabled,
+            &FocusId::VeilleToggleEnabled,
         ))
         .child(text_field(
             state,
@@ -3589,7 +3590,7 @@ fn veille_settings_card(
             "Signal par cours",
             "Signaler une absence sur un cours habituellement suivi.",
             state.veille_form.per_course,
-            FocusId::VeilleTogglePerCourse,
+            &FocusId::VeilleTogglePerCourse,
         ))
         .child(veille_toggle_row(
             state,
@@ -3599,7 +3600,7 @@ fn veille_settings_card(
             "Volume quotidien",
             "Signaler une journée avec plus d'absences que d'habitude.",
             state.veille_form.daily_volume,
-            FocusId::VeilleToggleDailyVolume,
+            &FocusId::VeilleToggleDailyVolume,
         ))
         .child(veille_toggle_row(
             state,
@@ -3609,7 +3610,7 @@ fn veille_settings_card(
             "Notification",
             "Résumé avec un bouton vers cet écran.",
             state.veille_form.notify,
-            FocusId::VeilleToggleNotify,
+            &FocusId::VeilleToggleNotify,
         ));
     if let Some(error) = state.error.clone() {
         card = card.child(
@@ -3663,9 +3664,9 @@ fn veille_toggle_row(
     title: &'static str,
     description: &'static str,
     enabled: bool,
-    focus: FocusId,
+    focus: &FocusId,
 ) -> Div {
-    let target = focus.clone();
+    let target = (*focus).clone();
     div()
         .flex()
         .items_center()
@@ -3693,7 +3694,7 @@ fn veille_toggle_row(
                 ButtonKind::Secondary,
                 true,
             )
-            .when(state.focus == focus, |button| {
+            .when(state.focus == *focus, |button| {
                 button.border_2().border_color(theme.focus_ring)
             })
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -3759,6 +3760,7 @@ fn confirm_veille_reset_card(
         )
 }
 
+#[allow(clippy::too_many_lines)]
 fn settings_card(
     state: &AppState,
     theme: &Theme,
