@@ -7,9 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
+use checkmate_core::absence::{self, Detection, Lesson};
 use checkmate_core::config::Config;
+use checkmate_platform::history_io::HistoryStore;
 use checkmate_platform::state_io::StateStore;
+use checkmate_platform::veille;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use serde_json::json;
 
 use crate::commands;
 
@@ -53,6 +57,8 @@ pub enum Command {
     Migrate(MigrateArgs),
     /// Ouvre l'assistant de configuration natif
     Setup(SetupArgs),
+    /// Veille du soir : controle et historique des absences
+    Veille(VeilleArgs),
     /// Commande de service heritee de la tranche T3
     #[command(external_subcommand)]
     External(Vec<String>),
@@ -140,6 +146,137 @@ pub struct SelfTestArgs {
     pub offline: bool,
 }
 
+/// `checkmate veille`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleArgs {
+    #[command(subcommand)]
+    pub command: VeilleCommand,
+}
+
+/// Sous-commandes de la veille du soir.
+#[derive(Debug, clap::Subcommand)]
+pub enum VeilleCommand {
+    /// Lance le controle du soir
+    Check(VeilleCheckArgs),
+    /// Affiche l'etat de la veille sans contacter CESAR
+    Status(VeilleStatusArgs),
+    /// Marque une absence comme prevue
+    Expect(VeilleExpectArgs),
+    /// Retire une absence prevue
+    Unexpect(VeilleUnexpectArgs),
+    /// Efface l'historique local
+    Reset(VeilleResetArgs),
+    /// Active la veille
+    On(VeilleToggleArgs),
+    /// Desactive la veille
+    Off(VeilleToggleArgs),
+}
+
+/// `checkmate veille check`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleCheckArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Fichier d'historique JSON
+    #[arg(long, value_name = "FICHIER")]
+    pub history: Option<PathBuf>,
+    /// Date a controler (AAAA-MM-JJ, defaut : aujourd'hui)
+    #[arg(long, value_name = "DATE")]
+    pub date: Option<String>,
+    /// N'envoie aucune notification
+    #[arg(long)]
+    pub dry_run: bool,
+    /// N'envoie aucune notification, meme si la config l'autorise
+    #[arg(long)]
+    pub no_notify: bool,
+    /// Sortie JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `checkmate veille status`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleStatusArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Fichier d'historique JSON
+    #[arg(long, value_name = "FICHIER")]
+    pub history: Option<PathBuf>,
+    /// Date a afficher (AAAA-MM-JJ, defaut : aujourd'hui)
+    #[arg(long, value_name = "DATE")]
+    pub date: Option<String>,
+    /// Sortie JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `checkmate veille expect`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleExpectArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Fichier d'historique JSON
+    #[arg(long, value_name = "FICHIER")]
+    pub history: Option<PathBuf>,
+    /// Date de l'absence (AAAA-MM-JJ)
+    #[arg(long, value_name = "DATE")]
+    pub date: String,
+    /// Libelle du cours
+    #[arg(long, value_name = "COURS")]
+    pub course: String,
+    /// Heure de debut (HH:MM)
+    #[arg(long, value_name = "HEURE")]
+    pub start: String,
+    /// Note libre
+    #[arg(long, value_name = "NOTE")]
+    pub note: Option<String>,
+}
+
+/// `checkmate veille unexpect`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleUnexpectArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Fichier d'historique JSON
+    #[arg(long, value_name = "FICHIER")]
+    pub history: Option<PathBuf>,
+    /// Date de l'absence (AAAA-MM-JJ)
+    #[arg(long, value_name = "DATE")]
+    pub date: String,
+    /// Libelle du cours
+    #[arg(long, value_name = "COURS")]
+    pub course: String,
+    /// Heure de debut (HH:MM)
+    #[arg(long, value_name = "HEURE")]
+    pub start: String,
+}
+
+/// `checkmate veille reset`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleResetArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+    /// Fichier d'historique JSON
+    #[arg(long, value_name = "FICHIER")]
+    pub history: Option<PathBuf>,
+    /// Confirme la suppression
+    #[arg(long)]
+    pub yes: bool,
+}
+
+/// `checkmate veille on|off`.
+#[derive(Debug, clap::Args)]
+pub struct VeilleToggleArgs {
+    /// Fichier de configuration TOML
+    #[arg(long, value_name = "FICHIER")]
+    pub config: Option<PathBuf>,
+}
+
 /// Analyse les arguments et rend le code de sortie.
 const HELP_TEMPLATE: &str = "{about-with-newline}\nUtilisation : {usage}\n\nCommandes :\n{subcommands}\n\nOptions :\n{options}";
 
@@ -196,6 +333,7 @@ pub fn run(arguments: Vec<String>) -> i32 {
         Some(Command::MarkSigned(args)) => mark_signed(&args),
         Some(Command::Migrate(args)) => migrate(&args),
         Some(Command::Setup(args)) => setup(&args),
+        Some(Command::Veille(args)) => veille_command(&args),
         Some(Command::External(args)) => commands::run(&args),
     }
 }
@@ -384,6 +522,341 @@ fn setup(args: &SetupArgs) -> i32 {
     }
 }
 
+fn veille_command(args: &VeilleArgs) -> i32 {
+    match &args.command {
+        VeilleCommand::Check(args) => veille_check(args),
+        VeilleCommand::Status(args) => veille_status(args),
+        VeilleCommand::Expect(args) => veille_expect(args),
+        VeilleCommand::Unexpect(args) => veille_unexpect(args),
+        VeilleCommand::Reset(args) => veille_reset(args),
+        VeilleCommand::On(args) => veille_toggle(args, true),
+        VeilleCommand::Off(args) => veille_toggle(args, false),
+    }
+}
+
+fn veille_date(value: Option<&str>) -> Result<time::Date, String> {
+    match value {
+        None => Ok(veille::today()),
+        Some(text) => absence::parse_date(text)
+            .ok_or_else(|| format!("date invalide : {text} (attendu AAAA-MM-JJ)")),
+    }
+}
+
+fn veille_history_path(history: Option<PathBuf>, config: &Config) -> PathBuf {
+    history.unwrap_or_else(|| config.watcher.history_file.clone())
+}
+
+fn veille_start(value: &str) -> Result<String, String> {
+    checkmate_core::schedule::parse_time(value)
+        .map(|time| checkmate_core::schedule::time_text(time))
+        .map_err(|error| error.0)
+}
+
+fn veille_check(args: &VeilleCheckArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let mut config = match checkmate_platform::config_io::load_with(&path, true) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {}", error.0);
+            return 1;
+        }
+    };
+    if let Some(history) = &args.history {
+        config.watcher.history_file = history.clone();
+    }
+    if args.no_notify {
+        config.veille.notify = false;
+    }
+    let date = match veille_date(args.date.as_deref()) {
+        Ok(date) => date,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    match veille::check(&config, date, args.dry_run) {
+        Ok(outcome) => {
+            if args.json {
+                print_json(&detection_json(&outcome.detection, &outcome.lessons));
+            } else {
+                print_detection(&outcome.detection);
+            }
+            0
+        }
+        Err(error) => {
+            eprintln!("veille : {error}");
+            1
+        }
+    }
+}
+
+fn veille_status(args: &VeilleStatusArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    let history_path = veille_history_path(args.history.clone(), &config);
+    let store = HistoryStore::open(history_path);
+    let date = match veille_date(args.date.as_deref()) {
+        Ok(date) => date,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    let detection = absence::detect(store.history(), date, config.veille.detection());
+    let lessons = store
+        .history()
+        .day(date)
+        .map_or_else(Vec::new, |day| day.lessons.clone());
+    if args.json {
+        print_json(&detection_json(&detection, &lessons));
+    } else {
+        print_detection(&detection);
+    }
+    0
+}
+
+fn veille_expect(args: &VeilleExpectArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    let date = match veille_date(Some(&args.date)) {
+        Ok(date) => date,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    let start = match veille_start(&args.start) {
+        Ok(start) => start,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    let history_path = veille_history_path(args.history.clone(), &config);
+    let mut store = HistoryStore::open(history_path);
+    match store.expect(
+        date,
+        &args.course,
+        &start,
+        args.note.as_deref(),
+        Some(&veille::now_iso()),
+    ) {
+        Ok(true) => {
+            println!(
+                "absence prevue ajoutee : {} {} le {}",
+                args.course,
+                start,
+                absence::date_key(date)
+            );
+            0
+        }
+        Ok(false) => {
+            println!(
+                "absence deja prevue : {} {} le {}",
+                args.course,
+                start,
+                absence::date_key(date)
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("historique non enregistre : {error}");
+            1
+        }
+    }
+}
+
+fn veille_unexpect(args: &VeilleUnexpectArgs) -> i32 {
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    let date = match veille_date(Some(&args.date)) {
+        Ok(date) => date,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    let start = match veille_start(&args.start) {
+        Ok(start) => start,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
+    };
+    let history_path = veille_history_path(args.history.clone(), &config);
+    let mut store = HistoryStore::open(history_path);
+    match store.remove_expected(date, &args.course, &start) {
+        Ok(true) => {
+            println!(
+                "absence prevue retiree : {} {} le {}",
+                args.course,
+                start,
+                absence::date_key(date)
+            );
+            0
+        }
+        Ok(false) => {
+            println!(
+                "aucune absence prevue pour {} {} le {}",
+                args.course,
+                start,
+                absence::date_key(date)
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("historique non enregistre : {error}");
+            1
+        }
+    }
+}
+
+fn veille_reset(args: &VeilleResetArgs) -> i32 {
+    if !args.yes {
+        println!("effacement de l'historique annule : relancer avec --yes");
+        return 1;
+    }
+    let path = config_path(args.config.clone());
+    let config = match load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration : {error}");
+            return 1;
+        }
+    };
+    let history_path = veille_history_path(args.history.clone(), &config);
+    let mut store = HistoryStore::open(history_path);
+    match store.reset() {
+        Ok(()) => {
+            println!("historique de la veille efface");
+            0
+        }
+        Err(error) => {
+            eprintln!("historique non enregistre : {error}");
+            1
+        }
+    }
+}
+
+fn veille_toggle(args: &VeilleToggleArgs, enabled: bool) -> i32 {
+    let path = config_path(args.config.clone());
+    match checkmate_platform::config_io::save_veille_enabled(&path, enabled) {
+        Ok(config) => {
+            println!(
+                "veille {} (controle a {})",
+                if config.veille.enabled {
+                    "activee"
+                } else {
+                    "desactivee"
+                },
+                config.veille.time
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("configuration : {}", error.0);
+            1
+        }
+    }
+}
+
+fn print_detection(detection: &Detection) {
+    println!("veille : {}", absence::date_key(detection.date));
+    println!(
+        "cours lus : {}, absences : {}, prevues : {}, annulees : {}, non ouvertes : {}",
+        detection.lessons,
+        detection.daily.absences,
+        detection.expected,
+        detection.cancelled,
+        detection.not_open
+    );
+    println!(
+        "reference : {} jour(s), volume : {} absence(s), mediane {}, seuil +{}",
+        detection.reference_days,
+        detection.daily.absences,
+        detection.daily.median,
+        detection.daily.threshold
+    );
+    if detection.unusual() {
+        println!("resultat : {}", detection.summary());
+        for finding in &detection.findings {
+            println!(
+                "  - {} {} ({}, reference {}/{})",
+                finding.course,
+                finding.start,
+                finding.reason.label(),
+                finding.reference_present,
+                finding.reference_seen
+            );
+        }
+    } else {
+        println!("resultat : journee normale, aucune notification");
+    }
+}
+
+fn detection_json(detection: &Detection, lessons: &[Lesson]) -> serde_json::Value {
+    json!({
+        "date": absence::date_key(detection.date),
+        "lessons": lessons.iter().map(|lesson| json!({
+            "start": lesson.start,
+            "end": lesson.end,
+            "course": lesson.course,
+            "room": lesson.room,
+            "status": lesson.status,
+        })).collect::<Vec<_>>(),
+        "lessons_count": detection.lessons,
+        "expected": detection.expected,
+        "cancelled": detection.cancelled,
+        "not_open": detection.not_open,
+        "reference_days": detection.reference_days,
+        "daily": {
+            "absences": detection.daily.absences,
+            "median": detection.daily.median,
+            "threshold": detection.daily.threshold,
+            "reference_days": detection.daily.reference_days,
+            "unusual": detection.daily.unusual,
+        },
+        "findings": detection.findings.iter().map(|finding| json!({
+            "course": finding.course,
+            "start": finding.start,
+            "end": finding.end,
+            "reason": match finding.reason {
+                absence::FindingReason::UsualPresence => "usual_presence",
+                absence::FindingReason::DailyVolume => "daily_volume",
+            },
+            "reference_seen": finding.reference_seen,
+            "reference_present": finding.reference_present,
+        })).collect::<Vec<_>>(),
+        "unusual": detection.unusual(),
+        "summary": detection.summary(),
+    })
+}
+
+fn print_json(value: &serde_json::Value) {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).unwrap_or_default()
+    );
+}
+
 fn local_now() -> time::PrimitiveDateTime {
     let moment =
         time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
@@ -446,6 +919,54 @@ mod tests {
             Some(Command::Setup(args)) => {
                 assert_eq!(args.config, Some(PathBuf::from("/tmp/config.toml")));
             }
+            other => panic!("commande inattendue : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn analyse_la_veille() {
+        let cli = Cli::parse_from([
+            "checkmate",
+            "veille",
+            "check",
+            "--date",
+            "2026-12-09",
+            "--dry-run",
+        ]);
+        match cli.command {
+            Some(Command::Veille(args)) => match args.command {
+                VeilleCommand::Check(check) => {
+                    assert_eq!(check.date.as_deref(), Some("2026-12-09"));
+                    assert!(check.dry_run);
+                }
+                other => panic!("commande de veille inattendue : {other:?}"),
+            },
+            other => panic!("commande inattendue : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn analyse_une_absence_prevue() {
+        let cli = Cli::parse_from([
+            "checkmate",
+            "veille",
+            "expect",
+            "--date",
+            "2026-12-10",
+            "--course",
+            "Histoire",
+            "--start",
+            "14:00",
+        ]);
+        match cli.command {
+            Some(Command::Veille(args)) => match args.command {
+                VeilleCommand::Expect(expect) => {
+                    assert_eq!(expect.date, "2026-12-10");
+                    assert_eq!(expect.course, "Histoire");
+                    assert_eq!(expect.start, "14:00");
+                }
+                other => panic!("commande de veille inattendue : {other:?}"),
+            },
             other => panic!("commande inattendue : {other:?}"),
         }
     }
