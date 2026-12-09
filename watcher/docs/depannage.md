@@ -62,6 +62,40 @@ detecte`, `transport HTTP indisponible`, `connexion reussie`, `signature` ou
    Linux, `%LOCALAPPDATA%\checkmate-watcher\state.json` sous Windows), puis
    redémarre le service.
 
+## La veille du soir ne signale rien
+
+1. Vérifie l'état sans contacter CESAR :
+   ```bash
+   checkmate veille status
+   ```
+   Les champs `reference` et `volume` indiquent si l'historique est encore trop
+   court. Une référence par cours demande au moins 3 occurrences du même jour et
+   du même cours.
+2. Lance un contrôle manuel :
+   ```bash
+   checkmate veille check
+   ```
+   Une erreur `marqueur d'absences CESAR absent` signifie que la page réelle ne
+   correspond plus au marqueur `[veille] absences_marker`. Refais une capture et
+   compare-la avec `checkmate veille inspect` (voir
+   [Capturer la page d'absences](capture-absences.md)).
+3. Vérifie que la veille est active et que l'heure est correcte :
+   ```bash
+   checkmate config show
+   ```
+   Contrôle `enabled`, `time`, `absences_path` et `absences_marker` dans
+   `[veille]`.
+4. Si CheckMate était fermé à l'heure du contrôle, le prochain démarrage
+   rattrape la veille. Sinon, le contrôle reprend le lendemain à l'heure
+   configurée.
+5. Aucune notification n'est envoyée pour une journée normale, une absence
+   prévue, un cours annulé, un jour férié ou un émargement jamais ouvert.
+   Vérifie aussi `[notifications] enabled` et `[veille] notify`.
+6. Pour repartir d'une référence vide :
+   ```bash
+   checkmate veille reset --yes
+   ```
+
 ## Le service ne tourne pas
 
 **Linux** :

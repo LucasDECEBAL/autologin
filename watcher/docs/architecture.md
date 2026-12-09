@@ -93,6 +93,44 @@ URL ni JavaScript. Le fichier validé est mis en cache ; en cas de panne réseau
 le cache local puis les valeurs locales sont utilisés. La variable
 `CHECKMATE_REMOTE_SELECTORS=0` désactive ce mécanisme.
 
+## Veille du soir
+
+La veille est séparée de la signature : elle lit une page dédiée de CESAR après
+les cours, puis conserve un historique local.
+
+| Élément | Rôle |
+|---------|------|
+| `checkmate-core::absence` | modèle `history.json`, lecture du marqueur JSON, détection, décision de planification |
+| `checkmate-platform::history_io` | lecture et écriture atomique de `history.json` |
+| `checkmate-platform::veille` | session CESAR, contrôle, notification et capture de la page |
+| `checkmate-platform::runtime` | vue `veille` de `/api/status` et actions locales |
+| `checkmate-ui` | écran, carte du tableau de bord, réglages et confirmation de reset |
+
+La source par défaut est `[veille] absences_path = "/absences"`, avec un
+marqueur `data-checkmate-absences-value`. Le marqueur reste configurable pour
+permettre d'adapter la lecture après une capture du vrai site, sans reconstruire
+le binaire. La procédure est décrite dans
+[capture-absences.md](capture-absences.md).
+
+Le contrôle est planifié dans la boucle du watcher, avant la pause de
+surveillance. Il se déclenche une fois par jour à `[veille] time`, et rattrape la
+veille la plus récente si l'application était fermée. Un échec réseau ou de
+lecture est retenté après 15 minutes. Une journée sans cours est enregistrée
+telle quelle : elle ne déclenche rien et évite de relire CESAR.
+
+La détection combine deux signaux, tous deux réglables :
+
+- une absence sur un cours habituellement suivi, avec au moins 3 occurrences et
+  80 % de présences dans la fenêtre de référence ;
+- un volume quotidien supérieur à la médiane des mêmes jours de référence, avec
+  `volume_threshold` absences de plus (1 par défaut).
+
+Les absences prévues, les cours annulés et les émargements non ouverts sont
+exclus. L'historique conserve les journées, les anomalies par journée et les
+absences prévues pendant `retention_days` (365 par défaut), puis est purgé à
+chaque contrôle. Rien n'est envoyé à un serveur : le fichier reste dans le
+dossier de données local.
+
 ## Signature CDP
 
 `checkmate-browser` télécharge et épingle une version de Chrome for Testing avec
