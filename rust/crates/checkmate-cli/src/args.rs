@@ -580,7 +580,7 @@ fn veille_history_path(history: Option<PathBuf>, config: &Config) -> PathBuf {
 
 fn veille_start(value: &str) -> Result<String, String> {
     checkmate_core::schedule::parse_time(value)
-        .map(|time| checkmate_core::schedule::time_text(time))
+        .map(checkmate_core::schedule::time_text)
         .map_err(|error| error.0)
 }
 
@@ -594,7 +594,7 @@ fn veille_check(args: &VeilleCheckArgs) -> i32 {
         }
     };
     if let Some(history) = &args.history {
-        config.watcher.history_file = history.clone();
+        config.watcher.history_file.clone_from(history);
     }
     if args.no_notify {
         config.veille.notify = false;
