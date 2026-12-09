@@ -778,13 +778,57 @@ fn veille_save(context: &ActionContext, payload: &Value) -> Result<Value, (u16, 
         .get("veille")
         .cloned()
         .unwrap_or_else(|| fields.clone());
-    let veille: checkmate_core::config::VeilleConfig = serde_json::from_value(value)
-        .map_err(|error| (400, format!("réglages de la veille invalides : {error}")))?;
+    let mut veille = context.config.veille.clone();
+    merge_veille(&mut veille, &value).map_err(|error| (400, error))?;
     config_io::save_veille(&context.config_path, &veille).map_err(|error| (500, error.0))?;
     Ok(json!({
         "status": "ok",
         "message": "Réglages de la veille enregistrés. Un redémarrage peut être nécessaire.",
     }))
+}
+
+fn merge_veille(
+    veille: &mut checkmate_core::config::VeilleConfig,
+    value: &Value,
+) -> Result<(), String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "réglages de la veille invalides : objet attendu".to_owned())?;
+    if let Some(enabled) = object.get("enabled").and_then(Value::as_bool) {
+        veille.enabled = enabled;
+    }
+    if let Some(time) = object.get("time").and_then(Value::as_str) {
+        let parsed = checkmate_core::schedule::parse_time(time)
+            .map_err(|error| format!("heure de la veille invalide : {}", error.0))?;
+        veille.time = checkmate_core::schedule::time_text(parsed);
+    }
+    if let Some(weeks) = object.get("reference_weeks").and_then(Value::as_u64) {
+        let weeks = u8::try_from(weeks)
+            .ok()
+            .filter(|value| {
+                (checkmate_core::absence::MIN_REFERENCE_WEEKS
+                    ..=checkmate_core::absence::MAX_REFERENCE_WEEKS)
+                    .contains(value)
+            })
+            .ok_or_else(|| "semaines de référence hors bornes".to_owned())?;
+        veille.reference_weeks = weeks;
+    }
+    if let Some(per_course) = object.get("per_course").and_then(Value::as_bool) {
+        veille.per_course = per_course;
+    }
+    if let Some(daily) = object.get("daily_volume").and_then(Value::as_bool) {
+        veille.daily_volume = daily;
+    }
+    if let Some(threshold) = object.get("volume_threshold").and_then(Value::as_i64) {
+        if !(0..=5).contains(&threshold) {
+            return Err("seuil de volume hors bornes".to_owned());
+        }
+        veille.volume_threshold = threshold;
+    }
+    if let Some(notify) = object.get("notify").and_then(Value::as_bool) {
+        veille.notify = notify;
+    }
+    Ok(())
 }
 
 fn check_update(context: &ActionContext) -> Result<Value, (u16, String)> {
@@ -884,6 +928,33 @@ fn respond(stream: &mut TcpStream, status: u16, payload: &Value) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_reglages_veille_preservent_la_capture() {
+        let mut veille = checkmate_core::config::VeilleConfig {
+            absences_path: "/custom".to_owned(),
+            absences_marker: "data-custom".to_owned(),
+            retention_days: 90,
+            ..checkmate_core::config::VeilleConfig::default()
+        };
+        merge_veille(
+            &mut veille,
+            &json!({
+                "time": "20:00",
+                "reference_weeks": 4,
+                "volume_threshold": 2,
+                "notify": false,
+            }),
+        )
+        .expect("fusion");
+        assert_eq!(veille.time, "20:00");
+        assert_eq!(veille.reference_weeks, 4);
+        assert_eq!(veille.volume_threshold, 2);
+        assert!(!veille.notify);
+        assert_eq!(veille.absences_path, "/custom");
+        assert_eq!(veille.absences_marker, "data-custom");
+        assert_eq!(veille.retention_days, 90);
+    }
 
     #[test]
     fn sans_moteur_demarre_pas_de_date_epoque() {
