@@ -8,8 +8,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use time::Date;
+use time::{Date, OffsetDateTime, UtcOffset};
 
+use crate::absence::{Lesson, LessonStatus};
 use crate::html;
 use crate::signal::{SignalPayload, signal_key};
 
@@ -71,6 +72,100 @@ pub fn calendar_signal(html: &str, today: Date) -> Result<Option<AttendanceSigna
         }
     }
     Ok(None)
+}
+
+/// Tous les cours d'une journee et le statut de la ligne de l'etudiant.
+///
+/// Le calendrier CESAR porte `startDate` et `endDate` en millisecondes et un
+/// `attendanceSheet` imbrique. Une ligne signee donne une presence, une ligne
+/// ouverte non signee une absence, et l'absence de ligne un emargement non
+/// ouvert. Un cours annule est marque comme tel.
+pub fn calendar_day(html: &str, day: Date) -> Result<Vec<Lesson>, String> {
+    let attributes = calendar_attributes(html)?;
+    let settings = settings(&attributes)?;
+    let offset = OffsetDateTime::now_local()
+        .unwrap_or_else(|_| OffsetDateTime::now_utc())
+        .offset();
+    let mut lessons = Vec::new();
+    for course in &settings.schedules {
+        let Some(start_ms) = course.get("startDate").and_then(Value::as_i64) else {
+            continue;
+        };
+        let Some((start_date, start)) = local_time(start_ms, offset) else {
+            continue;
+        };
+        if start_date != day {
+            continue;
+        }
+        let end = course
+            .get("endDate")
+            .and_then(Value::as_i64)
+            .and_then(|value| local_time(value, offset))
+            .map_or_else(String::new, |(_, text)| text);
+        let cancelled = course
+            .get("cancelDesc")
+            .is_some_and(|value| !value.is_null())
+            || course
+                .get("lessonStatus")
+                .and_then(Value::as_str)
+                .is_some_and(|status| status.to_lowercase().contains("annul"));
+        let status = if cancelled {
+            LessonStatus::Cancelled
+        } else {
+            line_status(course, &settings)?
+        };
+        let room = course
+            .get("rooms")
+            .and_then(Value::as_array)
+            .and_then(|rooms| rooms.first())
+            .and_then(|room| room.get("name"))
+            .and_then(Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned);
+        lessons.push(Lesson {
+            start,
+            end,
+            course: course_label(course),
+            room,
+            status,
+        });
+    }
+    lessons.sort_by(|left, right| {
+        left.start
+            .cmp(&right.start)
+            .then_with(|| left.course.cmp(&right.course))
+    });
+    Ok(lessons)
+}
+
+fn local_time(milliseconds: i64, offset: UtcOffset) -> Option<(Date, String)> {
+    let seconds = milliseconds.checked_div(1_000)?;
+    let moment = OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()?
+        .to_offset(offset);
+    Some((
+        moment.date(),
+        format!("{:02}:{:02}", moment.hour(), moment.minute()),
+    ))
+}
+
+fn line_status(course: &Value, settings: &CalendarSettings) -> Result<LessonStatus, String> {
+    let mut lines = Vec::new();
+    collect_lines(course, &mut lines);
+    for line in lines {
+        let registration = line_registration(line)?;
+        if registration.is_none_or(|items| json_text(items.get("uuid")) != settings.student_uuid) {
+            continue;
+        }
+        if line_signed(line) {
+            return Ok(LessonStatus::Present);
+        }
+        if line.get("signingOff") == Some(&Value::Bool(true)) {
+            return Ok(LessonStatus::Absent);
+        }
+        return Ok(LessonStatus::NotOpen);
+    }
+    Ok(LessonStatus::NotOpen)
 }
 
 fn settings(attributes: &BTreeMap<String, String>) -> Result<CalendarSettings, String> {
@@ -357,6 +452,61 @@ mod tests {
             calendar_signal(&no_student, date!(2026 - 11 - 16)),
             Err("identifiant etudiant absent du calendrier".to_owned())
         );
+    }
+
+    #[test]
+    fn lit_les_cours_du_jour_et_leurs_statuts() {
+        let offset = OffsetDateTime::now_local()
+            .unwrap_or_else(|_| OffsetDateTime::now_utc())
+            .offset();
+        let start = time::macros::datetime!(2026 - 12 - 09 09:00).assume_offset(offset);
+        let start_ms = start.unix_timestamp() * 1_000;
+        let end_ms = (start.unix_timestamp() + 3 * 3_600) * 1_000;
+        let day = start.date();
+        let schedules = serde_json::json!([
+            {
+                "uuid": "c1",
+                "startDate": start_ms,
+                "endDate": end_ms,
+                "lessonStatus": "Actif",
+                "description": "",
+                "schoolSubject": {"name": "E14 WINDOWS SERVER"},
+                "rooms": [{"name": "Salle 10"}],
+                "attendanceSheet": {"attendanceSheetLines": [{
+                    "uuid": "l1",
+                    "signingOff": true,
+                    "signature": {"signed": true},
+                    "attendanceWithoutSignature": false,
+                    "planningGroupSubscription": {"studentRegistration": {"uuid": "e"}}
+                }]}
+            },
+            {
+                "uuid": "c2",
+                "startDate": start_ms + 4 * 3_600_000,
+                "endDate": end_ms + 4 * 3_600_000,
+                "lessonStatus": "Actif",
+                "schoolSubject": {"name": "E194 MATHS"},
+                "attendanceSheet": {"attendanceSheetLines": []}
+            },
+            {
+                "uuid": "c3",
+                "startDate": start_ms + 8 * 3_600_000,
+                "endDate": end_ms + 8 * 3_600_000,
+                "lessonStatus": "Annulé",
+                "cancelDesc": "Formateur absent",
+                "schoolSubject": {"name": "Anglais"}
+            }
+        ])
+        .to_string();
+        let html = page(&schedules, r#"{"uuid":"e"}"#, "60", "1700000030");
+        let lessons = calendar_day(&html, day).expect("calendrier");
+        assert_eq!(lessons.len(), 3);
+        assert_eq!(lessons[0].course, "E14 WINDOWS SERVER");
+        assert_eq!(lessons[0].start, "09:00");
+        assert_eq!(lessons[0].room.as_deref(), Some("Salle 10"));
+        assert_eq!(lessons[0].status, LessonStatus::Present);
+        assert_eq!(lessons[1].status, LessonStatus::NotOpen);
+        assert_eq!(lessons[2].status, LessonStatus::Cancelled);
     }
 
     #[test]
