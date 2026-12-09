@@ -810,6 +810,7 @@ fn veille_lesson_row(theme: &Theme, lesson: &VeilleLessonView) -> Div {
         match lesson.status.as_str() {
             "present" => (String::from("Présent"), Tone::Active),
             "absent" => (String::from("Absent"), Tone::Error),
+            "justified" => (String::from("Justifiée"), Tone::Neutral),
             "cancelled" => (String::from("Annulé"), Tone::Neutral),
             "not_open" => (String::from("Non ouvert"), Tone::Idle),
             _ => (String::from("Inconnu"), Tone::Neutral),

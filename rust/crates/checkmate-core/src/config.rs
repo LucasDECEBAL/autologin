@@ -293,7 +293,7 @@ impl Default for VeilleConfig {
             volume_threshold: absence::DEFAULT_VOLUME_THRESHOLD,
             retention_days: absence::DEFAULT_RETENTION_DAYS,
             notify: true,
-            absences_path: "/absences".to_owned(),
+            absences_path: "/mes-absences".to_owned(),
             absences_marker: absence::ABSENCES_MARKER.to_owned(),
         }
     }

@@ -457,7 +457,14 @@ def calendar_markup() -> str:
 
 
 ABSENCES_MARKER = "data-checkmate-absences-value"
-ABSENCE_STATUSES = {"present", "absent", "cancelled", "not_open", "unknown"}
+ABSENCE_STATUSES = {
+    "present",
+    "absent",
+    "justified",
+    "cancelled",
+    "not_open",
+    "unknown",
+}
 
 
 def clean_lesson(day: str, lesson: object) -> dict:
@@ -586,6 +593,7 @@ ABSENCES_STYLE = """
   }
   .st.present { background: #14532d; color: #bbf7d0; }
   .st.absent { background: #450a0a; color: #fecaca; }
+  .st.justified { background: #1e3a5f; color: #bfdbfe; }
   .st.cancelled { background: #334155; color: #cbd5e1; }
   .st.not_open { background: #422006; color: #fde68a; }
   .st.unknown { background: #312e81; color: #c7d2fe; }
@@ -594,6 +602,7 @@ ABSENCES_STYLE = """
 ABSENCE_LABELS = {
     "present": "Présent",
     "absent": "Absent",
+    "justified": "Absence justifiée",
     "cancelled": "Annulé",
     "not_open": "Émargement non ouvert",
     "unknown": "Inconnu",
@@ -909,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             self._serve_dashboard()
             return True
-        if path == "/absences":
+        if path in ("/absences", "/mes-absences"):
             self._serve_absences(query)
             return True
         if path == "/upload/cvec" and CESAR_HTTP in self.emulator.variants:

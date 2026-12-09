@@ -15,7 +15,7 @@ Identifiants par defaut : `demo` / `demo`.
 |-----|------|
 | `/connexion` | formulaire de connexion, cookie de session |
 | `/` | tableau de bord, bouton d'emargement affiche seulement si ouvert |
-| `/absences` | presences et absences du jour, avec le marqueur de la veille |
+| `/absences`, `/mes-absences` | presences et absences du jour, avec le marqueur de la veille |
 | `/admin` | ouvrir, fermer, reinitialiser l'emargement et simuler des absences |
 | `/api/state` | etat courant en JSON |
 | `/api/absences?date=AAAA-MM-JJ` | cours et absences d'une journee en JSON |
@@ -33,9 +33,9 @@ le watcher teste en rechargeant la page a chaque cycle.
 
 ## Veille du soir
 
-`/absences` sert la journee demandee avec `?date=AAAA-MM-JJ` et expose un
-marqueur HTML `data-checkmate-absences-value`. Sa valeur est une liste JSON de
-cours :
+`/absences` et `/mes-absences` servent la journee demandee avec
+`?date=AAAA-MM-JJ` et exposent un marqueur HTML
+`data-checkmate-absences-value`. Sa valeur est une liste JSON de cours :
 
 ```json
 [
