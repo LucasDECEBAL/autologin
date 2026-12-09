@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::absence;
 use crate::schedule::{self, Schedule, ScheduleError};
 
 /// Service par defaut du trousseau.
@@ -60,6 +61,7 @@ pub struct DefaultPaths {
     pub state_file: PathBuf,
     pub http_cookies_file: PathBuf,
     pub signature_file: PathBuf,
+    pub history_file: PathBuf,
 }
 
 impl DefaultPaths {
@@ -72,6 +74,7 @@ impl DefaultPaths {
             state_file: PathBuf::from("state.json"),
             http_cookies_file: PathBuf::from("http-cookies.json"),
             signature_file: PathBuf::from("signature.json"),
+            history_file: PathBuf::from("history.json"),
         }
     }
 }
@@ -213,6 +216,7 @@ pub struct WatcherConfig {
     pub profile_dir: PathBuf,
     pub state_file: PathBuf,
     pub http_cookies_file: PathBuf,
+    pub history_file: PathBuf,
 }
 
 /// Signature enregistree.
@@ -251,6 +255,58 @@ pub struct BroadcastConfig {
     pub endpoint: String,
 }
 
+/// Veille du soir et detection des absences.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VeilleConfig {
+    /// Active le controle quotidien.
+    pub enabled: bool,
+    /// Heure du controle, au format `HH:MM`.
+    pub time: String,
+    /// Fenetre de reference, en semaines.
+    pub reference_weeks: u8,
+    /// Active le signal par cours.
+    pub per_course: bool,
+    /// Active le signal de volume quotidien.
+    pub daily_volume: bool,
+    /// Nombre d'absences au-dessus de la mediane avant alerte.
+    pub volume_threshold: i64,
+    /// Conservation de l'historique, en jours.
+    pub retention_days: i64,
+    /// Envoie une notification quand une absence est inhabituelle.
+    pub notify: bool,
+    /// Chemin CESAR de la page des absences.
+    pub absences_path: String,
+}
+
+impl Default for VeilleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            time: "19:00".to_owned(),
+            reference_weeks: absence::DEFAULT_REFERENCE_WEEKS,
+            per_course: true,
+            daily_volume: true,
+            volume_threshold: absence::DEFAULT_VOLUME_THRESHOLD,
+            retention_days: absence::DEFAULT_RETENTION_DAYS,
+            notify: true,
+            absences_path: "/absences".to_owned(),
+        }
+    }
+}
+
+impl VeilleConfig {
+    /// Reglages de detection associes.
+    #[must_use]
+    pub fn detection(&self) -> absence::DetectionConfig {
+        absence::DetectionConfig {
+            reference_weeks: self.reference_weeks,
+            per_course: self.per_course,
+            daily_volume: self.daily_volume,
+            volume_threshold: self.volume_threshold,
+        }
+    }
+}
+
 /// Configuration complete de l'application.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -260,6 +316,7 @@ pub struct Config {
     pub notifications: NotificationConfig,
     pub selectors: Selectors,
     pub schedule: Schedule,
+    pub veille: VeilleConfig,
     pub updates: UpdatesConfig,
     pub analytics: AnalyticsConfig,
     pub broadcast: BroadcastConfig,
@@ -308,6 +365,7 @@ pub fn default_config(paths: &DefaultPaths, version: &str) -> Config {
             profile_dir: paths.profile_dir.clone(),
             state_file: paths.state_file.clone(),
             http_cookies_file: paths.http_cookies_file.clone(),
+            history_file: paths.history_file.clone(),
         },
         signature: SignatureConfig {
             file: paths.signature_file.clone(),
@@ -328,6 +386,7 @@ pub fn default_config(paths: &DefaultPaths, version: &str) -> Config {
             )
             .unwrap_or_default(),
         },
+        veille: VeilleConfig::default(),
         updates: default_updates(true, version),
         analytics: AnalyticsConfig {
             enabled: true,
@@ -674,6 +733,7 @@ fn load_watcher(
         profile_dir: paths.profile_dir.clone(),
         state_file: paths.state_file.clone(),
         http_cookies_file: paths.http_cookies_file.clone(),
+        history_file: paths.history_file.clone(),
     };
     Ok(WatcherConfig {
         poll_interval: integer(raw, "poll_interval", defaults.poll_interval)?,
@@ -700,6 +760,13 @@ fn load_watcher(
             raw,
             "http_cookies_file",
             &defaults.http_cookies_file,
+            paths,
+            environment,
+        ),
+        history_file: path(
+            raw,
+            "history_file",
+            &defaults.history_file,
             paths,
             environment,
         ),
@@ -751,6 +818,59 @@ fn string_list(value: Option<&toml::Value>, default: &[&str]) -> Result<Vec<Stri
             "une liste de chaines est attendue".to_owned(),
         )),
     }
+}
+
+fn load_veille(root: &toml::Table) -> Result<VeilleConfig, ConfigError> {
+    let raw = table(root, "veille")?;
+    let time = text(raw, "time", "19:00");
+    let parsed_time =
+        schedule::parse_time(&time).map_err(|error| ConfigError(format!("[veille] {error}")))?;
+    let reference_weeks = integer(
+        raw,
+        "reference_weeks",
+        i64::from(absence::DEFAULT_REFERENCE_WEEKS),
+    )?;
+    let reference_weeks = u8::try_from(reference_weeks)
+        .ok()
+        .filter(|value| {
+            (absence::MIN_REFERENCE_WEEKS..=absence::MAX_REFERENCE_WEEKS).contains(value)
+        })
+        .ok_or_else(|| {
+            ConfigError(format!(
+                "[veille] reference_weeks doit être entre {} et {}",
+                absence::MIN_REFERENCE_WEEKS,
+                absence::MAX_REFERENCE_WEEKS
+            ))
+        })?;
+    let volume_threshold = integer(raw, "volume_threshold", absence::DEFAULT_VOLUME_THRESHOLD)?;
+    if !(0..=5).contains(&volume_threshold) {
+        return Err(ConfigError(
+            "[veille] volume_threshold doit être entre 0 et 5".to_owned(),
+        ));
+    }
+    let retention_days = integer(raw, "retention_days", absence::DEFAULT_RETENTION_DAYS)?;
+    if !(30..=3650).contains(&retention_days) {
+        return Err(ConfigError(
+            "[veille] retention_days doit être entre 30 et 3650".to_owned(),
+        ));
+    }
+    let absences_path = text(raw, "absences_path", "/absences").trim().to_owned();
+    if !absences_path.starts_with('/') {
+        return Err(ConfigError(
+            "[veille] absences_path doit commencer par /".to_owned(),
+        ));
+    }
+    Ok(VeilleConfig {
+        enabled: boolean(raw, "enabled", true)?,
+        time: schedule::time_text(parsed_time),
+        reference_weeks,
+        per_course: boolean(raw, "per_course", true)?,
+        daily_volume: boolean(raw, "daily_volume", true)?,
+        volume_threshold,
+        retention_days,
+        notify: boolean(raw, "notify", true)?,
+        absences_path,
+    })
 }
 
 fn load_updates(root: &toml::Table, version: &str) -> Result<UpdatesConfig, ConfigError> {
@@ -835,6 +955,7 @@ pub fn load_config(
         notifications: load_notifications(&root)?,
         selectors: load_selectors(&root)?,
         schedule: load_schedule(&root)?,
+        veille: load_veille(&root)?,
         updates: load_updates(&root, version)?,
         analytics: load_analytics(&root)?,
         broadcast: load_broadcast(&root)?,
@@ -938,6 +1059,10 @@ pub fn config_to_toml(
             "http_cookies_file",
             toml::Value::String(watcher.http_cookies_file.to_string_lossy().into_owned()),
         ),
+        (
+            "history_file",
+            toml::Value::String(watcher.history_file.to_string_lossy().into_owned()),
+        ),
     ];
     if let Some(value) = &watcher.executable_path {
         watcher_pairs.push(("executable_path", toml::Value::String(value.clone())));
@@ -998,6 +1123,35 @@ pub fn config_to_toml(
                 strings_to_array(&days_to_names(&config.schedule.days)),
             ),
             ("windows", strings_to_array(&schedule_windows)),
+        ]),
+    );
+    root.insert(
+        "veille".to_owned(),
+        toml_table(vec![
+            ("enabled", toml::Value::Boolean(config.veille.enabled)),
+            ("time", toml::Value::String(config.veille.time.clone())),
+            (
+                "reference_weeks",
+                toml::Value::Integer(i64::from(config.veille.reference_weeks)),
+            ),
+            ("per_course", toml::Value::Boolean(config.veille.per_course)),
+            (
+                "daily_volume",
+                toml::Value::Boolean(config.veille.daily_volume),
+            ),
+            (
+                "volume_threshold",
+                toml::Value::Integer(config.veille.volume_threshold),
+            ),
+            (
+                "retention_days",
+                toml::Value::Integer(config.veille.retention_days),
+            ),
+            ("notify", toml::Value::Boolean(config.veille.notify)),
+            (
+                "absences_path",
+                toml::Value::String(config.veille.absences_path.clone()),
+            ),
         ]),
     );
     root.insert(
@@ -1134,6 +1288,7 @@ pub fn patch_toml_document(
     patch_signature(doc, config);
     patch_notifications(doc, config);
     patch_schedule(doc, config);
+    patch_veille(doc, config);
     patch_updates(doc, config);
     patch_analytics(doc, config);
     patch_broadcast(doc, config);
@@ -1187,6 +1342,11 @@ fn patch_watcher(doc: &mut toml_edit::DocumentMut, config: &Config) {
         "http_cookies_file",
         &watcher.http_cookies_file.to_string_lossy(),
     );
+    set_string(
+        table,
+        "history_file",
+        &watcher.history_file.to_string_lossy(),
+    );
     if let Some(value) = &watcher.executable_path {
         set_string(table, "executable_path", value);
     } else {
@@ -1224,6 +1384,22 @@ fn patch_schedule(doc: &mut toml_edit::DocumentMut, config: &Config) {
         .map(ToString::to_string)
         .collect::<Vec<_>>();
     set_string_array(table, "windows", &windows);
+}
+
+fn patch_veille(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    let Ok(table) = ensure_table(doc, "veille") else {
+        return;
+    };
+    let veille = &config.veille;
+    set_bool(table, "enabled", veille.enabled);
+    set_string(table, "time", &veille.time);
+    set_int(table, "reference_weeks", i64::from(veille.reference_weeks));
+    set_bool(table, "per_course", veille.per_course);
+    set_bool(table, "daily_volume", veille.daily_volume);
+    set_int(table, "volume_threshold", veille.volume_threshold);
+    set_int(table, "retention_days", veille.retention_days);
+    set_bool(table, "notify", veille.notify);
+    set_string(table, "absences_path", &veille.absences_path);
 }
 
 fn patch_updates(doc: &mut toml_edit::DocumentMut, config: &Config) {
@@ -1302,6 +1478,46 @@ mod tests {
             "button.buttonPresent"
         );
         assert_eq!(config.updates.channel, "beta");
+        assert!(config.veille.enabled);
+        assert_eq!(config.veille.time, "19:00");
+        assert_eq!(config.veille.reference_weeks, 8);
+        assert_eq!(config.veille.volume_threshold, 1);
+        assert_eq!(config.watcher.history_file, PathBuf::from("history.json"));
+    }
+
+    #[test]
+    fn charge_les_reglages_de_la_veille() {
+        let text = format!(
+            "{MINIMAL}[veille]\nenabled = false\ntime = \"20:30\"\nreference_weeks = 4\nper_course = false\ndaily_volume = true\nvolume_threshold = 2\nretention_days = 180\nnotify = false\nabsences_path = \"/presences\"\n"
+        );
+        let config = load(&text).expect("config");
+        assert!(!config.veille.enabled);
+        assert_eq!(config.veille.time, "20:30");
+        assert_eq!(config.veille.reference_weeks, 4);
+        assert!(!config.veille.per_course);
+        assert!(config.veille.daily_volume);
+        assert_eq!(config.veille.volume_threshold, 2);
+        assert_eq!(config.veille.retention_days, 180);
+        assert!(!config.veille.notify);
+        assert_eq!(config.veille.absences_path, "/presences");
+    }
+
+    #[test]
+    fn refuse_une_heure_de_veille_invalide() {
+        let error =
+            load(&format!("{MINIMAL}[veille]\ntime = \"25:00\"")).expect_err("heure invalide");
+        assert!(error.0.contains("[veille]"));
+    }
+
+    #[test]
+    fn refuse_une_reference_de_veille_hors_bornes() {
+        assert!(load(&format!("{MINIMAL}[veille]\nreference_weeks = 2")).is_err());
+        assert!(load(&format!("{MINIMAL}[veille]\nreference_weeks = 20")).is_err());
+    }
+
+    #[test]
+    fn refuse_un_seuil_de_volume_negatif() {
+        assert!(load(&format!("{MINIMAL}[veille]\nvolume_threshold = -1")).is_err());
     }
 
     #[test]

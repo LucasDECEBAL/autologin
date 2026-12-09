@@ -59,6 +59,12 @@ pub fn default_http_cookies_file() -> PathBuf {
     data_dir().join("http-cookies.json")
 }
 
+/// Historique local de la veille du soir.
+#[must_use]
+pub fn default_history_file() -> PathBuf {
+    data_dir().join("history.json")
+}
+
 /// Cache des selecteurs distants.
 #[must_use]
 pub fn default_selectors_cache_file() -> PathBuf {
@@ -134,6 +140,7 @@ pub fn config_defaults() -> checkmate_core::config::DefaultPaths {
         state_file: default_state_file(),
         http_cookies_file: default_http_cookies_file(),
         signature_file: default_signature_path(),
+        history_file: default_history_file(),
     }
 }
 
