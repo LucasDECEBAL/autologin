@@ -9,8 +9,11 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use time::macros::format_description;
 use time::{Date, Duration, Weekday};
+
+use crate::html;
 
 /// Version du format `history.json`.
 pub const HISTORY_VERSION: u32 = 1;
@@ -420,6 +423,30 @@ impl Detection {
     }
 }
 
+/// Enregistre une journee, met a jour le dernier controle et detecte.
+///
+/// Rend la detection apres purge de l'historique. Une journee sans cours est
+/// enregistree telle quelle : elle ne declenche rien mais evite de relire CESAR.
+#[must_use]
+pub fn record_and_detect(
+    history: &mut History,
+    date: Date,
+    lessons: Vec<Lesson>,
+    config: DetectionConfig,
+    retention_days: i64,
+    fetched_at: &str,
+) -> Detection {
+    let day = DayRecord {
+        lessons,
+        source: "cesar".to_owned(),
+        fetched_at: Some(fetched_at.to_owned()),
+    };
+    history.record_day(date, day, Some(fetched_at));
+    history.set_last_check(date, fetched_at);
+    history.prune(date, retention_days);
+    detect(history, date, config)
+}
+
 /// Detecte les absences inhabituelles du jour.
 #[must_use]
 #[allow(clippy::cast_precision_loss)]
@@ -615,6 +642,107 @@ pub fn date_key(date: Date) -> String {
 #[must_use]
 pub fn parse_date(value: &str) -> Option<Date> {
     Date::parse(value.trim(), &format_description!("[year]-[month]-[day]")).ok()
+}
+
+/// Attribut qui porte la liste des cours et absences du jour.
+pub const ABSENCES_MARKER: &str = "data-checkmate-absences-value";
+
+/// Lit la page d'absences CESAR.
+///
+/// Le marqueur est configurable pour permettre d'adapter la lecture apres une
+/// capture du vrai site sans modifier le code. Le JSON accepte soit une liste
+/// de cours, soit un objet qui contient une cle `lessons`.
+pub fn parse_absences(page: &str, date: Date, marker: &str) -> Result<Vec<Lesson>, String> {
+    let marker = if marker.trim().is_empty() {
+        ABSENCES_MARKER
+    } else {
+        marker.trim()
+    };
+    let payload = html::elements(page)
+        .into_iter()
+        .find_map(|element| element.attributes.get(marker).cloned())
+        .ok_or_else(|| format!("marqueur d'absences CESAR absent : {marker}"))?;
+    let value: Value =
+        serde_json::from_str(&payload).map_err(|_| "liste d'absences CESAR invalide".to_owned())?;
+    let items = match value {
+        Value::Array(items) => items,
+        Value::Object(mut object) => match object.remove("lessons") {
+            Some(Value::Array(items)) => items,
+            _ => return Err("liste d'absences CESAR invalide".to_owned()),
+        },
+        _ => return Err("liste d'absences CESAR invalide".to_owned()),
+    };
+    let expected_date = date_key(date);
+    let mut lessons = Vec::new();
+    for item in items {
+        let Value::Object(object) = item else {
+            continue;
+        };
+        if let Some(item_date) = object.get("date").and_then(Value::as_str)
+            && !item_date.trim().is_empty()
+            && item_date != expected_date
+        {
+            continue;
+        }
+        let start = text_field(&object, "start");
+        let end = text_field(&object, "end");
+        let course = text_field(&object, "course");
+        if start.is_empty() && course.is_empty() {
+            continue;
+        }
+        let room = object
+            .get("room")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        lessons.push(Lesson {
+            start,
+            end,
+            course: if course.is_empty() {
+                "Cours".to_owned()
+            } else {
+                course
+            },
+            room,
+            status: lesson_status(&object),
+        });
+    }
+    lessons.sort_by(|left, right| left.start.cmp(&right.start));
+    Ok(lessons)
+}
+
+fn text_field(object: &serde_json::Map<String, Value>, key: &str) -> String {
+    object
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn lesson_status(object: &serde_json::Map<String, Value>) -> LessonStatus {
+    if let Some(status) = object.get("status").and_then(Value::as_str) {
+        return match status.trim().to_lowercase().as_str() {
+            "present" | "presence" | "signed" | "signe" => LessonStatus::Present,
+            "absent" | "absence" => LessonStatus::Absent,
+            "cancelled" | "canceled" | "annule" | "annulee" => LessonStatus::Cancelled,
+            "not_open" | "not-open" | "non_ouvert" | "non-ouvert" => LessonStatus::NotOpen,
+            _ => LessonStatus::Unknown,
+        };
+    }
+    if object.get("signed").and_then(Value::as_bool) == Some(true) {
+        return LessonStatus::Present;
+    }
+    if object.get("absent").and_then(Value::as_bool) == Some(true) {
+        return LessonStatus::Absent;
+    }
+    if object.get("cancelled").and_then(Value::as_bool) == Some(true)
+        || object.get("canceled").and_then(Value::as_bool) == Some(true)
+    {
+        return LessonStatus::Cancelled;
+    }
+    LessonStatus::Unknown
 }
 
 /// Jour de la semaine indexe comme le planning (lundi = 0).
@@ -880,5 +1008,46 @@ mod tests {
         assert!(!detection.unusual());
         assert_eq!(detection.lessons, 0);
         assert_eq!(detection.daily.reference_days, 0);
+    }
+
+    #[test]
+    fn lit_la_page_d_absences() {
+        let page = r#"<div data-checkmate-absences-value="[{&quot;date&quot;:&quot;2026-12-09&quot;,&quot;start&quot;:&quot;10:00&quot;,&quot;end&quot;:&quot;11:00&quot;,&quot;course&quot;:&quot;Anglais&quot;,&quot;room&quot;:&quot;A04&quot;,&quot;status&quot;:&quot;absent&quot;},{&quot;start&quot;:&quot;08:30&quot;,&quot;end&quot;:&quot;09:30&quot;,&quot;course&quot;:&quot;Mathématiques&quot;,&quot;status&quot;:&quot;present&quot;}]"></div>"#;
+        let lessons = parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).expect("page");
+        assert_eq!(lessons.len(), 2);
+        assert_eq!(lessons[0].course, "Mathématiques");
+        assert_eq!(lessons[0].status, LessonStatus::Present);
+        assert_eq!(lessons[1].course, "Anglais");
+        assert_eq!(lessons[1].status, LessonStatus::Absent);
+        assert_eq!(lessons[1].room.as_deref(), Some("A04"));
+    }
+
+    #[test]
+    fn accepte_un_objet_avec_lessons() {
+        let page = r#"<div data-checkmate-absences-value="{&quot;date&quot;:&quot;2026-12-09&quot;,&quot;lessons&quot;:[{&quot;start&quot;:&quot;14:00&quot;,&quot;end&quot;:&quot;15:00&quot;,&quot;course&quot;:&quot;Histoire&quot;,&quot;absent&quot;:true}]}"></div>"#;
+        let lessons = parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).expect("page");
+        assert_eq!(lessons.len(), 1);
+        assert_eq!(lessons[0].status, LessonStatus::Absent);
+    }
+
+    #[test]
+    fn filtre_les_cours_d_une_autre_date() {
+        let page = r#"<div data-checkmate-absences-value="[{&quot;date&quot;:&quot;2026-12-08&quot;,&quot;start&quot;:&quot;10:00&quot;,&quot;course&quot;:&quot;Anglais&quot;,&quot;status&quot;:&quot;absent&quot;},{&quot;date&quot;:&quot;2026-12-09&quot;,&quot;start&quot;:&quot;10:00&quot;,&quot;course&quot;:&quot;Anglais&quot;,&quot;status&quot;:&quot;present&quot;}]"></div>"#;
+        let lessons = parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).expect("page");
+        assert_eq!(lessons.len(), 1);
+        assert_eq!(lessons[0].status, LessonStatus::Present);
+    }
+
+    #[test]
+    fn refuse_une_page_sans_marqueur() {
+        let error = parse_absences("<html></html>", date!(2026 - 12 - 09), ABSENCES_MARKER)
+            .expect_err("marqueur");
+        assert!(error.contains("marqueur"));
+    }
+
+    #[test]
+    fn refuse_un_json_d_absences_invalide() {
+        let page = r#"<div data-checkmate-absences-value="pas du json"></div>"#;
+        assert!(parse_absences(page, date!(2026 - 12 - 09), ABSENCES_MARKER).is_err());
     }
 }
