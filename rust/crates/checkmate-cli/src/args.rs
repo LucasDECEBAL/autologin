@@ -866,7 +866,7 @@ fn veille_inspect(args: &VeilleInspectArgs) -> i32 {
     match absence::parse_absences(&html, day, &config.veille.absences_marker) {
         Ok(lessons) => {
             println!(
-                "{} cours lus le {} avec le marqueur {}",
+                "{} cours lus le {} (marqueur {} ou tableau Mes Absences)",
                 lessons.len(),
                 absence::date_key(day),
                 config.veille.absences_marker
@@ -886,7 +886,7 @@ fn veille_inspect(args: &VeilleInspectArgs) -> i32 {
         Err(error) => {
             eprintln!("lecture impossible : {error}");
             eprintln!(
-                "La page ne correspond pas au marqueur [veille] absences_marker = {}.",
+                "La page ne correspond ni au marqueur [veille] absences_marker = {} ni au tableau Mes Absences.",
                 config.veille.absences_marker
             );
             eprintln!("Garde le HTML hors du depot et transmets-le pour adapter le lecteur.");
