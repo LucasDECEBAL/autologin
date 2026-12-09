@@ -76,6 +76,34 @@ pub fn save(
     Ok(path.to_path_buf())
 }
 
+/// Change les reglages de la veille sans toucher aux secrets ni aux cles inconnues.
+pub fn save_veille(
+    path: &Path,
+    veille: &checkmate_core::config::VeilleConfig,
+) -> Result<Config, ConfigError> {
+    let guard = Lock::acquire(path)?;
+    let current = fs::read_to_string(path).map_err(|error| {
+        ConfigError(format!(
+            "fichier de configuration introuvable : {} ({error})",
+            path.display()
+        ))
+    })?;
+    let mut doc = current
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|error| ConfigError(format!("TOML invalide : {error}")))?;
+    config::set_veille_doc(&mut doc, veille);
+    write_atomic(path, &doc.to_string()).map_err(io_error)?;
+    drop(guard);
+    load_with(path, false)
+}
+
+/// Active ou desactive la veille en conservant le reste des reglages.
+pub fn save_veille_enabled(path: &Path, enabled: bool) -> Result<Config, ConfigError> {
+    let mut veille = load_with(path, false)?.veille;
+    veille.enabled = enabled;
+    save_veille(path, &veille)
+}
+
 /// Change le canal de mise a jour sans toucher aux secrets ni aux cles inconnues.
 pub fn save_channel(path: &Path, channel: &str) -> Result<Config, ConfigError> {
     let guard = Lock::acquire(path)?;

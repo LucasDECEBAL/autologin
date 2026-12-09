@@ -12,6 +12,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use checkmate_core::absence::{self, Lesson};
 use checkmate_core::config::Config;
 use checkmate_core::detection::{self, AttendanceSignal};
 use checkmate_core::html;
@@ -81,6 +82,8 @@ pub struct CesarHttp {
     login_url: String,
     login_path: String,
     dashboard_url: String,
+    absences_url: String,
+    absences_marker: String,
     username: String,
     password: String,
 }
@@ -91,6 +94,7 @@ impl CesarHttp {
         let base_url = config.cesar.base_url.trim_end_matches('/').to_owned();
         let login_url = config.cesar.login_url();
         let dashboard_url = config.cesar.dashboard_url();
+        let absences_url = format!("{}{}", base_url, config.veille.absences_path);
         let host = host_of(&base_url)?;
         let jar = CookieJar::load(&config.watcher.http_cookies_file, &host);
         let agent = ureq::Agent::config_builder()
@@ -107,6 +111,8 @@ impl CesarHttp {
             login_url,
             login_path: config.cesar.login_path.clone(),
             dashboard_url,
+            absences_url,
+            absences_marker: config.veille.absences_marker.clone(),
             username: config.cesar.username.clone(),
             password: config.cesar.password.clone(),
         };
@@ -192,6 +198,40 @@ impl CesarHttp {
     pub fn check(&mut self, today: Date) -> Result<Option<AttendanceSignal>, TransportError> {
         let response = self.dashboard()?;
         detection::calendar_signal(&response.body, today).map_err(TransportError)
+    }
+
+    /// URL de la page d'absences pour une date.
+    #[must_use]
+    pub fn absences_url_for(&self, day: Date) -> String {
+        let separator = if self.absences_url.contains('?') {
+            '&'
+        } else {
+            '?'
+        };
+        format!(
+            "{}{}date={}",
+            self.absences_url,
+            separator,
+            absence::date_key(day)
+        )
+    }
+
+    /// Lit les cours et absences d'une journee.
+    pub fn absences(&mut self, day: Date) -> Result<Vec<Lesson>, TransportError> {
+        let url = self.absences_url_for(day);
+        let response = self.follow(Method::Get, url.clone(), None, &[])?;
+        response.check()?;
+        if !login::is_login_path(path_of(&response.url), &self.login_path) {
+            return absence::parse_absences(&response.body, day, &self.absences_marker)
+                .map_err(TransportError);
+        }
+        self.login()?;
+        let refreshed = self.follow(Method::Get, url, None, &[])?;
+        refreshed.check()?;
+        if login::is_login_path(path_of(&refreshed.url), &self.login_path) {
+            return Err(TransportError(login::EXPIRED_SESSION.to_owned()));
+        }
+        absence::parse_absences(&refreshed.body, day, &self.absences_marker).map_err(TransportError)
     }
 
     /// Ecrit le jar au mieux : un echec coute seulement une reconnexion.
@@ -491,6 +531,56 @@ mod integration {
                 .get("127.0.0.1", SESSION_COOKIE)
                 .map(|cookie| cookie.value.as_str()),
             Some("abc")
+        );
+        server.join().expect("serveur");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lit_les_absences_apres_connexion() {
+        let dir = directory("absences");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("ecoute");
+        let port = listener.local_addr().expect("adresse").port();
+        let server = std::thread::spawn(move || {
+            for _ in 0..4 {
+                let (mut stream, _) = listener.accept().expect("connexion");
+                let (line, _headers, _body) = read_request(&mut stream);
+                if line.starts_with("GET /connexion") {
+                    respond(
+                        &mut stream,
+                        200,
+                        "",
+                        r#"<form><input name="_csrf_token" value="tok"></form>"#,
+                    );
+                } else if line.starts_with("POST /connexion") {
+                    respond(
+                        &mut stream,
+                        303,
+                        "Location: /\r\nSet-Cookie: PHPSESSID=abc; Path=/; HttpOnly; SameSite=Lax\r\n",
+                        "",
+                    );
+                } else if line.starts_with("GET /absences") {
+                    respond(
+                        &mut stream,
+                        200,
+                        "",
+                        r#"<div data-checkmate-absences-value="[{&quot;start&quot;:&quot;10:00&quot;,&quot;end&quot;:&quot;11:00&quot;,&quot;course&quot;:&quot;Anglais&quot;,&quot;status&quot;:&quot;absent&quot;},{&quot;start&quot;:&quot;08:30&quot;,&quot;end&quot;:&quot;09:30&quot;,&quot;course&quot;:&quot;Mathématiques&quot;,&quot;status&quot;:&quot;present&quot;}]"></div>"#,
+                    );
+                } else {
+                    respond(&mut stream, 200, "", "<html>accueil</html>");
+                }
+            }
+        });
+        let config = config_for(port, &dir);
+        let mut session = CesarHttp::open(&config).expect("session");
+        let lessons = session
+            .absences(time::macros::date!(2026 - 12 - 09))
+            .expect("absences");
+        assert_eq!(lessons.len(), 2);
+        assert_eq!(lessons[0].course, "Mathématiques");
+        assert_eq!(
+            lessons[1].status,
+            checkmate_core::absence::LessonStatus::Absent
         );
         server.join().expect("serveur");
         let _ = std::fs::remove_dir_all(&dir);

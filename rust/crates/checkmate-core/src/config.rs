@@ -276,6 +276,8 @@ pub struct VeilleConfig {
     pub notify: bool,
     /// Chemin CESAR de la page des absences.
     pub absences_path: String,
+    /// Attribut HTML qui porte la liste des cours et absences.
+    pub absences_marker: String,
 }
 
 impl Default for VeilleConfig {
@@ -290,6 +292,7 @@ impl Default for VeilleConfig {
             retention_days: absence::DEFAULT_RETENTION_DAYS,
             notify: true,
             absences_path: "/absences".to_owned(),
+            absences_marker: absence::ABSENCES_MARKER.to_owned(),
         }
     }
 }
@@ -860,6 +863,14 @@ fn load_veille(root: &toml::Table) -> Result<VeilleConfig, ConfigError> {
             "[veille] absences_path doit commencer par /".to_owned(),
         ));
     }
+    let absences_marker = text(raw, "absences_marker", absence::ABSENCES_MARKER)
+        .trim()
+        .to_owned();
+    if absences_marker.is_empty() {
+        return Err(ConfigError(
+            "[veille] absences_marker ne doit pas être vide".to_owned(),
+        ));
+    }
     Ok(VeilleConfig {
         enabled: boolean(raw, "enabled", true)?,
         time: schedule::time_text(parsed_time),
@@ -870,6 +881,7 @@ fn load_veille(root: &toml::Table) -> Result<VeilleConfig, ConfigError> {
         retention_days,
         notify: boolean(raw, "notify", true)?,
         absences_path,
+        absences_marker,
     })
 }
 
@@ -1152,6 +1164,10 @@ pub fn config_to_toml(
                 "absences_path",
                 toml::Value::String(config.veille.absences_path.clone()),
             ),
+            (
+                "absences_marker",
+                toml::Value::String(config.veille.absences_marker.clone()),
+            ),
         ]),
     );
     root.insert(
@@ -1386,11 +1402,11 @@ fn patch_schedule(doc: &mut toml_edit::DocumentMut, config: &Config) {
     set_string_array(table, "windows", &windows);
 }
 
-fn patch_veille(doc: &mut toml_edit::DocumentMut, config: &Config) {
+/// Ecrit la section `[veille]` dans un document TOML existant.
+pub fn set_veille_doc(doc: &mut toml_edit::DocumentMut, veille: &VeilleConfig) {
     let Ok(table) = ensure_table(doc, "veille") else {
         return;
     };
-    let veille = &config.veille;
     set_bool(table, "enabled", veille.enabled);
     set_string(table, "time", &veille.time);
     set_int(table, "reference_weeks", i64::from(veille.reference_weeks));
@@ -1400,6 +1416,11 @@ fn patch_veille(doc: &mut toml_edit::DocumentMut, config: &Config) {
     set_int(table, "retention_days", veille.retention_days);
     set_bool(table, "notify", veille.notify);
     set_string(table, "absences_path", &veille.absences_path);
+    set_string(table, "absences_marker", &veille.absences_marker);
+}
+
+fn patch_veille(doc: &mut toml_edit::DocumentMut, config: &Config) {
+    set_veille_doc(doc, &config.veille);
 }
 
 fn patch_updates(doc: &mut toml_edit::DocumentMut, config: &Config) {
@@ -1482,13 +1503,14 @@ mod tests {
         assert_eq!(config.veille.time, "19:00");
         assert_eq!(config.veille.reference_weeks, 8);
         assert_eq!(config.veille.volume_threshold, 1);
+        assert_eq!(config.veille.absences_marker, absence::ABSENCES_MARKER);
         assert_eq!(config.watcher.history_file, PathBuf::from("history.json"));
     }
 
     #[test]
     fn charge_les_reglages_de_la_veille() {
         let text = format!(
-            "{MINIMAL}[veille]\nenabled = false\ntime = \"20:30\"\nreference_weeks = 4\nper_course = false\ndaily_volume = true\nvolume_threshold = 2\nretention_days = 180\nnotify = false\nabsences_path = \"/presences\"\n"
+            "{MINIMAL}[veille]\nenabled = false\ntime = \"20:30\"\nreference_weeks = 4\nper_course = false\ndaily_volume = true\nvolume_threshold = 2\nretention_days = 180\nnotify = false\nabsences_path = \"/presences\"\nabsences_marker = \"data-test-absences\"\n"
         );
         let config = load(&text).expect("config");
         assert!(!config.veille.enabled);
@@ -1500,6 +1522,7 @@ mod tests {
         assert_eq!(config.veille.retention_days, 180);
         assert!(!config.veille.notify);
         assert_eq!(config.veille.absences_path, "/presences");
+        assert_eq!(config.veille.absences_marker, "data-test-absences");
     }
 
     #[test]

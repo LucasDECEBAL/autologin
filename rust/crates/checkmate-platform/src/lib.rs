@@ -35,6 +35,7 @@ pub mod state_io;
 pub mod support_io;
 pub mod tray;
 pub mod update_io;
+pub mod veille;
 pub mod watcher_engine;
 
 /// Plateforme de compilation, pour les journaux et le diagnostic.
