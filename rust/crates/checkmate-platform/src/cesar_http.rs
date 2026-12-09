@@ -216,6 +216,12 @@ impl CesarHttp {
         )
     }
 
+    /// Lit les cours de la journee et le statut de la ligne de l'etudiant.
+    pub fn day_lessons(&mut self, day: Date) -> Result<Vec<Lesson>, TransportError> {
+        let response = self.dashboard()?;
+        detection::calendar_day(&response.body, day).map_err(TransportError)
+    }
+
     /// Lit les cours et absences d'une journee.
     pub fn absences(&mut self, day: Date) -> Result<Vec<Lesson>, TransportError> {
         let url = self.absences_url_for(day);
@@ -559,7 +565,8 @@ mod integration {
                         "Location: /\r\nSet-Cookie: PHPSESSID=abc; Path=/; HttpOnly; SameSite=Lax\r\n",
                         "",
                     );
-                } else if line.starts_with("GET /absences") {
+                } else if line.starts_with("GET /absences") || line.starts_with("GET /mes-absences")
+                {
                     respond(
                         &mut stream,
                         200,

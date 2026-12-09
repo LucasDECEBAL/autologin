@@ -72,7 +72,12 @@ pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, Stri
     let mut session = CesarHttp::open(config).map_err(|error| error.0)?;
     let fetched_at = now_iso();
     let outcome = check_with_source(config, date, &fetched_at, |day| {
-        session.absences(day).map_err(|error| error.0)
+        let absences = session.absences(day).map_err(|error| error.0)?;
+        let lessons = match session.day_lessons(day) {
+            Ok(day_lessons) => absence::merge_lessons(day_lessons, absences),
+            Err(_) => absences,
+        };
+        Ok(lessons)
     })?;
     if !dry_run
         && config.veille.notify
@@ -133,11 +138,9 @@ pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, St
             .await
             .map_err(|error| error.0)?;
         println!(
-            "Connecte-toi à CESAR, ouvre la page des présences et absences, puis appuie sur Entrée ici."
+            "Connecte-toi à CESAR, ouvre la page « Mes Absences », puis appuie sur Entrée ici."
         );
-        println!(
-            "La capture peut contenir des données personnelles : ne la commite jamais."
-        );
+        println!("La capture peut contenir des données personnelles : ne la commite jamais.");
         io::stdout().flush().ok();
         tokio::task::spawn_blocking(|| {
             let mut line = String::new();
@@ -160,7 +163,10 @@ pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, St
         let html_path = output.join("absences.html");
         let metadata_path = output.join("capture.json");
         fs::write(&html_path, html).map_err(|error| {
-            format!("écriture de la capture impossible ({}) : {error}", html_path.display())
+            format!(
+                "écriture de la capture impossible ({}) : {error}",
+                html_path.display()
+            )
         })?;
         let metadata = json!({
             "url": url,
