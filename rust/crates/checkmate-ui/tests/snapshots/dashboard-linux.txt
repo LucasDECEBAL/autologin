@@ -1,5 +1,5 @@
 ecran: tableau-de-bord
-focus: focus : parametres
+focus: focus : veille du soir
 titre: Creneau signe
 version: 0.7.1-beta.1 (beta)
 creneaux: 08:00-12:30, 13:30-17:30
