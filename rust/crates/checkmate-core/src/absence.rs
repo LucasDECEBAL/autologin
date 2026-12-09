@@ -1,0 +1,884 @@
+//! Veille du soir : historique local et detection des absences inhabituelles.
+//!
+//! Le module est pur : il ne lit ni le disque ni le reseau et ne consulte pas
+//! l'horloge. Le lecteur CESAR fournit les journees, l'appelant fournit la date
+//! du controle. Les regles reprennent l'issue : reference sur les dernieres
+//! semaines, meme jour de la semaine et meme cours, puis seuil de volume
+//! quotidien.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use time::macros::format_description;
+use time::{Date, Duration, Weekday};
+
+/// Version du format `history.json`.
+pub const HISTORY_VERSION: u32 = 1;
+/// Fenetre de reference par defaut, en semaines.
+pub const DEFAULT_REFERENCE_WEEKS: u8 = 8;
+/// Fenetre minimale acceptee.
+pub const MIN_REFERENCE_WEEKS: u8 = 4;
+/// Fenetre maximale acceptee.
+pub const MAX_REFERENCE_WEEKS: u8 = 12;
+/// Seuil de volume par defaut : la mediane plus une absence.
+pub const DEFAULT_VOLUME_THRESHOLD: i64 = 1;
+/// Conservation par defaut de l'historique, en jours.
+pub const DEFAULT_RETENTION_DAYS: i64 = 365;
+/// Nombre minimal de occurrences pour juger un cours habituel.
+pub const MIN_REFERENCE_OCCURRENCES: usize = 3;
+/// Part de presences au-dessus de laquelle un cours est juge habituel.
+pub const PRESENCE_RATIO: f64 = 0.8;
+
+/// Statut d'un cours lu dans CESAR.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonStatus {
+    /// Presence enregistree ou signature validee.
+    Present,
+    /// Absence enregistree par CESAR.
+    Absent,
+    /// Cours annule par l'etablissement.
+    Cancelled,
+    /// Emargement jamais ouvert : ce n'est pas une absence.
+    NotOpen,
+    /// Statut inconnu ou illisible.
+    #[default]
+    Unknown,
+}
+
+/// Cours d'une journee.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lesson {
+    /// Debut au format `HH:MM`.
+    pub start: String,
+    /// Fin au format `HH:MM`.
+    pub end: String,
+    /// Libelle du cours.
+    pub course: String,
+    /// Salle, si CESAR la fournit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+    /// Statut de presence.
+    #[serde(default)]
+    pub status: LessonStatus,
+}
+
+impl Lesson {
+    /// Cle stable d'un cours : libelle normalise et heure de debut.
+    #[must_use]
+    pub fn key(&self) -> String {
+        course_key(&self.course, &self.start)
+    }
+
+    /// Vrai si le cours compte comme une absence reelle.
+    #[must_use]
+    pub fn is_absence(&self) -> bool {
+        self.status == LessonStatus::Absent
+    }
+}
+
+/// Journee lue dans CESAR.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DayRecord {
+    /// Cours de la journee.
+    #[serde(default)]
+    pub lessons: Vec<Lesson>,
+    /// Source de la lecture, pour le diagnostic.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    /// Instant de la lecture, au format ISO local.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<String>,
+}
+
+impl DayRecord {
+    /// Trie les cours par heure de debut.
+    pub fn sort_lessons(&mut self) {
+        self.lessons.sort_by(|left, right| {
+            left.start
+                .cmp(&right.start)
+                .then_with(|| left.end.cmp(&right.end))
+                .then_with(|| left.course.cmp(&right.course))
+        });
+    }
+}
+
+/// Absence marquee comme prevue par l'utilisateur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpectedAbsence {
+    /// Date au format `AAAA-MM-JJ`.
+    pub date: String,
+    /// Libelle du cours.
+    pub course: String,
+    /// Heure de debut au format `HH:MM`.
+    pub start: String,
+    /// Note libre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Instant de creation, au format ISO local.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+}
+
+impl ExpectedAbsence {
+    /// Cle stable d'une absence prevue.
+    #[must_use]
+    pub fn key(&self) -> String {
+        expected_key(&self.date, &self.course, &self.start)
+    }
+}
+
+/// Historique local conserve dans `history.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct History {
+    /// Version du format.
+    #[serde(default = "history_version")]
+    pub version: u32,
+    /// Journees indexees par date ISO.
+    #[serde(default)]
+    pub days: BTreeMap<String, DayRecord>,
+    /// Absences prevues.
+    #[serde(default)]
+    pub expected: Vec<ExpectedAbsence>,
+    /// Instant du dernier controle reussi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check: Option<String>,
+    /// Date du dernier controle reussi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check_date: Option<String>,
+}
+
+fn history_version() -> u32 {
+    HISTORY_VERSION
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            version: HISTORY_VERSION,
+            days: BTreeMap::new(),
+            expected: Vec::new(),
+            last_check: None,
+            last_check_date: None,
+        }
+    }
+}
+
+impl History {
+    /// Lit un historique depuis un texte JSON.
+    pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(text)
+    }
+
+    /// Serialise l'historique avec une indentation stable.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// Journee enregistree pour cette date.
+    #[must_use]
+    pub fn day(&self, date: Date) -> Option<&DayRecord> {
+        self.days.get(&date_key(date))
+    }
+
+    /// Enregistre une journee et trie ses cours.
+    pub fn record_day(&mut self, date: Date, mut day: DayRecord, fetched_at: Option<&str>) {
+        day.sort_lessons();
+        if let Some(stamp) = fetched_at {
+            day.fetched_at = Some(stamp.to_owned());
+        }
+        self.days.insert(date_key(date), day);
+    }
+
+    /// Marque la date et l'instant du dernier controle.
+    pub fn set_last_check(&mut self, date: Date, checked_at: &str) {
+        self.last_check = Some(checked_at.to_owned());
+        self.last_check_date = Some(date_key(date));
+    }
+
+    /// Ajoute une absence prevue, ou met a jour sa note.
+    ///
+    /// Rend vrai si une nouvelle entree a ete creee.
+    pub fn expect(
+        &mut self,
+        date: Date,
+        course: &str,
+        start: &str,
+        note: Option<&str>,
+        created_at: Option<&str>,
+    ) -> bool {
+        let date_text = date_key(date);
+        let key = expected_key(&date_text, course, start);
+        if let Some(existing) = self.expected.iter_mut().find(|item| item.key() == key) {
+            if note.is_some() {
+                existing.note = note.map(str::to_owned);
+            }
+            return false;
+        }
+        self.expected.push(ExpectedAbsence {
+            date: date_text,
+            course: course.to_owned(),
+            start: start.to_owned(),
+            note: note.map(str::to_owned),
+            created_at: created_at.map(str::to_owned),
+        });
+        self.sort_expected();
+        true
+    }
+
+    /// Retire une absence prevue. Rend vrai si elle existait.
+    pub fn remove_expected(&mut self, date: Date, course: &str, start: &str) -> bool {
+        let key = expected_key(&date_key(date), course, start);
+        let before = self.expected.len();
+        self.expected.retain(|item| item.key() != key);
+        before != self.expected.len()
+    }
+
+    /// Vrai si cette absence est marquee comme prevue.
+    #[must_use]
+    pub fn is_expected(&self, date: Date, course: &str, start: &str) -> bool {
+        let key = expected_key(&date_key(date), course, start);
+        self.expected.iter().any(|item| item.key() == key)
+    }
+
+    /// Absences prevues pour une date, triees par heure.
+    #[must_use]
+    pub fn expected_for(&self, date: Date) -> Vec<&ExpectedAbsence> {
+        let date_text = date_key(date);
+        self.expected
+            .iter()
+            .filter(|item| item.date == date_text)
+            .collect()
+    }
+
+    /// Supprime les journees et absences plus vieilles que la retention.
+    ///
+    /// Rend vrai si le contenu a change.
+    pub fn prune(&mut self, today: Date, retention_days: i64) -> bool {
+        let cutoff = today - Duration::days(retention_days.max(0));
+        let before_days = self.days.len();
+        let before_expected = self.expected.len();
+        self.days
+            .retain(|date, _| parse_date(date).is_none_or(|value| value >= cutoff));
+        self.expected
+            .retain(|item| parse_date(&item.date).is_none_or(|value| value >= cutoff));
+        self.last_check_date = self
+            .last_check_date
+            .take()
+            .filter(|date| parse_date(date).is_none_or(|value| value >= cutoff));
+        before_days != self.days.len() || before_expected != self.expected.len()
+    }
+
+    /// Efface tout l'historique et les absences prevues.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn sort_expected(&mut self) {
+        self.expected.sort_by(|left, right| {
+            left.date
+                .cmp(&right.date)
+                .then_with(|| left.start.cmp(&right.start))
+                .then_with(|| left.course.cmp(&right.course))
+        });
+    }
+}
+
+/// Reglages de detection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetectionConfig {
+    /// Nombre de semaines de reference.
+    pub reference_weeks: u8,
+    /// Active le signal par cours.
+    pub per_course: bool,
+    /// Active le signal de volume quotidien.
+    pub daily_volume: bool,
+    /// Nombre d'absences au-dessus de la mediane avant alerte.
+    pub volume_threshold: i64,
+}
+
+impl Default for DetectionConfig {
+    fn default() -> Self {
+        Self {
+            reference_weeks: DEFAULT_REFERENCE_WEEKS,
+            per_course: true,
+            daily_volume: true,
+            volume_threshold: DEFAULT_VOLUME_THRESHOLD,
+        }
+    }
+}
+
+/// Raison pour laquelle une absence est signalee.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingReason {
+    /// Absence sur un cours habituellement suivi.
+    UsualPresence,
+    /// Volume quotidien au-dessus de la mediane.
+    DailyVolume,
+}
+
+impl FindingReason {
+    /// Libelle court pour l'interface et les journaux.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::UsualPresence => "cours habituellement suivi",
+            Self::DailyVolume => "volume quotidien inhabituel",
+        }
+    }
+}
+
+/// Absence signalee par la detection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsenceFinding {
+    /// Cours concerne.
+    pub course: String,
+    /// Debut au format `HH:MM`.
+    pub start: String,
+    /// Fin au format `HH:MM`.
+    pub end: String,
+    /// Raison du signalement.
+    pub reason: FindingReason,
+    /// Occurrences du cours dans la reference.
+    pub reference_seen: usize,
+    /// Presences parmi ces occurrences.
+    pub reference_present: usize,
+}
+
+impl AbsenceFinding {
+    /// Cle stable de l'absence.
+    #[must_use]
+    pub fn key(&self) -> String {
+        course_key(&self.course, &self.start)
+    }
+}
+
+/// Resultat du signal de volume quotidien.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DailyCheck {
+    /// Absences reelles du jour.
+    pub absences: usize,
+    /// Mediane des absences des jours de reference.
+    pub median: i64,
+    /// Seuil applique au-dessus de la mediane.
+    pub threshold: i64,
+    /// Nombre de jours de reference exploitables.
+    pub reference_days: usize,
+    /// Vrai si le volume du jour depasse le seuil.
+    pub unusual: bool,
+}
+
+impl Default for DailyCheck {
+    fn default() -> Self {
+        Self {
+            absences: 0,
+            median: 0,
+            threshold: DEFAULT_VOLUME_THRESHOLD,
+            reference_days: 0,
+            unusual: false,
+        }
+    }
+}
+
+/// Resultat complet d'un controle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detection {
+    /// Date controlee.
+    pub date: Date,
+    /// Nombre de cours lus.
+    pub lessons: usize,
+    /// Absences marquees comme prevues.
+    pub expected: usize,
+    /// Cours annules.
+    pub cancelled: usize,
+    /// Emargements non ouverts.
+    pub not_open: usize,
+    /// Jours de reference pris en compte.
+    pub reference_days: usize,
+    /// Signal de volume.
+    pub daily: DailyCheck,
+    /// Absences inhabituelles, triees par heure.
+    pub findings: Vec<AbsenceFinding>,
+}
+
+impl Detection {
+    /// Vrai si au moins une absence inhabituelle est signalee.
+    #[must_use]
+    pub fn unusual(&self) -> bool {
+        !self.findings.is_empty()
+    }
+
+    /// Resume court pour les notifications.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self.findings.len() {
+            0 => "Aucune absence inhabituelle.".to_owned(),
+            1 => "1 absence inhabituelle.".to_owned(),
+            count => format!("{count} absences inhabituelles."),
+        }
+    }
+}
+
+/// Detecte les absences inhabituelles du jour.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn detect(history: &History, date: Date, config: DetectionConfig) -> Detection {
+    let empty = DayRecord::default();
+    let day = history.day(date).unwrap_or(&empty);
+    let reference = reference_days(history, date, config.reference_weeks);
+    let mut expected = 0;
+    let mut cancelled = 0;
+    let mut not_open = 0;
+    let mut absences = Vec::new();
+    for lesson in &day.lessons {
+        if history.is_expected(date, &lesson.course, &lesson.start) {
+            expected += 1;
+            continue;
+        }
+        match lesson.status {
+            LessonStatus::Absent => absences.push(lesson),
+            LessonStatus::Cancelled => cancelled += 1,
+            LessonStatus::NotOpen => not_open += 1,
+            LessonStatus::Present | LessonStatus::Unknown => {}
+        }
+    }
+
+    let mut findings = Vec::new();
+    if config.per_course {
+        for lesson in &absences {
+            let (seen, present) = reference_for_lesson(&reference, lesson);
+            if seen >= MIN_REFERENCE_OCCURRENCES && present as f64 / seen as f64 >= PRESENCE_RATIO {
+                findings.push(AbsenceFinding {
+                    course: lesson.course.clone(),
+                    start: lesson.start.clone(),
+                    end: lesson.end.clone(),
+                    reason: FindingReason::UsualPresence,
+                    reference_seen: seen,
+                    reference_present: present,
+                });
+            }
+        }
+    }
+
+    let daily = daily_check(history, &reference, absences.len(), config);
+    if daily.unusual {
+        for lesson in &absences {
+            if findings.iter().any(|finding| finding.key() == lesson.key()) {
+                continue;
+            }
+            let (seen, present) = reference_for_lesson(&reference, lesson);
+            findings.push(AbsenceFinding {
+                course: lesson.course.clone(),
+                start: lesson.start.clone(),
+                end: lesson.end.clone(),
+                reason: FindingReason::DailyVolume,
+                reference_seen: seen,
+                reference_present: present,
+            });
+        }
+    }
+    findings.sort_by(|left, right| {
+        left.start
+            .cmp(&right.start)
+            .then_with(|| left.course.cmp(&right.course))
+    });
+
+    Detection {
+        date,
+        lessons: day.lessons.len(),
+        expected,
+        cancelled,
+        not_open,
+        reference_days: reference.len(),
+        daily,
+        findings,
+    }
+}
+
+fn daily_check(
+    history: &History,
+    reference: &[(Date, &DayRecord)],
+    absences: usize,
+    config: DetectionConfig,
+) -> DailyCheck {
+    let threshold = config.volume_threshold.max(0);
+    let mut counts = Vec::new();
+    if config.daily_volume {
+        for (day_date, day) in reference {
+            let count = day
+                .lessons
+                .iter()
+                .filter(|lesson| {
+                    lesson.is_absence()
+                        && !history.is_expected(*day_date, &lesson.course, &lesson.start)
+                })
+                .count();
+            counts.push(count);
+        }
+    }
+    let median = median(&counts);
+    let unusual = config.daily_volume
+        && counts.len() >= MIN_REFERENCE_OCCURRENCES
+        && i64::try_from(absences).unwrap_or(i64::MAX) > median + threshold;
+    DailyCheck {
+        absences,
+        median,
+        threshold,
+        reference_days: counts.len(),
+        unusual,
+    }
+}
+
+fn median(values: &[usize]) -> i64 {
+    if values.is_empty() {
+        return 0;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    let middle = sorted.len() / 2;
+    if sorted.len() % 2 == 1 {
+        i64::try_from(sorted[middle]).unwrap_or(i64::MAX)
+    } else {
+        let left = i64::try_from(sorted[middle - 1]).unwrap_or(i64::MAX);
+        let right = i64::try_from(sorted[middle]).unwrap_or(i64::MAX);
+        (left + right) / 2
+    }
+}
+
+fn reference_days(history: &History, date: Date, weeks: u8) -> Vec<(Date, &DayRecord)> {
+    let weeks = weeks.clamp(MIN_REFERENCE_WEEKS, MAX_REFERENCE_WEEKS);
+    let start = date - Duration::days(i64::from(weeks) * 7);
+    let mut days = Vec::new();
+    for (key, day) in &history.days {
+        let Some(day_date) = parse_date(key) else {
+            continue;
+        };
+        if day_date >= date || day_date < start || day_date.weekday() != date.weekday() {
+            continue;
+        }
+        if day.lessons.is_empty() {
+            continue;
+        }
+        days.push((day_date, day));
+    }
+    days.sort_by_key(|(day_date, _)| *day_date);
+    days
+}
+
+fn reference_for_lesson(reference: &[(Date, &DayRecord)], lesson: &Lesson) -> (usize, usize) {
+    let key = lesson.key();
+    let mut seen = 0;
+    let mut present = 0;
+    for (_, day) in reference {
+        let Some(candidate) = day.lessons.iter().find(|item| item.key() == key) else {
+            continue;
+        };
+        seen += 1;
+        if candidate.status == LessonStatus::Present {
+            present += 1;
+        }
+    }
+    (seen, present)
+}
+
+/// Normalise un libelle de cours.
+#[must_use]
+pub fn normalize_course(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Cle stable d'un cours : libelle normalise et heure de debut.
+#[must_use]
+pub fn course_key(course: &str, start: &str) -> String {
+    format!("{}|{}", normalize_course(course), start.trim())
+}
+
+/// Cle stable d'une absence prevue.
+#[must_use]
+pub fn expected_key(date: &str, course: &str, start: &str) -> String {
+    format!("{date}|{}|{}", normalize_course(course), start.trim())
+}
+
+/// Date ISO `AAAA-MM-JJ`.
+#[must_use]
+pub fn date_key(date: Date) -> String {
+    date.format(&format_description!("[year]-[month]-[day]"))
+        .unwrap_or_default()
+}
+
+/// Lit une date ISO `AAAA-MM-JJ`.
+#[must_use]
+pub fn parse_date(value: &str) -> Option<Date> {
+    Date::parse(value.trim(), &format_description!("[year]-[month]-[day]")).ok()
+}
+
+/// Jour de la semaine indexe comme le planning (lundi = 0).
+#[must_use]
+pub fn weekday_index(date: Date) -> u8 {
+    match date.weekday() {
+        Weekday::Monday => 0,
+        Weekday::Tuesday => 1,
+        Weekday::Wednesday => 2,
+        Weekday::Thursday => 3,
+        Weekday::Friday => 4,
+        Weekday::Saturday => 5,
+        Weekday::Sunday => 6,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    fn lesson(course: &str, start: &str, status: LessonStatus) -> Lesson {
+        Lesson {
+            start: start.to_owned(),
+            end: "10:00".to_owned(),
+            course: course.to_owned(),
+            room: None,
+            status,
+        }
+    }
+
+    fn day(lessons: Vec<Lesson>) -> DayRecord {
+        DayRecord {
+            lessons,
+            source: "test".to_owned(),
+            fetched_at: None,
+        }
+    }
+
+    fn wednesday(weeks_ago: i64) -> Date {
+        date!(2026 - 12 - 09) - Duration::weeks(weeks_ago)
+    }
+
+    fn history_with_presence() -> History {
+        let mut history = History::default();
+        for weeks_ago in 1..=8 {
+            history.record_day(
+                wednesday(weeks_ago),
+                day(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
+                None,
+            );
+        }
+        history
+    }
+
+    #[test]
+    fn aller_retour_de_l_historique() {
+        let mut history = History::default();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
+            Some("2026-12-09T19:00:00"),
+        );
+        assert!(history.expect(
+            date!(2026 - 12 - 10),
+            "Histoire",
+            "14:00",
+            Some("rendez-vous"),
+            Some("2026-12-09T19:01:00")
+        ));
+        let parsed = History::from_json(&history.to_json()).expect("historique");
+        assert_eq!(parsed, history);
+        assert_eq!(parsed.version, HISTORY_VERSION);
+    }
+
+    #[test]
+    fn purge_les_journees_trop_vieilles() {
+        let mut history = History::default();
+        history.record_day(
+            date!(2024 - 01 - 01),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
+            None,
+        );
+        history.record_day(
+            date!(2026 - 12 - 01),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
+            None,
+        );
+        assert!(history.prune(date!(2026 - 12 - 09), 365));
+        assert!(history.day(date!(2024 - 01 - 01)).is_none());
+        assert!(history.day(date!(2026 - 12 - 01)).is_some());
+    }
+
+    #[test]
+    fn signale_une_absence_sur_un_cours_habituel() {
+        let mut history = history_with_presence();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
+            None,
+        );
+        let detection = detect(&history, date!(2026 - 12 - 09), DetectionConfig::default());
+        assert!(detection.unusual());
+        assert_eq!(detection.findings.len(), 1);
+        assert_eq!(detection.findings[0].reason, FindingReason::UsualPresence);
+        assert_eq!(detection.findings[0].reference_seen, 8);
+        assert_eq!(detection.findings[0].reference_present, 8);
+    }
+
+    #[test]
+    fn ignore_une_absence_prevue() {
+        let mut history = history_with_presence();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
+            None,
+        );
+        history.expect(
+            date!(2026 - 12 - 09),
+            "Anglais",
+            "10:00",
+            None,
+            Some("2026-12-01T10:00:00"),
+        );
+        let detection = detect(&history, date!(2026 - 12 - 09), DetectionConfig::default());
+        assert!(!detection.unusual());
+        assert_eq!(detection.expected, 1);
+    }
+
+    #[test]
+    fn ignore_un_cours_annule() {
+        let mut history = history_with_presence();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Cancelled)]),
+            None,
+        );
+        let detection = detect(&history, date!(2026 - 12 - 09), DetectionConfig::default());
+        assert!(!detection.unusual());
+        assert_eq!(detection.cancelled, 1);
+    }
+
+    #[test]
+    fn ignore_un_emargement_non_ouvert() {
+        let mut history = history_with_presence();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::NotOpen)]),
+            None,
+        );
+        let detection = detect(&history, date!(2026 - 12 - 09), DetectionConfig::default());
+        assert!(!detection.unusual());
+        assert_eq!(detection.not_open, 1);
+        assert_eq!(detection.daily.absences, 0);
+    }
+
+    #[test]
+    fn exige_assez_de_reference() {
+        let mut history = History::default();
+        for weeks_ago in 1..=2 {
+            history.record_day(
+                wednesday(weeks_ago),
+                day(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
+                None,
+            );
+        }
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
+            None,
+        );
+        let detection = detect(
+            &history,
+            date!(2026 - 12 - 09),
+            DetectionConfig {
+                daily_volume: false,
+                ..DetectionConfig::default()
+            },
+        );
+        assert!(!detection.unusual());
+    }
+
+    #[test]
+    fn un_changement_d_horaire_cree_un_autre_cours() {
+        let mut history = history_with_presence();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Anglais", "11:00", LessonStatus::Absent)]),
+            None,
+        );
+        let detection = detect(
+            &history,
+            date!(2026 - 12 - 09),
+            DetectionConfig {
+                daily_volume: false,
+                ..DetectionConfig::default()
+            },
+        );
+        assert!(!detection.unusual());
+    }
+
+    #[test]
+    fn le_volume_quotidien_utilise_mediane_plus_un() {
+        let mut history = History::default();
+        for weeks_ago in 1..=8 {
+            history.record_day(
+                wednesday(weeks_ago),
+                day(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
+                None,
+            );
+        }
+        // Deux cours sans reference suffisante : seul le volume peut alerter.
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![
+                lesson("Nouveau cours A", "10:00", LessonStatus::Absent),
+                lesson("Nouveau cours B", "11:00", LessonStatus::Absent),
+            ]),
+            None,
+        );
+        let detection = detect(&history, date!(2026 - 12 - 09), DetectionConfig::default());
+        assert!(detection.unusual());
+        assert_eq!(detection.daily.median, 0);
+        assert_eq!(detection.daily.absences, 2);
+        assert_eq!(detection.findings.len(), 2);
+        assert!(
+            detection
+                .findings
+                .iter()
+                .all(|finding| finding.reason == FindingReason::DailyVolume)
+        );
+    }
+
+    #[test]
+    fn une_seule_absence_ne_declenche_pas_le_volume_a_median_zero() {
+        let mut history = history_with_presence();
+        history.record_day(
+            date!(2026 - 12 - 09),
+            day(vec![lesson("Nouveau cours", "10:00", LessonStatus::Absent)]),
+            None,
+        );
+        let detection = detect(&history, date!(2026 - 12 - 09), DetectionConfig::default());
+        assert!(!detection.unusual());
+        assert_eq!(detection.daily.median, 0);
+        assert_eq!(detection.daily.absences, 1);
+    }
+
+    #[test]
+    fn la_mediane_est_stable() {
+        assert_eq!(median(&[]), 0);
+        assert_eq!(median(&[0, 1, 2]), 1);
+        assert_eq!(median(&[0, 1, 2, 3]), 1);
+        assert_eq!(median(&[2, 2, 5, 5]), 3);
+    }
+
+    #[test]
+    fn un_jour_sans_cours_ne_signale_rien() {
+        let detection = detect(
+            &History::default(),
+            date!(2026 - 12 - 09),
+            DetectionConfig::default(),
+        );
+        assert!(!detection.unusual());
+        assert_eq!(detection.lessons, 0);
+        assert_eq!(detection.daily.reference_days, 0);
+    }
+}

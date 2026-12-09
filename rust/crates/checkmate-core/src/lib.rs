@@ -12,6 +12,7 @@ pub const NAME: &str = "CheckMate";
 /// Version du workspace Rust.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod absence;
 pub mod actions;
 pub mod analytics;
 pub mod broadcast;
