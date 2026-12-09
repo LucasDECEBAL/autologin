@@ -118,8 +118,13 @@ pub fn send_and_wait(notice: &Notice) -> NotifyOutcome {
         Ok(handle) => {
             if notice.action.is_some() {
                 handle.wait_for_action(|action| {
-                    if action != "__closed" {
-                        crate::spawn_dashboard();
+                    if action == "__closed" {
+                        return;
+                    }
+                    if action == "open-veille" {
+                        let _ = crate::spawn_veille();
+                    } else {
+                        let _ = crate::spawn_dashboard();
                     }
                 });
             }

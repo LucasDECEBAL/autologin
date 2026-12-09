@@ -306,6 +306,44 @@ pub fn spawn_dashboard() -> bool {
     }
 }
 
+/// Ouvre l'ecran de la veille dans un nouveau processus `checkmate-ui`.
+///
+/// Utilise par l'action de la notification. Contrairement a `spawn_dashboard`,
+/// le binaire est resolu explicitement : le processus appelant est le moteur,
+/// pas l'interface.
+pub fn spawn_veille() -> bool {
+    let Some(executable) = ui_binary() else {
+        log::warn("checkmate-ui introuvable pour ouvrir la veille");
+        return false;
+    };
+    let mut command = std::process::Command::new(executable);
+    command.arg("--veille");
+    for (key, value) in graphical_environment() {
+        command.env(key, value);
+    }
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    match command.spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(error) => {
+            log::warn(&format!("ouverture de la veille impossible : {error}"));
+            false
+        }
+    }
+}
+
 /// Empeche une commande systeme d'ouvrir une console sous Windows.
 ///
 /// `reg.exe`, `schtasks.exe`, PowerShell et le binaire `checkmate` sont des
