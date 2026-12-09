@@ -31,6 +31,7 @@ pub struct SignatureResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Dashboard,
+    Veille,
     Onboarding,
 }
 
@@ -47,6 +48,10 @@ pub enum Overlay {
         body: String,
     },
     Settings,
+    /// Reglages de la veille du soir.
+    VeilleSettings,
+    /// Confirmation d'effacement de l'historique de la veille.
+    ConfirmVeilleReset,
     /// Travail en cours, sans action possible.
     Progress(String),
     /// Resultat d'une action, ferme par Échap ou le bouton.
@@ -78,6 +83,18 @@ impl<T> Loadable<T> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FocusId {
     DashboardAction(ActionKind),
+    OpenDashboard,
+    OpenVeille,
+    VeilleCheck,
+    VeilleSettings,
+    VeilleReset,
+    VeilleSave,
+    VeilleCancel,
+    VeilleToggleEnabled,
+    VeilleTogglePerCourse,
+    VeilleToggleDailyVolume,
+    VeilleToggleNotify,
+    VeilleExpect(usize),
     OpenSettings,
     SettingsCredentials,
     SettingsSignature,
@@ -112,6 +129,9 @@ pub enum Field {
     Username,
     Password,
     ImportPath,
+    VeilleTime,
+    VeilleWeeks,
+    VeilleThreshold,
 }
 
 /// Evenement clavier normalise.
@@ -136,6 +156,17 @@ pub enum Effect {
     None,
     Refresh,
     Run(ActionKind),
+    OpenVeille,
+    OpenDashboard,
+    VeilleCheck,
+    OpenVeilleSettings,
+    SaveVeille,
+    VeilleReset,
+    VeilleExpect {
+        date: String,
+        course: String,
+        start: String,
+    },
     SetChannel(String),
     SaveCredentials,
     TestLogin,
@@ -212,6 +243,81 @@ impl FormState {
     }
 }
 
+/// Saisie des reglages de la veille.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VeilleForm {
+    pub time: String,
+    pub reference_weeks: String,
+    pub volume_threshold: String,
+    pub enabled: bool,
+    pub per_course: bool,
+    pub daily_volume: bool,
+    pub notify: bool,
+}
+
+impl Default for VeilleForm {
+    fn default() -> Self {
+        Self {
+            time: "19:00".to_owned(),
+            reference_weeks: "8".to_owned(),
+            volume_threshold: "1".to_owned(),
+            enabled: true,
+            per_course: true,
+            daily_volume: true,
+            notify: true,
+        }
+    }
+}
+
+impl VeilleForm {
+    /// Reprend les valeurs affichees par le statut.
+    pub fn from_view(view: &checkmate_core::status::VeilleView) -> Self {
+        Self {
+            time: view.time.clone(),
+            reference_weeks: view.reference_weeks.to_string(),
+            volume_threshold: view.volume_threshold.to_string(),
+            enabled: view.enabled,
+            per_course: view.per_course,
+            daily_volume: view.daily_volume,
+            notify: view.notify,
+        }
+    }
+
+    /// Construit le corps JSON envoye a l'API locale.
+    pub fn payload(&self) -> Result<serde_json::Value, String> {
+        let time = checkmate_core::schedule::parse_time(&self.time)
+            .map(|value| checkmate_core::schedule::time_text(value))
+            .map_err(|error| error.0)?;
+        let reference_weeks = self
+            .reference_weeks
+            .trim()
+            .parse::<u8>()
+            .map_err(|_| "Semaines de référence : entier entre 4 et 12 attendu.".to_owned())?;
+        if !(4..=12).contains(&reference_weeks) {
+            return Err("Semaines de référence : valeur entre 4 et 12 attendue.".to_owned());
+        }
+        let volume_threshold = self
+            .volume_threshold
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| "Seuil de volume : entier entre 0 et 5 attendu.".to_owned())?;
+        if !(0..=5).contains(&volume_threshold) {
+            return Err("Seuil de volume : valeur entre 0 et 5 attendue.".to_owned());
+        }
+        Ok(serde_json::json!({
+            "veille": {
+                "enabled": self.enabled,
+                "time": time,
+                "reference_weeks": reference_weeks,
+                "per_course": self.per_course,
+                "daily_volume": self.daily_volume,
+                "volume_threshold": volume_threshold,
+                "notify": self.notify,
+            }
+        }))
+    }
+}
+
 /// Etat complet de la coquille.
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -221,6 +327,10 @@ pub struct AppState {
     pub setup: Option<SetupState>,
     pub step: SetupStep,
     pub form: FormState,
+    /// Reglages de la veille en cours de saisie.
+    pub veille_form: VeilleForm,
+    /// Vrai pendant un controle ou une action de veille.
+    pub veille_busy: bool,
     /// Valeurs enregistrees, pour detecter les modifications en cours.
     pub saved_form: FormState,
     pub focus: FocusId,
@@ -259,6 +369,8 @@ impl Default for AppState {
             setup: None,
             step: SetupStep::Presentation,
             form: FormState::default(),
+            veille_form: VeilleForm::default(),
+            veille_busy: false,
             saved_form: FormState::default(),
             focus: FocusId::OpenSettings,
             busy: None,
@@ -380,13 +492,50 @@ impl AppState {
                     ]
                 }
                 Overlay::Settings => self.settings_focus(),
+                Overlay::VeilleSettings => self.veille_settings_focus(),
+                Overlay::ConfirmVeilleReset => {
+                    vec![FocusId::DialogAccept, FocusId::DialogCancel]
+                }
                 Overlay::Progress(_) => Vec::new(),
             };
         }
         match self.screen {
             Screen::Dashboard => self.dashboard_focus(),
+            Screen::Veille => self.veille_focus(),
             Screen::Onboarding => self.onboarding_focus(),
         }
+    }
+
+    fn veille_focus(&self) -> Vec<FocusId> {
+        let mut order = vec![
+            FocusId::OpenDashboard,
+            FocusId::OpenVeille,
+            FocusId::VeilleCheck,
+            FocusId::VeilleSettings,
+        ];
+        if let Some(veille) = self
+            .status
+            .ready()
+            .and_then(|status| status.veille.as_ref())
+        {
+            order.extend((0..veille.findings.len()).map(FocusId::VeilleExpect));
+        }
+        order.push(FocusId::VeilleReset);
+        order
+    }
+
+    fn veille_settings_focus(&self) -> Vec<FocusId> {
+        vec![
+            FocusId::VeilleToggleEnabled,
+            FocusId::Field(Field::VeilleTime),
+            FocusId::Field(Field::VeilleWeeks),
+            FocusId::Field(Field::VeilleThreshold),
+            FocusId::VeilleTogglePerCourse,
+            FocusId::VeilleToggleDailyVolume,
+            FocusId::VeilleToggleNotify,
+            FocusId::VeilleSave,
+            FocusId::VeilleCancel,
+        ]
     }
 
     fn dashboard_focus(&self) -> Vec<FocusId> {
@@ -401,6 +550,7 @@ impl AppState {
         if self.should_offer_support() {
             order.push(FocusId::SupportProposal);
         }
+        order.push(FocusId::OpenVeille);
         order.push(FocusId::OpenSettings);
         order
     }
@@ -559,6 +709,9 @@ impl AppState {
             FocusId::Field(Field::Username) => Some(&self.form.username),
             FocusId::Field(Field::Password) => Some(&self.form.password),
             FocusId::Field(Field::ImportPath) => Some(&self.form.import_path),
+            FocusId::Field(Field::VeilleTime) => Some(&self.veille_form.time),
+            FocusId::Field(Field::VeilleWeeks) => Some(&self.veille_form.reference_weeks),
+            FocusId::Field(Field::VeilleThreshold) => Some(&self.veille_form.volume_threshold),
             FocusId::Window(index) => self.form.windows.get(*index).map(String::as_str),
             _ => None,
         }
@@ -572,6 +725,9 @@ impl AppState {
                     Field::Username => &mut self.form.username,
                     Field::Password => &mut self.form.password,
                     Field::ImportPath => &mut self.form.import_path,
+                    Field::VeilleTime => &mut self.veille_form.time,
+                    Field::VeilleWeeks => &mut self.veille_form.reference_weeks,
+                    Field::VeilleThreshold => &mut self.veille_form.volume_threshold,
                 };
                 edit(target);
             }
@@ -625,6 +781,15 @@ impl AppState {
                 }
                 (Overlay::Progress(_), _) => Effect::None,
                 (Overlay::Settings, _) => self.activate_settings(),
+                (Overlay::VeilleSettings, _) => self.activate_veille_settings(),
+                (Overlay::ConfirmVeilleReset, FocusId::DialogAccept) => {
+                    self.overlay = None;
+                    Effect::VeilleReset
+                }
+                (Overlay::ConfirmVeilleReset, _) => {
+                    self.overlay = None;
+                    Effect::CloseOverlay
+                }
             };
         }
         match self.focus.clone() {
@@ -661,6 +826,57 @@ impl AppState {
                 }
             }
             FocusId::ImportSignature => Effect::ImportSignature,
+            FocusId::OpenDashboard => {
+                self.screen = Screen::Dashboard;
+                self.reset_focus();
+                Effect::None
+            }
+            FocusId::OpenVeille => {
+                self.screen = Screen::Veille;
+                self.reset_focus();
+                Effect::None
+            }
+            FocusId::VeilleCheck => Effect::VeilleCheck,
+            FocusId::VeilleSettings => {
+                if let Some(view) = self
+                    .status
+                    .ready()
+                    .and_then(|status| status.veille.as_ref())
+                {
+                    self.veille_form = VeilleForm::from_view(view);
+                }
+                self.overlay = Some(Overlay::VeilleSettings);
+                self.reset_focus();
+                Effect::None
+            }
+            FocusId::VeilleReset => {
+                self.overlay = Some(Overlay::ConfirmVeilleReset);
+                self.focus = FocusId::DialogCancel;
+                Effect::None
+            }
+            FocusId::VeilleExpect(index) => {
+                let date = self.current_date();
+                let finding = self
+                    .status
+                    .ready()
+                    .and_then(|status| status.veille.as_ref())
+                    .and_then(|veille| veille.findings.get(index))
+                    .cloned();
+                match finding {
+                    Some(finding) => Effect::VeilleExpect {
+                        date,
+                        course: finding.course,
+                        start: finding.start,
+                    },
+                    None => Effect::None,
+                }
+            }
+            FocusId::VeilleSave
+            | FocusId::VeilleCancel
+            | FocusId::VeilleToggleEnabled
+            | FocusId::VeilleTogglePerCourse
+            | FocusId::VeilleToggleDailyVolume
+            | FocusId::VeilleToggleNotify => Effect::None,
             FocusId::SettingsCredentials
             | FocusId::SettingsSignature
             | FocusId::SettingsSchedule
@@ -707,6 +923,54 @@ impl AppState {
                 Effect::CloseOverlay
             }
         }
+    }
+
+    fn activate_veille_settings(&mut self) -> Effect {
+        match self.focus.clone() {
+            FocusId::VeilleToggleEnabled => {
+                self.veille_form.enabled = !self.veille_form.enabled;
+                Effect::None
+            }
+            FocusId::VeilleTogglePerCourse => {
+                self.veille_form.per_course = !self.veille_form.per_course;
+                Effect::None
+            }
+            FocusId::VeilleToggleDailyVolume => {
+                self.veille_form.daily_volume = !self.veille_form.daily_volume;
+                Effect::None
+            }
+            FocusId::VeilleToggleNotify => {
+                self.veille_form.notify = !self.veille_form.notify;
+                Effect::None
+            }
+            FocusId::VeilleSave => Effect::SaveVeille,
+            FocusId::VeilleCancel => {
+                self.overlay = None;
+                Effect::CloseOverlay
+            }
+            _ => {
+                self.overlay = None;
+                Effect::CloseOverlay
+            }
+        }
+    }
+
+    pub fn current_date(&self) -> String {
+        if let Some(status) = self.status.ready() {
+            if let Some(date) = status.now.split('T').next().filter(|date| !date.is_empty()) {
+                return date.to_owned();
+            }
+            if let Some(date) = status
+                .veille
+                .as_ref()
+                .and_then(|veille| veille.last_check_date.as_deref())
+            {
+                return date.to_owned();
+            }
+        }
+        let moment =
+            time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+        checkmate_core::absence::date_key(moment.date())
     }
 
     /// Ouvre la confirmation d'installation quand une mise a jour vient d'etre trouvee.
@@ -907,7 +1171,11 @@ mod tests {
             FocusId::DashboardAction(ActionKind::InstallUpdate)
         );
         state.handle_key(Key::Tab);
+        assert_eq!(state.focus, FocusId::OpenVeille);
+        state.handle_key(Key::Tab);
         assert_eq!(state.focus, FocusId::OpenSettings);
+        state.handle_key(Key::BackTab);
+        assert_eq!(state.focus, FocusId::OpenVeille);
         state.handle_key(Key::BackTab);
         assert_eq!(
             state.focus,
@@ -1182,7 +1450,7 @@ mod tests {
         let mut state = AppState::default();
         state.focus = FocusId::DialogAccept;
         state.ensure_focus();
-        assert_eq!(state.focus, FocusId::OpenSettings);
+        assert_eq!(state.focus, FocusId::OpenVeille);
     }
 
     #[test]
@@ -1193,6 +1461,41 @@ mod tests {
         assert_eq!(form.username, "etudiant.exemple");
         assert_eq!(form.days, ["mon", "tue", "wed", "thu", "fri"]);
         assert_eq!(form.windows.len(), 2);
+    }
+
+    #[test]
+    fn les_reglages_de_la_veille_sont_valides() {
+        let form = super::VeilleForm {
+            time: "19:30".to_owned(),
+            reference_weeks: "8".to_owned(),
+            volume_threshold: "1".to_owned(),
+            enabled: true,
+            per_course: true,
+            daily_volume: true,
+            notify: true,
+        };
+        let payload = form.payload().expect("payload");
+        assert_eq!(payload["veille"]["time"], "19:30");
+        assert_eq!(payload["veille"]["reference_weeks"], 8);
+        assert_eq!(payload["veille"]["volume_threshold"], 1);
+    }
+
+    #[test]
+    fn refuse_une_heure_de_veille_invalide() {
+        let form = super::VeilleForm {
+            time: "25:00".to_owned(),
+            ..super::VeilleForm::default()
+        };
+        assert!(form.payload().is_err());
+    }
+
+    #[test]
+    fn refuse_un_seuil_de_veille_hors_bornes() {
+        let form = super::VeilleForm {
+            volume_threshold: "9".to_owned(),
+            ..super::VeilleForm::default()
+        };
+        assert!(form.payload().is_err());
     }
 
     #[test]

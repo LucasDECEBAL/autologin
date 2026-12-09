@@ -11,9 +11,12 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ObjectFit, SharedString, div, px,
 };
 
+use checkmate_core::absence;
 use checkmate_core::actions::ActionKind;
 use checkmate_core::setup::{DAYS, PointKind, SetupStep, SignaturePoint};
-use checkmate_core::status::StatusSnapshot;
+use checkmate_core::status::{
+    StatusSnapshot, Tone, VeilleFindingView, VeilleLessonView, VeilleView,
+};
 use checkmate_core::timefmt;
 
 use crate::animation;
@@ -97,6 +100,33 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
                     ))
                 }),
         )
+        .when(
+            matches!(state.screen, Screen::Dashboard | Screen::Veille),
+            |header| {
+                header.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.spacing.xs)
+                        .child(nav_item(
+                            state,
+                            theme,
+                            cx,
+                            "Tableau de bord",
+                            Screen::Dashboard,
+                            FocusId::OpenDashboard,
+                        ))
+                        .child(nav_item(
+                            state,
+                            theme,
+                            cx,
+                            "Veille du soir",
+                            Screen::Veille,
+                            FocusId::OpenVeille,
+                        )),
+                )
+            },
+        )
         .when(state.screen == Screen::Dashboard, |header| {
             header.child(
                 components::button(
@@ -140,9 +170,55 @@ pub fn header(state: &AppState, theme: &Theme, cx: &mut Context<CheckmateApp>) -
         )
 }
 
+fn nav_item(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    label: &'static str,
+    screen: Screen,
+    focus: FocusId,
+) -> gpui::Stateful<Div> {
+    let active = state.screen == screen;
+    let id = format!("nav-{}", label.replace(' ', "-").to_lowercase());
+    components::button(
+        theme,
+        id,
+        label,
+        if active {
+            ButtonKind::Secondary
+        } else {
+            ButtonKind::Ghost
+        },
+        true,
+    )
+    .when(active, |button| button.border_color(theme.accent))
+    .when(state.focus == focus, |button| {
+        button.border_2().border_color(theme.focus_ring)
+    })
+    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+        if screen == Screen::Veille {
+            this.open_veille(cx);
+        } else {
+            this.open_dashboard(cx);
+        }
+    }))
+}
+
 fn describe_focus(state: &AppState) -> String {
     match &state.focus {
         FocusId::DashboardAction(action) => format!("focus : {}", action.label()),
+        FocusId::OpenDashboard => "focus : tableau de bord".to_owned(),
+        FocusId::OpenVeille => "focus : veille du soir".to_owned(),
+        FocusId::VeilleCheck => "focus : vérifier la veille".to_owned(),
+        FocusId::VeilleSettings => "focus : réglages de la veille".to_owned(),
+        FocusId::VeilleReset => "focus : réinitialiser l'historique".to_owned(),
+        FocusId::VeilleSave => "focus : enregistrer la veille".to_owned(),
+        FocusId::VeilleCancel => "focus : annuler".to_owned(),
+        FocusId::VeilleToggleEnabled => "focus : activer la veille".to_owned(),
+        FocusId::VeilleTogglePerCourse => "focus : signal par cours".to_owned(),
+        FocusId::VeilleToggleDailyVolume => "focus : volume quotidien".to_owned(),
+        FocusId::VeilleToggleNotify => "focus : notification".to_owned(),
+        FocusId::VeilleExpect(index) => format!("focus : absence prévue {index}"),
         FocusId::OpenSettings => "focus : parametres".to_owned(),
         FocusId::SettingsCredentials => "focus : identifiants".to_owned(),
         FocusId::SettingsSignature => "focus : signature".to_owned(),
@@ -180,6 +256,9 @@ fn field_label(field: &Field) -> &'static str {
         Field::Username => "identifiant",
         Field::Password => "mot de passe",
         Field::ImportPath => "chemin de l'image",
+        Field::VeilleTime => "heure du contrôle",
+        Field::VeilleWeeks => "semaines de référence",
+        Field::VeilleThreshold => "seuil de volume",
     }
 }
 
@@ -297,6 +376,9 @@ fn dashboard_ready(
     let hero = animate_hero(hero, theme, &status.mode);
     let mut column = components::content_column(theme)
         .child(hero)
+        .when_some(status.veille.clone(), |column, veille| {
+            column.child(veille_dashboard_card(state, &veille, theme, cx))
+        })
         .when(
             status.last_error_kind.as_deref() == Some("credentials"),
             |column| {
@@ -344,6 +426,639 @@ fn dashboard_ready(
         column = column.child(support_proposal_card(state, theme, cx));
     }
     column.child(actions_row(state, theme, cx))
+}
+
+fn veille_dashboard_card(
+    state: &AppState,
+    veille: &VeilleView,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> Div {
+    let detail = if !veille.enabled {
+        "Désactivée. Ouvre les réglages pour choisir l'heure et les signaux.".to_owned()
+    } else if veille.unusual {
+        let mut names = veille
+            .findings
+            .iter()
+            .take(3)
+            .map(|finding| format!("{} {}", finding.course, finding.start))
+            .collect::<Vec<_>>();
+        if veille.findings.len() > 3 {
+            names.push(format!("et {} autres", veille.findings.len() - 3));
+        }
+        names.join(", ")
+    } else {
+        format!(
+            "Aucune absence inhabituelle. Prochain contrôle à {}.",
+            veille.time
+        )
+    };
+    let last = veille
+        .last_check_at
+        .as_deref()
+        .map_or_else(|| "jamais contrôlée".to_owned(), timefmt::date_time);
+    components::card(theme)
+        .debug_selector(|| "veille-card".to_owned())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(components::section_label(theme, "Veille du soir"))
+                .child(components::badge(
+                    theme,
+                    veille.status_label(),
+                    veille.tone(),
+                )),
+        )
+        .child(components::body(theme, detail))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(components::muted(
+                    theme,
+                    format!("Dernier contrôle : {last}"),
+                ))
+                .child(
+                    components::button(
+                        theme,
+                        "open-veille",
+                        "Voir le détail",
+                        ButtonKind::Secondary,
+                        true,
+                    )
+                    .when(state.focus == FocusId::OpenVeille, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.open_veille(cx);
+                    })),
+                ),
+        )
+}
+
+/// Ecran de la veille du soir.
+pub fn veille(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> gpui::Stateful<Div> {
+    div()
+        .flex()
+        .flex_col()
+        .debug_selector(|| "veille".to_owned())
+        .items_center()
+        .w_full()
+        .flex_1()
+        .id("veille-scroll")
+        .overflow_y_scroll()
+        .child(
+            components::content_column(theme)
+                .py(theme.spacing.xl)
+                .when_some(state.error.clone(), |column, error| {
+                    column.child(components::error_banner(theme, error))
+                })
+                .when_some(state.message.clone(), |column, message| {
+                    column.child(info_banner(theme, message))
+                })
+                .child(match &state.status {
+                    Loadable::Loading => components::card(theme)
+                        .child(components::empty_state(
+                            theme,
+                            "Chargement de la veille...",
+                            "Lecture de l'historique local",
+                        ))
+                        .into_any_element(),
+                    Loadable::Failed(_) => error_screen(state, theme, cx).into_any_element(),
+                    Loadable::Ready(status) => {
+                        veille_ready(state, status, theme, cx).into_any_element()
+                    }
+                }),
+        )
+}
+
+fn veille_ready(
+    state: &AppState,
+    status: &StatusSnapshot,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> Div {
+    let Some(veille) = status.veille.as_ref() else {
+        return components::card(theme)
+            .child(components::heading(theme, "Veille du soir"))
+            .child(components::muted(
+                theme,
+                "Le service n'a pas encore publié l'état de la veille.",
+            ));
+    };
+    let title = if !veille.enabled {
+        "Veille désactivée".to_owned()
+    } else if veille.unusual {
+        format!("{} absences inhabituelles", veille.findings.len())
+    } else {
+        "Journée normale".to_owned()
+    };
+    let last = veille.last_check_at.as_deref().map_or_else(
+        || "aucun contrôle enregistré".to_owned(),
+        timefmt::date_time,
+    );
+    let mut hero = components::card(theme)
+        .child(components::section_label(theme, "Aujourd'hui"))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(components::heading(theme, title))
+                .child(components::badge(
+                    theme,
+                    veille.status_label(),
+                    veille.tone(),
+                )),
+        )
+        .child(components::muted(
+            theme,
+            format!(
+                "Dernier contrôle : {last}. Prochain contrôle à {}.",
+                veille.time
+            ),
+        ))
+        .child(components::divider(theme))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(components::stat(
+                    theme,
+                    "Absences",
+                    veille.daily_absences.to_string(),
+                ))
+                .child(components::stat(
+                    theme,
+                    "Prévues",
+                    veille.expected_count.to_string(),
+                ))
+                .child(components::stat(
+                    theme,
+                    "Annulés",
+                    veille.cancelled.to_string(),
+                ))
+                .child(components::stat(
+                    theme,
+                    "Référence",
+                    format!("{} sem.", veille.reference_weeks),
+                )),
+        );
+    if !veille.findings.is_empty() {
+        hero =
+            hero.child(components::divider(theme)).child(
+                div().flex().flex_col().gap(theme.spacing.xs).children(
+                    veille.findings.iter().enumerate().map(|(index, finding)| {
+                        veille_finding_row(state, theme, cx, index, finding)
+                    }),
+                ),
+            );
+    } else if veille.enabled {
+        hero = hero.child(components::muted(
+            theme,
+            "Aucune absence inhabituelle n'a été détectée.",
+        ));
+    }
+
+    let mut column = components::content_column(theme)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(components::title(theme, "Veille du soir"))
+                        .child(components::muted(
+                            theme,
+                            "Compare les absences CESAR à ton habitude, chaque soir.",
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.spacing.sm)
+                        .child(
+                            components::button(
+                                theme,
+                                "veille-check",
+                                if state.veille_busy {
+                                    "Vérification..."
+                                } else {
+                                    "Vérifier maintenant"
+                                },
+                                ButtonKind::Secondary,
+                                !state.veille_busy,
+                            )
+                            .when(state.focus == FocusId::VeilleCheck, |button| {
+                                button.border_2().border_color(theme.focus_ring)
+                            })
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, window, cx| {
+                                    this.activate_focus(FocusId::VeilleCheck, window, cx);
+                                },
+                            )),
+                        )
+                        .child(
+                            components::button(
+                                theme,
+                                "veille-settings",
+                                "Réglages",
+                                ButtonKind::Ghost,
+                                true,
+                            )
+                            .when(state.focus == FocusId::VeilleSettings, |button| {
+                                button.border_2().border_color(theme.focus_ring)
+                            })
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, window, cx| {
+                                    this.activate_focus(FocusId::VeilleSettings, window, cx);
+                                },
+                            )),
+                        ),
+                ),
+        )
+        .child(hero)
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(theme.spacing.lg)
+                .child(div().flex_1().child(veille_lessons_card(veille, theme)))
+                .child(
+                    div()
+                        .w(px(310.0))
+                        .flex()
+                        .flex_col()
+                        .gap(theme.spacing.lg)
+                        .child(veille_reference_card(veille, theme))
+                        .child(veille_expected_card(veille, theme)),
+                ),
+        )
+        .child(veille_history_card(state, veille, theme, cx));
+    column = column.child(
+        div()
+            .flex()
+            .justify_between()
+            .items_center()
+            .child(components::muted(
+                theme,
+                "Les données sont lues dans CESAR puis conservées uniquement sur cet appareil.",
+            )),
+    );
+    column
+}
+
+fn veille_finding_row(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    index: usize,
+    finding: &VeilleFindingView,
+) -> Div {
+    let reason = if finding.reason == "usual_presence" {
+        "cours habituellement suivi"
+    } else {
+        "volume quotidien inhabituel"
+    };
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme.spacing.md)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .child(components::body(
+                    theme,
+                    format!("{} · {}", finding.course, finding.start),
+                ))
+                .child(components::muted(theme, reason)),
+        )
+        .child(
+            components::button(
+                theme,
+                format!("veille-expect-{index}"),
+                "Marquer prévue",
+                ButtonKind::Secondary,
+                !state.veille_busy,
+            )
+            .when(state.focus == FocusId::VeilleExpect(index), |button| {
+                button.border_2().border_color(theme.focus_ring)
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.activate_focus(FocusId::VeilleExpect(index), window, cx);
+            })),
+        )
+}
+
+fn veille_lessons_card(veille: &VeilleView, theme: &Theme) -> Div {
+    let mut card = components::card(theme).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(components::section_label(theme, "Cours du jour"))
+            .child(components::muted(
+                theme,
+                veille.last_check_date.clone().unwrap_or_default(),
+            )),
+    );
+    if veille.lessons.is_empty() {
+        card = card.child(components::muted(
+            theme,
+            "Aucun cours lu dans CESAR. Le contrôle du soir les récupérera.",
+        ));
+        return card;
+    }
+    card.child(
+        div().flex().flex_col().children(
+            veille
+                .lessons
+                .iter()
+                .map(|lesson| veille_lesson_row(theme, lesson)),
+        ),
+    )
+}
+
+fn veille_lesson_row(theme: &Theme, lesson: &VeilleLessonView) -> Div {
+    let badge = if lesson.expected {
+        (String::from("Prévue"), Tone::Neutral)
+    } else if lesson.finding {
+        (String::from("Inhabituelle"), Tone::Warning)
+    } else {
+        match lesson.status.as_str() {
+            "present" => (String::from("Présent"), Tone::Active),
+            "absent" => (String::from("Absent"), Tone::Error),
+            "cancelled" => (String::from("Annulé"), Tone::Neutral),
+            "not_open" => (String::from("Non ouvert"), Tone::Idle),
+            _ => (String::from("Inconnu"), Tone::Neutral),
+        }
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(theme.spacing.md)
+        .py(theme.spacing.sm)
+        .border_t_1()
+        .border_color(theme.border)
+        .child(
+            div()
+                .w(px(46.0))
+                .font_family(theme.mono_family.clone())
+                .text_size(px(12.0))
+                .text_color(theme.text_muted)
+                .child(lesson.start.clone()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_weight(Theme::weight_medium())
+                        .child(lesson.course.clone()),
+                )
+                .when_some(lesson.room.clone(), |column, room| {
+                    column.child(components::muted(theme, room))
+                }),
+        )
+        .child(components::badge(theme, badge.0, badge.1))
+}
+
+fn veille_reference_card(veille: &VeilleView, theme: &Theme) -> Div {
+    components::card(theme)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(components::section_label(theme, "Référence"))
+                .child(components::muted(
+                    theme,
+                    format!("{} semaines", veille.reference_weeks),
+                )),
+        )
+        .child(veille_ref_row(
+            theme,
+            "Fenêtre",
+            format!("{} semaines", veille.reference_weeks),
+        ))
+        .child(veille_ref_row(
+            theme,
+            "Seuil de volume",
+            format!("Médiane + {}", veille.volume_threshold),
+        ))
+        .child(veille_ref_row(
+            theme,
+            "Jours de référence",
+            veille.reference_days.to_string(),
+        ))
+        .child(veille_ref_row(
+            theme,
+            "Signal par cours",
+            if veille.per_course { "Oui" } else { "Non" }.to_owned(),
+        ))
+        .child(veille_ref_row(
+            theme,
+            "Volume quotidien",
+            if veille.daily_volume { "Oui" } else { "Non" }.to_owned(),
+        ))
+}
+
+fn veille_ref_row(theme: &Theme, label: &str, value: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme.spacing.md)
+        .py(px(4.0))
+        .child(components::muted(theme, label.to_owned()))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .font_weight(Theme::weight_medium())
+                .child(value),
+        )
+}
+
+fn veille_expected_card(veille: &VeilleView, theme: &Theme) -> Div {
+    let mut card =
+        components::card(theme).child(components::section_label(theme, "Absences prévues"));
+    if veille.expected.is_empty() {
+        return card.child(components::muted(theme, "Aucune absence prévue."));
+    }
+    card = card.child(div().flex().flex_col().gap(theme.spacing.xs).children(
+        veille.expected.iter().map(|expected| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.sm)
+                .child(components::body(
+                    theme,
+                    format!("{} · {}", expected.course, expected.start),
+                ))
+                .child(components::muted(theme, timefmt::date(&expected.date)))
+        }),
+    ));
+    card.child(components::muted(
+        theme,
+        "Ajoute une absence avec `checkmate veille expect`.",
+    ))
+}
+
+fn veille_history_card(
+    state: &AppState,
+    veille: &VeilleView,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> Div {
+    components::card(theme)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(components::section_label(theme, "Historique"))
+                .child(components::muted(
+                    theme,
+                    format!("{} dernières semaines", veille.reference_weeks),
+                )),
+        )
+        .child(veille_history_grid(state, veille, theme))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.spacing.md)
+                .child(veille_history_legend(theme))
+                .child(
+                    components::button(
+                        theme,
+                        "veille-reset",
+                        "Réinitialiser l'historique",
+                        ButtonKind::Danger,
+                        true,
+                    )
+                    .when(state.focus == FocusId::VeilleReset, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.activate_focus(FocusId::VeilleReset, window, cx);
+                        },
+                    )),
+                ),
+        )
+}
+
+fn veille_history_grid(state: &AppState, veille: &VeilleView, theme: &Theme) -> Div {
+    let Some(today) = absence::parse_date(&state.current_date()) else {
+        return components::muted(theme, "Date locale indisponible.");
+    };
+    let weeks = i64::from(
+        veille
+            .reference_weeks
+            .clamp(absence::MIN_REFERENCE_WEEKS, absence::MAX_REFERENCE_WEEKS),
+    );
+    let today_index = i64::from(absence::weekday_index(today));
+    let monday = today - time::Duration::days(today_index);
+    let points = veille
+        .history
+        .iter()
+        .filter_map(|point| absence::parse_date(&point.date).map(|date| (date, point.clone())))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let labels = div().flex().flex_col().gap(px(4.0)).pt(px(15.0)).children(
+        ["L", "M", "M", "J", "V"].into_iter().map(|label| {
+            div()
+                .h(px(14.0))
+                .flex()
+                .items_center()
+                .text_size(px(9.0))
+                .text_color(theme.text_muted)
+                .child(label)
+        }),
+    );
+    let grid = div()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .child(labels)
+        .children((0..weeks).rev().map(|week| {
+            let week_start = monday - time::Duration::weeks(week);
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .children((0..5).map(|day| {
+                    let date = week_start + time::Duration::days(day);
+                    let point = points.get(&date);
+                    let color = match point {
+                        None => theme.surface_raised,
+                        Some(point) if point.lessons == 0 => theme.surface_raised,
+                        Some(point) if point.unusual => theme.error,
+                        Some(point) if point.expected > 0 => theme.warning,
+                        Some(point) if point.absences > 0 => theme.idle,
+                        Some(_) => theme.active,
+                    };
+                    div()
+                        .size(px(16.0))
+                        .rounded(px(4.0))
+                        .bg(color)
+                        .border_1()
+                        .border_color(theme.border)
+                }))
+        }));
+    grid
+}
+
+fn veille_history_legend(theme: &Theme) -> Div {
+    let item = |label: &'static str, color: gpui::Rgba| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(div().size(px(9.0)).rounded(px(2.0)).bg(color))
+            .child(
+                div()
+                    .text_size(px(9.5))
+                    .text_color(theme.text_muted)
+                    .child(label),
+            )
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(theme.spacing.md)
+        .child(item("Présent", theme.active))
+        .child(item("Absence", theme.idle))
+        .child(item("Inhabituelle", theme.error))
+        .child(item("Prévue", theme.warning))
+        .child(item("Pas de cours", theme.surface_raised))
 }
 
 /// Bannieres d'etat du moteur : arret, redemarrage, blocage, migration.
@@ -1586,6 +2301,8 @@ pub fn modal(
             body,
         } => confirm_card(state, theme, *action, title.clone(), body.clone(), cx),
         Overlay::Settings => settings_card(state, theme, cx),
+        Overlay::VeilleSettings => veille_settings_card(state, theme, cx),
+        Overlay::ConfirmVeilleReset => confirm_veille_reset_card(state, theme, cx),
         Overlay::Progress(title) => progress_card(theme, title),
         Overlay::Notice {
             title,
@@ -2797,6 +3514,251 @@ fn confirm_card(
 }
 
 #[allow(clippy::too_many_lines)]
+fn veille_settings_card(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> gpui::Stateful<Div> {
+    let mut card = components::card(theme)
+        .id("veille-settings")
+        .debug_selector(|| "veille-settings".to_owned())
+        .w(px(560.0))
+        .p(theme.spacing.xl)
+        .child(components::heading(theme, "Réglages de la veille"))
+        .child(components::muted(
+            theme,
+            "Un contrôle par soir, puis une notification seulement si une absence sort de l'ordinaire.",
+        ))
+        .child(components::divider(theme))
+        .child(veille_toggle_row(
+            state,
+            theme,
+            cx,
+            "veille-enabled",
+            "Activer la veille",
+            "Un seul contrôle par jour, sans surveiller CESAR en continu.",
+            state.veille_form.enabled,
+            FocusId::VeilleToggleEnabled,
+        ))
+        .child(text_field(
+            state,
+            theme,
+            cx,
+            Field::VeilleTime,
+            "Heure du contrôle",
+            &state.veille_form.time,
+            false,
+        ))
+        .child(
+            div()
+                .flex()
+                .gap(theme.spacing.md)
+                .child(
+                    div().flex_1().child(text_field(
+                        state,
+                        theme,
+                        cx,
+                        Field::VeilleWeeks,
+                        "Semaines de référence",
+                        &state.veille_form.reference_weeks,
+                        false,
+                    )),
+                )
+                .child(
+                    div().flex_1().child(text_field(
+                        state,
+                        theme,
+                        cx,
+                        Field::VeilleThreshold,
+                        "Seuil (médiane + N)",
+                        &state.veille_form.volume_threshold,
+                        false,
+                    )),
+                ),
+        )
+        .child(components::muted(
+            theme,
+            "Format HH:MM. Semaines entre 4 et 12. Seuil entre 0 et 5.",
+        ))
+        .child(components::divider(theme))
+        .child(veille_toggle_row(
+            state,
+            theme,
+            cx,
+            "veille-per-course",
+            "Signal par cours",
+            "Signaler une absence sur un cours habituellement suivi.",
+            state.veille_form.per_course,
+            FocusId::VeilleTogglePerCourse,
+        ))
+        .child(veille_toggle_row(
+            state,
+            theme,
+            cx,
+            "veille-daily-volume",
+            "Volume quotidien",
+            "Signaler une journée avec plus d'absences que d'habitude.",
+            state.veille_form.daily_volume,
+            FocusId::VeilleToggleDailyVolume,
+        ))
+        .child(veille_toggle_row(
+            state,
+            theme,
+            cx,
+            "veille-notify",
+            "Notification",
+            "Résumé avec un bouton vers cet écran.",
+            state.veille_form.notify,
+            FocusId::VeilleToggleNotify,
+        ));
+    if let Some(error) = state.error.clone() {
+        card = card.child(
+            div()
+                .text_size(px(13.0))
+                .text_color(theme.error)
+                .child(error),
+        );
+    }
+    if state.veille_busy {
+        card = card.child(components::muted(theme, "Enregistrement..."));
+    }
+    card.child(
+        div()
+            .flex()
+            .justify_end()
+            .gap(theme.spacing.sm)
+            .child(
+                components::button(theme, "veille-cancel", "Annuler", ButtonKind::Ghost, true)
+                    .when(state.focus == FocusId::VeilleCancel, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.activate_focus(FocusId::VeilleCancel, window, cx);
+                    })),
+            )
+            .child(
+                components::button(
+                    theme,
+                    "veille-save",
+                    "Enregistrer",
+                    ButtonKind::Primary,
+                    !state.veille_busy,
+                )
+                .when(state.focus == FocusId::VeilleSave, |button| {
+                    button.border_2().border_color(theme.focus_ring)
+                })
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.activate_focus(FocusId::VeilleSave, window, cx);
+                })),
+            ),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn veille_toggle_row(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    enabled: bool,
+    focus: FocusId,
+) -> Div {
+    let target = focus.clone();
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme.spacing.md)
+        .py(theme.spacing.sm)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(Theme::weight_medium())
+                        .child(title),
+                )
+                .child(components::muted(theme, description)),
+        )
+        .child(
+            components::button(
+                theme,
+                id,
+                if enabled { "Activée" } else { "Désactivée" },
+                ButtonKind::Secondary,
+                true,
+            )
+            .when(state.focus == focus, |button| {
+                button.border_2().border_color(theme.focus_ring)
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.activate_focus(target.clone(), window, cx);
+            })),
+        )
+}
+
+fn confirm_veille_reset_card(
+    state: &AppState,
+    theme: &Theme,
+    cx: &mut Context<CheckmateApp>,
+) -> gpui::Stateful<Div> {
+    components::card(theme)
+        .id("confirm-veille-reset")
+        .w(px(460.0))
+        .p(theme.spacing.xl)
+        .child(components::heading(theme, "Effacer l'historique ?"))
+        .child(components::body(
+            theme,
+            "Les journées lues dans CESAR et les absences prévues seront supprimées. \
+             La veille repartira d'une référence vide.",
+        ))
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(theme.spacing.sm)
+                .child(
+                    components::button(
+                        theme,
+                        "veille-reset-cancel",
+                        "Annuler",
+                        ButtonKind::Ghost,
+                        true,
+                    )
+                    .when(state.focus == FocusId::DialogCancel, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.activate_focus(FocusId::DialogCancel, window, cx);
+                        },
+                    )),
+                )
+                .child(
+                    components::button(
+                        theme,
+                        "veille-reset-confirm",
+                        "Effacer",
+                        ButtonKind::Danger,
+                        true,
+                    )
+                    .when(state.focus == FocusId::DialogAccept, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.activate_focus(FocusId::DialogAccept, window, cx);
+                        },
+                    )),
+                ),
+        )
+}
+
 fn settings_card(
     state: &AppState,
     theme: &Theme,
@@ -3145,12 +4107,15 @@ pub fn screen_name(state: &AppState) -> String {
             Overlay::ConfirmExitReconfigure => "confirmation-quitter".to_owned(),
             Overlay::ConfirmAction { .. } => "confirmation".to_owned(),
             Overlay::Settings => "parametres".to_owned(),
+            Overlay::VeilleSettings => "reglages-veille".to_owned(),
+            Overlay::ConfirmVeilleReset => "confirmation-veille".to_owned(),
             Overlay::Progress(_) => "attente".to_owned(),
             Overlay::Notice { .. } => "resultat".to_owned(),
         };
     }
     match state.screen {
         Screen::Dashboard => "tableau-de-bord".to_owned(),
+        Screen::Veille => "veille".to_owned(),
         Screen::Onboarding => "assistant".to_owned(),
     }
 }
