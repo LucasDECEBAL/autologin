@@ -611,7 +611,7 @@ fn median(values: &[usize]) -> i64 {
     } else {
         let left = i64::try_from(sorted[middle - 1]).unwrap_or(i64::MAX);
         let right = i64::try_from(sorted[middle]).unwrap_or(i64::MAX);
-        (left + right) / 2
+        i64::midpoint(left, right)
     }
 }
 
@@ -817,8 +817,7 @@ fn text_field(object: &serde_json::Map<String, Value>, key: &str) -> String {
     object
         .get(key)
         .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default()
+        .map_or_default(str::trim)
         .to_owned()
 }
 

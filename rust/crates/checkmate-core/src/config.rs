@@ -258,6 +258,7 @@ pub struct BroadcastConfig {
 /// Veille du soir et detection des absences.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct VeilleConfig {
     /// Active le controle quotidien.
     pub enabled: bool,

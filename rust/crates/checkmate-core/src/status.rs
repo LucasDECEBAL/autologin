@@ -120,6 +120,7 @@ pub struct ScheduleView {
 
 /// Veille du soir, telle que l'affiche le tableau de bord.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct VeilleView {
     #[serde(default)]
     pub enabled: bool,
