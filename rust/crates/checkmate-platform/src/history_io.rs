@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use checkmate_core::absence::{self, DayRecord, History};
+use fs2::FileExt;
 use time::Date;
 
 /// Historique adosse a un fichier.
@@ -55,9 +56,25 @@ impl HistoryStore {
         Ok(())
     }
 
-    /// Ecrit l'historique de facon atomique.
+    /// Ecrit l'historique de facon atomique, sous verrou.
+    ///
+    /// Les modifications doivent passer par `update` : `save` ecrit l'etat en
+    /// memoire et peut donc ecraser une ecriture concurrente.
     pub fn save(&self) -> io::Result<()> {
+        let _guard = Lock::acquire(&self.path)?;
         write(&self.path, &self.history.to_json())
+    }
+
+    /// Applique une modification sous verrou, apres relecture du fichier.
+    ///
+    /// Le verrou couvre la lecture, la modification et l'ecriture : une absence
+    /// prevue ajoutee par l'API pendant un controle n'est pas perdue.
+    pub fn update<T>(&mut self, update: impl FnOnce(&mut History) -> T) -> io::Result<T> {
+        let _guard = Lock::acquire(&self.path)?;
+        self.history = read(&self.path)?;
+        let result = update(&mut self.history);
+        write(&self.path, &self.history.to_json())?;
+        Ok(result)
     }
 
     /// Enregistre une journee puis sauvegarde.
@@ -67,14 +84,12 @@ impl HistoryStore {
         day: DayRecord,
         fetched_at: Option<&str>,
     ) -> io::Result<()> {
-        self.history.record_day(date, day, fetched_at);
-        self.save()
+        self.update(|history| history.record_day(date, day, fetched_at))
     }
 
     /// Marque le dernier controle puis sauvegarde.
     pub fn set_last_check(&mut self, date: Date, checked_at: &str) -> io::Result<()> {
-        self.history.set_last_check(date, checked_at);
-        self.save()
+        self.update(|history| history.set_last_check(date, checked_at))
     }
 
     /// Ajoute une absence prevue puis sauvegarde.
@@ -86,31 +101,22 @@ impl HistoryStore {
         note: Option<&str>,
         created_at: Option<&str>,
     ) -> io::Result<bool> {
-        let inserted = self.history.expect(date, course, start, note, created_at);
-        self.save()?;
-        Ok(inserted)
+        self.update(|history| history.expect(date, course, start, note, created_at))
     }
 
     /// Retire une absence prevue puis sauvegarde.
     pub fn remove_expected(&mut self, date: Date, course: &str, start: &str) -> io::Result<bool> {
-        let removed = self.history.remove_expected(date, course, start);
-        self.save()?;
-        Ok(removed)
+        self.update(|history| history.remove_expected(date, course, start))
     }
 
     /// Purge les donnees plus vieilles que la retention puis sauvegarde.
     pub fn prune(&mut self, today: Date, retention_days: i64) -> io::Result<bool> {
-        let changed = self.history.prune(today, retention_days);
-        if changed {
-            self.save()?;
-        }
-        Ok(changed)
+        self.update(|history| history.prune(today, retention_days))
     }
 
     /// Efface l'historique et les absences prevues.
     pub fn reset(&mut self) -> io::Result<()> {
-        self.history.reset();
-        self.save()
+        self.update(History::reset)
     }
 
     /// Date du dernier controle, si elle est lisible.
@@ -129,6 +135,34 @@ fn read(path: &Path) -> io::Result<History> {
     }
     let text = fs::read_to_string(path)?;
     History::from_json(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Verrou exclusif sur `<history>.lock`, relache a la destruction.
+struct Lock {
+    file: fs::File,
+}
+
+impl Lock {
+    fn acquire(path: &Path) -> io::Result<Self> {
+        let lock_path = path.with_extension("lock");
+        if let Some(parent) = lock_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        file.lock_exclusive()?;
+        Ok(Self { file })
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.file);
+    }
 }
 
 fn write(path: &Path, payload: &str) -> io::Result<()> {
@@ -207,6 +241,33 @@ mod tests {
         fs::write(&path, "{pas du json").expect("ecriture");
         let store = HistoryStore::open(&path);
         assert_eq!(store.history(), &History::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deux_magasins_ne_perdent_pas_les_absences_prevues() {
+        let dir = directory("concurrent");
+        let path = dir.join("history.json");
+        let mut engine = HistoryStore::open(&path);
+        let mut api = HistoryStore::open(&path);
+        api.expect(
+            date!(2026 - 12 - 09),
+            "Anglais",
+            "10:00",
+            None,
+            Some("2026-12-08T18:00:00"),
+        )
+        .expect("absence prevue");
+        engine
+            .record_day(date!(2026 - 12 - 09), day(), None)
+            .expect("journee");
+        let reloaded = HistoryStore::open(&path);
+        assert!(
+            reloaded
+                .history()
+                .is_expected(date!(2026 - 12 - 09), "Anglais", "10:00")
+        );
+        assert!(reloaded.history().day(date!(2026 - 12 - 09)).is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 
