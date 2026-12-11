@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -166,7 +166,32 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
     })
 }
 
+type VeilleCache = (PathBuf, Option<SystemTime>, time::Date, Value);
+
+static VEILLE_CACHE: OnceLock<Mutex<Option<VeilleCache>>> = OnceLock::new();
+
 fn veille_snapshot(config: &Config, now: PrimitiveMoment) -> Value {
+    let path = config.watcher.history_file.clone();
+    let stamp = fs::metadata(&path)
+        .and_then(|metadata| metadata.modified())
+        .ok();
+    let cache = VEILLE_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock()
+        && let Some((cached_path, cached_stamp, cached_date, value)) = guard.as_ref()
+        && *cached_path == path
+        && *cached_stamp == stamp
+        && *cached_date == now.date
+    {
+        return value.clone();
+    }
+    let value = compute_veille_snapshot(config, now);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((path, stamp, now.date, value.clone()));
+    }
+    value
+}
+
+fn compute_veille_snapshot(config: &Config, now: PrimitiveMoment) -> Value {
     let store = HistoryStore::open(&config.watcher.history_file);
     let history = store.history();
     let detection = absence::detect(history, now.date, config.veille.detection());
