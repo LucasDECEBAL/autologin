@@ -362,8 +362,12 @@ fn le_focus_se_deplace_au_clavier(cx: &mut TestAppContext) {
     visual.update(|window, _| window.focus(&focus));
     visual.simulate_keystrokes("tab");
     view.update(&mut visual.cx, |app, _| {
-        // Le statut de reference est « signed » : aucune action de premier plan,
-        // donc Tab reste sur le bouton Parametres qui est la seule cible.
+        // Le statut de reference est « signed » : aucune action de premier plan.
+        // Le focus part de Parametres et passe d'abord a l'onglet Veille.
+        assert_eq!(app.state.focus, checkmate_ui::state::FocusId::OpenVeille);
+    });
+    visual.simulate_keystrokes("tab");
+    view.update(&mut visual.cx, |app, _| {
         assert_eq!(app.state.focus, checkmate_ui::state::FocusId::OpenSettings);
     });
 }
