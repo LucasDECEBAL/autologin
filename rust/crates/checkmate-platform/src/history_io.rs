@@ -40,24 +40,10 @@ impl HistoryStore {
         &self.history
     }
 
-    /// Historique en ecriture, sans sauvegarde automatique.
-    pub fn history_mut(&mut self) -> &mut History {
-        &mut self.history
-    }
-
     /// Recharge depuis le disque.
     pub fn reload(&mut self) -> io::Result<()> {
         self.history = read(&self.path)?;
         Ok(())
-    }
-
-    /// Ecrit l'historique de facon atomique, sous verrou.
-    ///
-    /// Les modifications doivent passer par `update` : `save` ecrit l'etat en
-    /// memoire et peut donc ecraser une ecriture concurrente.
-    pub fn save(&self) -> io::Result<()> {
-        let _guard = Lock::acquire(&self.path)?;
-        write(&self.path, &self.history.to_json())
     }
 
     /// Applique une modification sous verrou, apres relecture du fichier.
