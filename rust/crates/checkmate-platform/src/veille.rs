@@ -41,6 +41,7 @@ pub fn check_with_source<F>(
     config: &Config,
     date: Date,
     fetched_at: &str,
+    source_name: &str,
     source: F,
 ) -> Result<Outcome, String>
 where
@@ -55,6 +56,7 @@ where
         config.veille.detection(),
         config.veille.retention_days,
         fetched_at,
+        source_name,
     );
     store
         .save()
@@ -71,7 +73,7 @@ where
 pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, String> {
     let mut session = CesarHttp::open(config).map_err(|error| error.0)?;
     let fetched_at = now_iso();
-    let outcome = check_with_source(config, date, &fetched_at, |day| {
+    let outcome = check_with_source(config, date, &fetched_at, "cesar", |day| {
         let absences = session.absences(day).map_err(|error| error.0)?;
         let lessons = match session.day_lessons(day) {
             Ok(day_lessons) => absence::merge_lessons(day_lessons, absences),
@@ -308,6 +310,7 @@ mod tests {
             &config,
             date!(2026 - 12 - 09),
             "2026-12-09T19:00:00",
+            "test",
             |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
         )
         .expect("controle");
@@ -315,6 +318,14 @@ mod tests {
         assert_eq!(outcome.detection.findings.len(), 1);
         let reloaded = HistoryStore::open(&config.watcher.history_file);
         assert_eq!(reloaded.last_check_date(), Some(date!(2026 - 12 - 09)));
+        assert_eq!(
+            reloaded
+                .history()
+                .day(date!(2026 - 12 - 09))
+                .expect("journee")
+                .source,
+            "test"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -326,6 +337,7 @@ mod tests {
             &config,
             date!(2026 - 12 - 09),
             "2026-12-09T19:00:00",
+            "test",
             |_| Err("CESAR indisponible".to_owned()),
         )
         .expect_err("erreur");

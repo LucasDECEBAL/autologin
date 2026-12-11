@@ -131,7 +131,7 @@ fn controle_la_veille_complete_sur_l_emulateur() {
     for weeks in 1..=8 {
         let date = today - time::Duration::weeks(weeks);
         let stamp = format!("{}T19:00:00", absence::date_key(date));
-        let outcome = veille::check_with_source(&config, date, &stamp, |day| {
+        let outcome = veille::check_with_source(&config, date, &stamp, "emulateur", |day| {
             session.absences(day).map_err(|error| error.0)
         })
         .expect("reference");
@@ -145,7 +145,7 @@ fn controle_la_veille_complete_sur_l_emulateur() {
         .send_json(serde_json::json!({"name": "alert"}))
         .expect("scenario d'absences");
     let stamp = format!("{}T19:00:00", absence::date_key(today));
-    let outcome = veille::check_with_source(&config, today, &stamp, |day| {
+    let outcome = veille::check_with_source(&config, today, &stamp, "emulateur", |day| {
         session.absences(day).map_err(|error| error.0)
     })
     .expect("controle du soir");

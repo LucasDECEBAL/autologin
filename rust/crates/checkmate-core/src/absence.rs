@@ -473,10 +473,11 @@ pub fn record_and_detect(
     config: DetectionConfig,
     retention_days: i64,
     fetched_at: &str,
+    source: &str,
 ) -> Detection {
     let day = DayRecord {
         lessons,
-        source: "cesar".to_owned(),
+        source: source.to_owned(),
         fetched_at: Some(fetched_at.to_owned()),
     };
     history.record_day(date, day, Some(fetched_at));
