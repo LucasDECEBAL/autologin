@@ -47,6 +47,8 @@ pub struct Options {
 const SIGNATURE_TIMEOUT: Duration = Duration::from_mins(15);
 /// Delai avant de retenter un controle du soir en echec.
 const VEILLE_RETRY: Duration = Duration::from_mins(15);
+/// Intervalle de verification de l'heure du soir pendant une attente.
+const VEILLE_PROBE: Duration = Duration::from_secs(60);
 
 /// Point d'entree de la boucle. Rend le code de sortie du processus.
 #[allow(clippy::too_many_lines)]
@@ -665,6 +667,7 @@ fn wait_for_new_window(
     veille_attempt: Option<Instant>,
 ) {
     let mut tray = tray;
+    let mut last_veille_probe: Option<Instant> = None;
     loop {
         if stop.load(Ordering::Relaxed) {
             return;
@@ -675,8 +678,12 @@ fn wait_for_new_window(
             None => schedule.active_window(now).is_some(),
             Some(key) => schedule.window_key(now).as_deref() != Some(key),
         };
-        if changed || veille_due(config, veille_attempt) {
+        let probe = last_veille_probe.is_none_or(|at| at.elapsed() >= VEILLE_PROBE);
+        if changed || (probe && veille_due(config, veille_attempt)) {
             return;
+        }
+        if probe {
+            last_veille_probe = Some(Instant::now());
         }
         let remaining = engine::seconds_until_next(schedule, now);
         sleep_seconds(engine::wait_chunk(remaining), stop);
