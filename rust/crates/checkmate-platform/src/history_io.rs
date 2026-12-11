@@ -171,7 +171,23 @@ fn write(path: &Path, payload: &str) -> io::Result<()> {
     }
     let temporary = path.with_extension("tmp");
     fs::write(&temporary, payload)?;
+    restrict_permissions(&temporary)?;
     replace(&temporary, path)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn restrict_permissions(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_mode(0o600);
+    fs::set_permissions(path, permissions)
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)]
+fn restrict_permissions(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
@@ -268,6 +284,22 @@ mod tests {
                 .is_expected(date!(2026 - 12 - 09), "Anglais", "10:00")
         );
         assert!(reloaded.history().day(date!(2026 - 12 - 09)).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn le_fichier_est_prive() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = directory("private");
+        let path = dir.join("history.json");
+        let mut store = HistoryStore::open(&path);
+        store
+            .record_day(date!(2026 - 12 - 09), day(), None)
+            .expect("journee");
+        let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
         let _ = fs::remove_dir_all(&dir);
     }
 
