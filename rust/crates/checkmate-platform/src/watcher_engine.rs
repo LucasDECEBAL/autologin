@@ -15,6 +15,7 @@ use checkmate_browser::sign::{self as browser_sign, SignOptions};
 use checkmate_core::config::Config;
 use checkmate_core::engine::{self, AnswerDecision, SignalOptions, SignalPlan};
 use checkmate_core::policy;
+use checkmate_core::release_notes::PENDING_NOTE_KEY;
 use checkmate_core::updates::Release;
 use time::PrimitiveDateTime;
 use time::macros::format_description;
@@ -26,6 +27,7 @@ use crate::instance::{self, Acquisition};
 use crate::logging::Logger;
 use crate::migration;
 use crate::notify::{self, Notice, NoticeUrgency};
+use crate::release_notes_io;
 use crate::releases_io;
 use crate::runtime::{self, Blocked, PrimitiveMoment, SnapshotInput};
 use crate::selectors_io;
@@ -73,6 +75,13 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     }
     let auto = options.auto_override.unwrap_or(config.watcher.auto_sign);
     let mut state = StateStore::open(&config.watcher.state_file, config.watcher.dedupe_ttl);
+    if !options.dry_run
+        && let Some(note) =
+            release_notes_io::prepare_celebration(state.state_mut(), checkmate_core::VERSION)
+        && let Ok(text) = serde_json::to_string(&note)
+    {
+        let _ = state.set_meta(PENDING_NOTE_KEY, text);
+    }
     if state.meta("stop_requested") == Some("1") {
         // Marqueur laisse par une instance precedente : le nouveau processus
         // demarre parce qu'on veut qu'il tourne.
@@ -316,66 +325,71 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             Some(Ok(signal)) => {
                 consecutive_errors = 0;
                 record_success(&mut state, logger);
-                if let Some(signal) = signal {
-                    let logic = SignalOptions {
-                        dry_run: options.dry_run,
-                        auto,
-                        notifications_enabled: config.notifications.enabled,
-                    };
-                    let plan = engine::plan_signal(
-                        state.seen(&signal.key),
-                        cooldowns.get(&signal.key).copied(),
-                        now(),
-                        logic,
-                    );
-                    match plan {
-                        SignalPlan::AlreadySeen => {
-                            logger.debug("watcher", &format!("deja traite : {}", signal.key));
-                        }
-                        SignalPlan::Cooldown => {
-                            logger.debug("watcher", "nouvelle demande en attente");
-                        }
-                        SignalPlan::DryRun => {
-                            logger.info(
-                                "watcher",
-                                &format!("[dry-run] emargement : {}", signal.label),
-                            );
-                        }
-                        SignalPlan::NoAnswer => {
-                            cooldowns.insert(
-                                signal.key.clone(),
-                                engine::cooldown_until(now(), config.watcher.prompt_retry),
-                            );
-                            notify(
-                                &config,
-                                "Emargement en attente",
-                                "Pas de reponse. Une nouvelle demande sera faite plus tard.",
-                                NoticeUrgency::Normal,
-                            );
-                        }
-                        SignalPlan::AutoSign | SignalPlan::Prompt => {
-                            let _ = state.increment("stats.detections", 1);
-                            let _ = state.set_meta("last_detection_at", now_iso());
-                            let decision = resolve_decision(&config, &signal.label, plan);
-                            let window_key = config.schedule.window_key(local_now());
-                            let cookie = session.as_ref().and_then(CesarHttp::session_cookie);
-                            handle_decision(
-                                &config,
-                                &mut state,
-                                &mut cooldowns,
-                                &signal.key,
-                                window_key.as_deref(),
-                                plan,
-                                decision,
-                                cookie,
-                                logger,
-                            );
-                        }
+                let Some(signal) = signal else {
+                    if Instant::now() >= heartbeat_at {
+                        logger.info("watcher", "surveillance active, aucun emargement");
+                        heartbeat_at =
+                            Instant::now() + Duration::from_secs_f64(engine::HEARTBEAT_SECONDS);
                     }
-                } else if Instant::now() >= heartbeat_at {
-                    logger.info("watcher", "surveillance active, aucun emargement");
-                    heartbeat_at =
-                        Instant::now() + Duration::from_secs_f64(engine::HEARTBEAT_SECONDS);
+                    continue;
+                };
+                let logic = SignalOptions {
+                    dry_run: options.dry_run,
+                    auto,
+                    notifications_enabled: config.notifications.enabled,
+                };
+                let plan = engine::plan_signal(
+                    state.seen(&signal.key),
+                    cooldowns.get(&signal.key).copied(),
+                    now(),
+                    logic,
+                );
+                match plan {
+                    SignalPlan::AlreadySeen => {
+                        logger.debug("watcher", &format!("deja traite : {}", signal.key));
+                    }
+                    SignalPlan::Cooldown => {
+                        logger.debug("watcher", "nouvelle demande en attente");
+                    }
+                    SignalPlan::DryRun => {
+                        logger.info(
+                            "watcher",
+                            &format!("[dry-run] emargement : {}", signal.label),
+                        );
+                    }
+                    SignalPlan::NoAnswer => {
+                        cooldowns.insert(
+                            signal.key.clone(),
+                            engine::cooldown_until(now(), config.watcher.prompt_retry),
+                        );
+                        notify(
+                            &config,
+                            "Émargement en attente",
+                            "Pas de réponse. Une nouvelle demande sera faite plus tard.",
+                            NoticeUrgency::Normal,
+                        );
+                    }
+                    SignalPlan::AutoSign | SignalPlan::Prompt => {
+                        let _ = state.increment("stats.detections", 1);
+                        let _ = state.set_meta("last_detection_at", now_iso());
+                        // Le créneau est figé avant l'attente : une réponse tardive
+                        // ne doit pas marquer le créneau suivant comme signé.
+                        let window_key = config.schedule.window_key(local_now());
+                        let decision = resolve_decision(&config, &signal.label, plan);
+                        let cookie = session.as_ref().and_then(CesarHttp::session_cookie);
+                        handle_decision(
+                            &config,
+                            &options.config_path,
+                            &mut state,
+                            &mut cooldowns,
+                            &signal.key,
+                            window_key.as_deref(),
+                            plan,
+                            decision,
+                            cookie,
+                            logger,
+                        );
+                    }
                 }
             }
             Some(Err(error)) => {
@@ -429,53 +443,22 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
         }
         return AnswerDecision::Sign;
     }
-    notify(
-        config,
-        "Emargement ouvert",
-        &format!(
-            "{label}\n\nUne confirmation est demandée : choisis 'Je suis présent' pour signer."
-        ),
-        NoticeUrgency::Critical,
-    );
-    notify::play_sound();
-    let deadline =
-        Instant::now() + Duration::from_secs(config.watcher.confirm_timeout.max(1).cast_unsigned());
-    loop {
-        let remaining = deadline
-            .saturating_duration_since(Instant::now())
-            .as_secs()
-            .cast_signed();
-        if remaining <= 0 {
+    let timeout = config.watcher.confirm_timeout.max(1);
+    match notify::ask(&config.notifications.app_name, label, timeout) {
+        notify::PromptOutcome::Answered(notify::PromptAnswer::Present) => AnswerDecision::Sign,
+        notify::PromptOutcome::Answered(notify::PromptAnswer::Absent) => AnswerDecision::Absent,
+        notify::PromptOutcome::Answered(notify::PromptAnswer::ManualSigned) => {
+            AnswerDecision::ManualSigned
+        }
+        notify::PromptOutcome::NoAnswer => {
             notify(
                 config,
-                "Emargement rate !",
-                "Aucune réponse dans le delai : l'émargement à été manque.",
+                "Émargement raté",
+                "Aucune réponse avant la fin du délai. Rien n'a été signé.",
                 NoticeUrgency::Critical,
             );
             notify::play_sound();
-            return AnswerDecision::NoAnswer;
-        }
-        let answer = notify::ask(
-            &config.notifications.app_name,
-            &format!("{label}\n\nEs-tu present en cours ?"),
-            remaining.max(1),
-        );
-        match answer {
-            Some(true) => return AnswerDecision::Sign,
-            Some(false) => return AnswerDecision::Absent,
-            None => {
-                if Instant::now() >= deadline {
-                    notify(
-                        config,
-                        "Emargement rate !",
-                        "Aucune réponse dans le delai : l'émargement à été manque.",
-                        NoticeUrgency::Critical,
-                    );
-                    notify::play_sound();
-                    return AnswerDecision::NoAnswer;
-                }
-                notify::play_sound();
-            }
+            AnswerDecision::NoAnswer
         }
     }
 }
@@ -483,6 +466,7 @@ fn resolve_decision(config: &Config, label: &str, plan: SignalPlan) -> AnswerDec
 #[allow(clippy::too_many_arguments)]
 fn handle_decision(
     config: &Config,
+    config_path: &std::path::Path,
     state: &mut StateStore,
     cooldowns: &mut BTreeMap<String, f64>,
     key: &str,
@@ -497,7 +481,16 @@ fn handle_decision(
             if plan == SignalPlan::AutoSign {
                 logger.info("watcher", "signature automatique");
             }
-            sign(config, state, cooldowns, key, window_key, cookie, logger);
+            sign(
+                config,
+                config_path,
+                state,
+                cooldowns,
+                key,
+                window_key,
+                cookie,
+                logger,
+            );
         }
         AnswerDecision::Absent => {
             if let Some(window) = window_key {
@@ -513,6 +506,38 @@ fn handle_decision(
                 NoticeUrgency::Normal,
             );
         }
+        AnswerDecision::ManualSigned => {
+            let stamp = now_iso();
+            if let Err(error) = state.mark_manual_signed(window_key, &stamp) {
+                logger.warn(
+                    "watcher",
+                    &format!("signature manuelle non enregistrée : {error}"),
+                );
+            }
+            match state.mark(key) {
+                Ok(()) => {
+                    logger.info("watcher", "créneau marqué signé à la main");
+                    notify(
+                        config,
+                        "Signature manuelle",
+                        "Le créneau est marqué signé à la main. Aucune signature automatique n'a été envoyée.",
+                        NoticeUrgency::Normal,
+                    );
+                }
+                Err(error) => {
+                    logger.error(
+                        "watcher",
+                        &format!("signature manuelle non enregistrée : {error}"),
+                    );
+                    notify(
+                        config,
+                        "Signature manuelle non enregistrée",
+                        "L'état n'a pas pu être enregistré. Vérifie le créneau avant la prochaine ouverture.",
+                        NoticeUrgency::Critical,
+                    );
+                }
+            }
+        }
         AnswerDecision::NoAnswer => {
             cooldowns.insert(
                 key.to_owned(),
@@ -522,8 +547,10 @@ fn handle_decision(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sign(
     config: &Config,
+    config_path: &std::path::Path,
     state: &mut StateStore,
     cooldowns: &mut BTreeMap<String, f64>,
     key: &str,
@@ -531,6 +558,9 @@ fn sign(
     cookie: Option<String>,
     logger: &Logger,
 ) {
+    // La fenetre d'animation est un processus separe : elle apparait meme
+    // quand le tableau de bord est ferme, et se referme d'elle-meme.
+    spawn_signature_window(config_path);
     // L'interface lit cet etat pendant que le navigateur signe, pour afficher
     // la fenetre d'attente ; il est efface quel que soit le resultat.
     let _ = state.set_meta("signing_started_at", now_iso());
@@ -863,17 +893,37 @@ fn spawn_tray(logger: &Logger, config_path: &std::path::Path) -> Option<TrayGuar
     guard
 }
 
-fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
-    let binary = tray_binary()?;
+/// Lance la fenetre d'animation de signature, sans attendre son code de sortie.
+fn spawn_signature_window(config_path: &std::path::Path) {
+    if crate::headless_by_environment() {
+        return;
+    }
+    let Some(binary) = ui_binary() else {
+        return;
+    };
     let mut command = std::process::Command::new(binary);
+    configure_child(&mut command);
+    // Le service peut avoir perdu DISPLAY ; systemd le fournit encore.
+    for (key, value) in crate::graphical_environment() {
+        command.env(key, value);
+    }
+    command.arg("--signature").arg("--config").arg(config_path);
+    // La fenetre se ferme seule : un thread la moissonne pour ne pas laisser
+    // de zombie jusqu'a l'arret du moteur.
+    if let Ok(mut child) = command.spawn() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
+/// Reglages communs aux processus d'interface lances par le moteur.
+fn configure_child(command: &mut std::process::Command) {
     command
-        .arg("--tray")
-        .arg("--config")
-        .arg(config_path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        // Les avertissements de l'icone doivent finir dans le journal du
-        // service, sinon une icone morte reste invisible a l'utilisateur.
+        // Les avertissements de l'interface doivent finir dans le journal du
+        // service, sinon une fenetre morte reste invisible a l'utilisateur.
         .stderr(std::process::Stdio::inherit());
     #[cfg(unix)]
     {
@@ -884,13 +934,20 @@ fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW : pas de console visible, mais les handles
-        // standard restent heritables pour journaliser les erreurs de l'icone.
+        // standard restent heritables pour journaliser les erreurs.
         command.creation_flags(0x0800_0000);
     }
+}
+
+fn spawn_child(config_path: &std::path::Path) -> Option<std::process::Child> {
+    let binary = ui_binary()?;
+    let mut command = std::process::Command::new(binary);
+    configure_child(&mut command);
+    command.arg("--tray").arg("--config").arg(config_path);
     command.spawn().ok()
 }
 
-fn tray_binary() -> Option<PathBuf> {
+fn ui_binary() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("CHECKMATE_UI_BINARY") {
         let path = PathBuf::from(value);
         if path.is_file() {

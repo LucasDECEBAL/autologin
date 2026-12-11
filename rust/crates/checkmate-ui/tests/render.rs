@@ -20,7 +20,7 @@ use checkmate_core::setup::{
     SignaturePayload,
 };
 use checkmate_core::status::{ActionResult, StatusSnapshot};
-use checkmate_ui::app::CheckmateApp;
+use checkmate_ui::app::{CheckmateApp, SignaturePopup};
 use checkmate_ui::client::{ApiError, Backend, SetupBackend};
 use checkmate_ui::state::{FormState, Loadable, Overlay, SignatureOutcome, SignatureResult};
 use checkmate_ui::views;
@@ -481,4 +481,28 @@ fn un_mot_de_passe_refuse_propose_de_le_changer(cx: &mut TestAppContext) {
     });
     draw(visual);
     assert!(visual.debug_bounds("update-password").is_some());
+}
+
+#[gpui::test]
+fn le_popup_de_signature_affiche_l_animation(cx: &mut TestAppContext) {
+    let (view, _visual) = harness(cx);
+    let stage = views::SignatureStage {
+        signing: true,
+        ..views::SignatureStage::default()
+    };
+    let (_popup, popup_visual) = cx.add_window_view(|_, cx| SignaturePopup::new(&view, stage, cx));
+    view.update(&mut popup_visual.cx, |app, _| {
+        app.state.status = Loadable::Ready(StatusSnapshot {
+            mode: "signing".to_owned(),
+            label: "Signature en cours".to_owned(),
+            ..StatusSnapshot::default()
+        });
+    });
+    popup_visual.update(|window, app| {
+        let _ = window.draw(app);
+    });
+    assert!(
+        popup_visual.debug_bounds("signature-popup").is_some(),
+        "la fenetre d'animation doit se rendre"
+    );
 }

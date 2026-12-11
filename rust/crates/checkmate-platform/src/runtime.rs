@@ -25,6 +25,7 @@ use crate::paths;
 use crate::releases_io;
 use crate::state_io::StateStore;
 use crate::{config_io, notify, release_notes_io};
+use checkmate_core::release_notes::PENDING_NOTE_KEY;
 
 const TOKEN_HEADER: &str = "x-checkmate-token";
 const RUNTIME_NAME: &str = "runtime.json";
@@ -177,9 +178,16 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
             "migration": blocked.migration,
         })),
         "migration": Value::Null,
-        "release_note": Value::Null,
+        "release_note": pending_release_note(input.state),
         "log_file": paths::default_log_file().display().to_string(),
     })
+}
+
+fn pending_release_note(state: &StateStore) -> Value {
+    state
+        .meta(PENDING_NOTE_KEY)
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null)
 }
 
 fn status_label(

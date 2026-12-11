@@ -1953,17 +1953,64 @@ fn animate_modal_content(
         .into_any_element()
 }
 
+/// Donnees d'affichage de l'animation de signature.
+///
+/// La fenetre d'animation les garde en propre : elle ne lit pas l'etat de
+/// l'application pendant son rendu, ce que GPUI refuse si la mise a jour qui
+/// vient d'ouvrir la fenetre tient encore l'entite.
+#[derive(Clone, Default)]
+pub struct SignatureStage {
+    pub signing: bool,
+    pub result: Option<SignatureResult>,
+    pub detail: Option<String>,
+}
+
+impl SignatureStage {
+    /// Extrait les donnees d'affichage de l'etat de l'application.
+    #[must_use]
+    pub fn from_state(state: &AppState) -> Self {
+        Self {
+            signing: state.is_signing(),
+            result: state.signature_result,
+            detail: state
+                .status
+                .ready()
+                .and_then(|status| status.last_error_message.clone()),
+        }
+    }
+}
+
 /// Carte commune a l'attente et au resultat, pour que la transition reste
 /// continue : le logo s'efface sous le cercle pendant que le texte change.
 pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
-    let result = state.signature_result;
-    if result.is_none() && !state.is_signing() {
+    let animation = SignatureStage::from_state(state);
+    let card = signature_stage_card(&animation, theme)?;
+    let overlay = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::rgba(0x0000_00AA))
+        .child(card);
+    let overlay = if state.signature_result.is_some() {
+        overlay.debug_selector(|| "signature-result-overlay".to_owned())
+    } else {
+        overlay.debug_selector(|| "signing-overlay".to_owned())
+    };
+    Some(overlay.into_any_element())
+}
+
+/// Carte d'attente ou de resultat de signature, partagee par l'overlay du
+/// tableau de bord et la fenetre d'animation.
+pub fn signature_stage_card(stage: &SignatureStage, theme: &Theme) -> Option<AnyElement> {
+    let result = stage.result;
+    if result.is_none() && !stage.signing {
         return None;
     }
-    let detail = state
-        .status
-        .ready()
-        .and_then(|status| status.last_error_message.clone());
+    let detail = stage.detail.clone();
     let card = components::card(theme)
         .w(px(430.0))
         .items_center()
@@ -1980,34 +2027,21 @@ pub fn signature_stage(state: &AppState, theme: &Theme) -> Option<AnyElement> {
         )
         .into_any_element()
     };
-    let overlay = div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(gpui::rgba(0x0000_00AA))
-        .child(card);
-    let overlay = if result.is_some() {
-        overlay.debug_selector(|| "signature-result-overlay".to_owned())
-    } else {
-        overlay.debug_selector(|| "signing-overlay".to_owned())
-    };
-    Some(overlay.into_any_element())
+    Some(card)
 }
+
+/// Cote de la zone visuelle, partagee par le logo et le cercle de resultat.
+const STAGE_MARK_BOX: f32 = 132.0;
 
 /// Zone visuelle : logo qui respire, puis cercle et coche ou croix.
 fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
-    let container = div()
-        .relative()
-        .size(px(112.0))
-        .flex()
-        .items_center()
-        .justify_center();
+    let container = div().relative().size(px(STAGE_MARK_BOX));
     let Some(result) = result else {
-        return container.child(signing_mark(theme));
+        return container
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(signing_mark(theme));
     };
     let logo = signing_mark(theme);
     let logo = if theme.motion.reduced {
@@ -2020,7 +2054,24 @@ fn stage_mark(theme: &Theme, result: Option<SignatureResult>) -> Div {
         )
         .into_any_element()
     };
-    container.child(logo).child(result_mark(theme, result))
+    // Les deux marques sont superposees : posees cote a cote, la largeur des
+    // deux boites decalait le cercle vers la droite du conteneur.
+    container.child(centered_layer(logo)).child(centered_layer(
+        result_mark(theme, result).into_any_element(),
+    ))
+}
+
+/// Couche absolue qui centre son contenu dans la zone visuelle.
+fn centered_layer(child: AnyElement) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(child)
 }
 
 /// Textes de l'attente et du resultat, superposes pour un fondu enchainee.
@@ -2147,12 +2198,12 @@ fn result_message(success: bool, detail: Option<String>) -> String {
 }
 
 fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
-    const BOX: f32 = 112.0;
+    let box_size = STAGE_MARK_BOX;
     let success = result.outcome == SignatureOutcome::Succeeded;
     let color = if success { theme.accent } else { theme.error };
     let mark = div()
         .relative()
-        .size(px(BOX))
+        .size(px(box_size))
         .debug_selector(|| "signature-result".to_owned())
         .flex()
         .items_center()
@@ -2160,7 +2211,7 @@ fn result_mark(theme: &Theme, result: SignatureResult) -> Div {
     if theme.motion.reduced {
         return mark.child(
             div()
-                .size(px(76.0))
+                .size(px(box_size * 0.72))
                 .rounded(px(999.0))
                 .border_2()
                 .border_color(color)
@@ -2274,66 +2325,622 @@ fn release_card(
     cx: &mut Context<CheckmateApp>,
 ) -> gpui::Stateful<Div> {
     let focused = state.focus == FocusId::DialogCancel;
-    let mut card = modal_card(theme)
-        .child(components::section_label(
-            theme,
-            format!("Nouveautes {}", note.version),
-        ))
-        .child(components::title(
-            theme,
-            note.title
-                .clone()
-                .unwrap_or_else(|| "Mise a jour terminée.".to_owned()),
-        ))
-        .when_some(note.summary.clone(), |card, summary| {
-            card.child(components::body(theme, summary))
-        })
-        .when_some(note.teaser.clone(), |card, teaser| {
-            card.child(components::muted(theme, teaser))
-        });
+    let mut content = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .gap(theme.spacing.lg)
+        .id("release-content")
+        .overflow_y_scroll()
+        .child(release_hero(theme, note));
     if !note.metrics.is_empty() {
-        card = card.child(
+        content = content.child(release_metrics(theme, &note.metrics));
+    }
+    if let Some(performance) = &note.performance
+        && !performance.items.is_empty()
+    {
+        content = content.child(release_performance(theme, performance));
+    }
+    if !note.features.is_empty() {
+        content = content
+            .child(div().h(px(1.0)).bg(theme.border))
+            .child(components::section_label(theme, "Ce qui change"));
+        for (row, chunk) in note.features.chunks(2).enumerate() {
+            let mut line = div().flex().gap(theme.spacing.md);
+            for (column, feature) in chunk.iter().enumerate() {
+                line = line.child(release_feature(theme, row * 2 + column, feature));
+            }
+            if chunk.len() == 1 {
+                line = line.child(div().flex_1());
+            }
+            content = content.child(line);
+        }
+    }
+    components::card(theme)
+        .w(px(700.0))
+        .max_h(px(860.0))
+        .gap(theme.spacing.md)
+        .id("modal-card")
+        .debug_selector(|| "modal-card".to_owned())
+        .child(content)
+        .child(
             div()
                 .flex()
-                .gap(theme.spacing.md)
-                .children(note.metrics.iter().map(|metric| {
-                    components::stat(
+                .gap(theme.spacing.sm)
+                .child(
+                    components::button(
                         theme,
-                        metric.label.clone(),
-                        format!(
-                            "{} {}",
-                            metric.value,
-                            metric.detail.clone().unwrap_or_default()
-                        ),
+                        "release-close",
+                        "Decouvrir CheckMate 1.0",
+                        ButtonKind::Primary,
+                        true,
                     )
-                })),
-        );
-    }
-    for feature in &note.features {
-        card = card.child(
+                    .flex_1()
+                    .when(focused, |button| {
+                        button.border_2().border_color(theme.focus_ring)
+                    })
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.dismiss_release(window, cx);
+                        },
+                    )),
+                )
+                .child(
+                    components::button(
+                        theme,
+                        "release-later",
+                        "Plus tard",
+                        ButtonKind::Ghost,
+                        true,
+                    )
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.dismiss_release(window, cx);
+                        },
+                    )),
+                ),
+        )
+}
+
+fn release_hero(theme: &Theme, note: &checkmate_core::status::ReleaseNote) -> Div {
+    div()
+        .relative()
+        .flex_shrink_0()
+        .w_full()
+        .h(px(180.0))
+        .overflow_hidden()
+        .rounded(theme.radius_lg())
+        .border_1()
+        .border_color(gpui::rgba(0x9B7B_FF4D))
+        .bg(gpui::linear_gradient(
+            135.0,
+            gpui::linear_color_stop(gpui::rgba(0x3320_5FFF), 0.0),
+            gpui::linear_color_stop(gpui::rgba(0x0F0B_1BFF), 1.0),
+        ))
+        .child(
+            div()
+                .absolute()
+                .top(px(-120.0))
+                .right(px(-90.0))
+                .size(px(340.0))
+                .rounded_full()
+                .bg(gpui::rgba(0x7C5C_FF1F)),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(-140.0))
+                .right(px(70.0))
+                .size(px(280.0))
+                .rounded_full()
+                .bg(gpui::rgba(0x4C2B_D91A)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(-40.0))
+                .right(px(10.0))
+                .text_size(px(190.0))
+                .font_family(theme.font_display.clone())
+                .font_weight(Theme::weight_bold())
+                .text_color(gpui::rgba(0xFFFF_FF0A))
+                .child("1.0"),
+        )
+        .child(
+            logo()
+                .absolute()
+                .right(px(24.0))
+                .bottom(px(16.0))
+                .size(px(120.0))
+                .opacity(0.10),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme.spacing.lg)
+                .p(theme.spacing.lg)
+                .child(signing_mark(theme))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(6.0))
+                        .child(components::section_label(
+                            theme,
+                            format!("Nouveautes {}", note.version),
+                        ))
+                        .child(components::title(
+                            theme,
+                            note.title
+                                .clone()
+                                .unwrap_or_else(|| "Mise a jour terminee.".to_owned()),
+                        ))
+                        .when_some(note.summary.clone(), |hero, summary| {
+                            hero.child(components::body(theme, summary))
+                        })
+                        .when_some(note.teaser.clone(), |hero, teaser| {
+                            hero.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme.spacing.sm)
+                                    .child(div().h(px(2.0)).w(px(18.0)).bg(theme.accent))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .text_size(px(11.0))
+                                            .font_weight(Theme::weight_medium())
+                                            .text_color(theme.accent)
+                                            .child(teaser),
+                                    ),
+                            )
+                        }),
+                ),
+        )
+}
+
+fn release_metrics(theme: &Theme, metrics: &[checkmate_core::status::ReleaseMetric]) -> Div {
+    div()
+        .flex()
+        .gap(theme.spacing.sm)
+        .children(metrics.iter().enumerate().map(|(index, metric)| {
+            let (value, suffix) = split_metric(&metric.value);
+            let duration = Duration::from_millis(1100);
             div()
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
-                .child(components::body(theme, feature.title.clone()))
-                .child(components::muted(theme, feature.description.clone())),
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(4.0))
+                .p(theme.spacing.md)
+                .rounded(theme.radius_sm())
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.surface_raised)
+                .child(
+                    div()
+                        .h(px(2.0))
+                        .w_full()
+                        .rounded_full()
+                        .bg(gpui::linear_gradient(
+                            0.0,
+                            gpui::linear_color_stop(gpui::rgba(0x7C5C_FFFF), 0.0),
+                            gpui::linear_color_stop(gpui::rgba(0x7C5C_FF33), 1.0),
+                        )),
+                )
+                .child(
+                    div()
+                        .mt(px(2.0))
+                        .text_size(px(30.0))
+                        .font_family(theme.mono_family.clone())
+                        .font_weight(Theme::weight_bold())
+                        .text_color(theme.text)
+                        .with_animation(
+                            SharedString::from(format!("release-metric-{index}")),
+                            animation::tween(duration, animation::ease_out_quint),
+                            move |element, delta| {
+                                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                                let current = (value * f64::from(delta)).round() as u64;
+                                element.child(format!("{current}{suffix}"))
+                            },
+                        ),
+                )
+                .child(components::section_label(theme, metric.label.clone()))
+                .when_some(metric.detail.clone(), |tile, detail| {
+                    tile.child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(theme.text_muted)
+                            .child(detail),
+                    )
+                })
+                .child(release_metric_visual(theme, index))
+        }))
+}
+
+fn release_metric_visual(theme: &Theme, index: usize) -> Div {
+    let visual = match index {
+        0 => div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(px(3.0))
+            .child(
+                div()
+                    .h(px(5.0))
+                    .w_full()
+                    .rounded_full()
+                    .bg(theme.text_muted),
+            )
+            .child(
+                div()
+                    .h(px(5.0))
+                    .w(gpui::relative(0.06))
+                    .rounded_full()
+                    .bg(theme.accent),
+            ),
+        1 => div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(div().size(px(30.0)).rounded_full().bg(theme.border))
+            .child(div().size(px(10.0)).rounded_full().bg(theme.accent)),
+        _ => div()
+            .flex()
+            .items_end()
+            .gap(px(5.0))
+            .child(
+                div()
+                    .w(px(8.0))
+                    .h(px(30.0))
+                    .rounded(px(3.0))
+                    .bg(theme.border),
+            )
+            .child(
+                div()
+                    .w(px(8.0))
+                    .h(px(4.0))
+                    .rounded(px(2.0))
+                    .bg(theme.accent),
+            ),
+    };
+    div()
+        .h(px(30.0))
+        .mt(px(4.0))
+        .flex()
+        .items_center()
+        .child(visual)
+}
+
+fn split_metric(value: &str) -> (f64, String) {
+    let number: String = value
+        .chars()
+        .take_while(|character| character.is_ascii_digit() || matches!(character, '.' | ','))
+        .collect();
+    let suffix = value[number.len()..].to_owned();
+    let parsed = number.replace(',', ".").parse::<f64>().unwrap_or(0.0);
+    (parsed, suffix)
+}
+
+fn release_performance(
+    theme: &Theme,
+    performance: &checkmate_core::status::PerformanceSection,
+) -> Div {
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .gap(theme.spacing.sm)
+        .rounded(theme.radius_sm())
+        .p(theme.spacing.md)
+        .bg(theme.surface_raised)
+        .child(components::section_label(theme, performance.title.clone()))
+        .child(components::muted(theme, performance.description.clone()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme.spacing.md)
+                .child(release_legend(theme, "0.7 Python", theme.text_muted))
+                .child(release_legend(theme, "1.0 Rust", theme.accent)),
         );
+    for (index, item) in performance.items.iter().enumerate() {
+        let row = if index == 0 {
+            release_race(theme, item)
+        } else {
+            release_performance_row(theme, index, item)
+        };
+        block = block.child(row);
     }
-    card.child(
-        components::button(
-            theme,
-            "release-close",
-            "Fermer les nouveautes",
-            ButtonKind::Primary,
-            true,
+    block
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation
+)]
+fn release_race(theme: &Theme, item: &checkmate_core::status::PerformanceItem) -> Div {
+    let gain = ((1.0 - item.ratio()) * 100.0).round() as u64;
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .child(components::muted(theme, item.label.clone()))
+                .child(
+                    div()
+                        .rounded(px(4.0))
+                        .bg(gpui::rgba(0x7C5C_FF2E))
+                        .px(px(5.0))
+                        .py(px(1.0))
+                        .text_size(px(10.0))
+                        .font_family(theme.mono_family.clone())
+                        .text_color(theme.accent)
+                        .flex_none()
+                        .child(format!("-{gain}%")),
+                ),
         )
-        .when(focused, |button| {
-            button.border_2().border_color(theme.focus_ring)
-        })
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.dismiss_release(window, cx);
-        })),
-    )
+        .child(release_race_lane(
+            theme,
+            "0.7",
+            &format_number(item.before, &item.unit),
+            theme.text_muted,
+            u64::from(item.before as u32),
+            "release-race-slow",
+        ))
+        .child(release_race_lane(
+            theme,
+            "1.0",
+            &format_number(item.after, &item.unit),
+            theme.accent,
+            u64::from(item.after as u32).max(3),
+            "release-race-fast",
+        ))
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn release_race_lane(
+    theme: &Theme,
+    name: &'static str,
+    value: &str,
+    color: gpui::Rgba,
+    milliseconds: u64,
+    id: &'static str,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .w(px(24.0))
+                .text_size(px(10.0))
+                .font_family(theme.mono_family.clone())
+                .text_color(theme.text_muted)
+                .child(name),
+        )
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .h(px(6.0))
+                .rounded_full()
+                .bg(theme.border)
+                .child(
+                    div()
+                        .relative()
+                        .h_full()
+                        .rounded_full()
+                        .bg(color)
+                        .child(
+                            div()
+                                .absolute()
+                                .right(px(-4.0))
+                                .top(px(-3.0))
+                                .size(px(12.0))
+                                .rounded_full()
+                                .bg(gpui::rgba(0xFFFF_FF33))
+                                .child(
+                                    div().m(px(3.0)).size(px(6.0)).rounded_full().bg(theme.text),
+                                ),
+                        )
+                        .with_animation(
+                            id,
+                            animation::tween(
+                                Duration::from_millis(milliseconds.max(3)),
+                                animation::linear,
+                            ),
+                            move |element, delta| element.w(gpui::relative(delta)),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .w(px(58.0))
+                .text_size(px(10.0))
+                .font_family(theme.mono_family.clone())
+                .text_color(color)
+                .child(value.to_owned()),
+        )
+}
+
+fn release_legend(theme: &Theme, label: &'static str, color: gpui::Rgba) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(div().size(px(7.0)).rounded_full().bg(color))
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(theme.text_muted)
+                .child(label),
+        )
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation
+)]
+fn release_performance_row(
+    theme: &Theme,
+    index: usize,
+    item: &checkmate_core::status::PerformanceItem,
+) -> Div {
+    let before = format_number(item.before, &item.unit);
+    let after = format_number(item.after, &item.unit);
+    let ratio = item.ratio().max(0.02);
+    let gain = ((1.0 - item.ratio()) * 100.0).round() as u64;
+    let bar = div()
+        .relative()
+        .h(px(9.0))
+        .w_full()
+        .rounded_full()
+        .bg(theme.border)
+        .child(
+            div()
+                .relative()
+                .h_full()
+                .rounded_full()
+                .bg(gpui::linear_gradient(
+                    0.0,
+                    gpui::linear_color_stop(gpui::rgba(0x9B7B_FFFF), 0.0),
+                    gpui::linear_color_stop(gpui::rgba(0x7C5C_FFFF), 1.0),
+                ))
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(-4.0))
+                        .top(px(-3.0))
+                        .size(px(15.0))
+                        .rounded_full()
+                        .bg(gpui::rgba(0x7C5C_FF40))
+                        .child(div().m(px(4.0)).size(px(7.0)).rounded_full().bg(theme.text)),
+                )
+                .with_animation(
+                    SharedString::from(format!("release-perf-{index}")),
+                    animation::tween(Duration::from_millis(950), animation::ease_out_quint),
+                    move |element, delta| element.w(gpui::relative(ratio * delta)),
+                ),
+        );
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .child(components::muted(theme, item.label.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .text_size(px(11.0))
+                        .font_family(theme.mono_family.clone())
+                        .child(div().text_color(theme.text_muted).child(before))
+                        .child(div().text_color(theme.text_muted).child("->"))
+                        .child(div().text_color(theme.text).child(after))
+                        .child(
+                            div()
+                                .rounded(px(4.0))
+                                .bg(gpui::rgba(0x7C5C_FF2E))
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .text_color(theme.accent)
+                                .flex_none()
+                                .child(format!("-{gain}%")),
+                        ),
+                ),
+        )
+        .child(bar)
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn format_number(value: f64, unit: &str) -> String {
+    let number = value.fract().abs();
+    let value = if number < f64::EPSILON {
+        format!("{}", value as i64)
+    } else {
+        format!("{value:.1}").replace('.', ",")
+    };
+    format!("{value} {unit}")
+}
+
+fn release_feature(
+    theme: &Theme,
+    index: usize,
+    feature: &checkmate_core::status::ReleaseFeature,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(5.0))
+        .p(theme.spacing.md)
+        .rounded(theme.radius_sm())
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface_raised)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme.spacing.sm)
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(22.0))
+                        .rounded(px(7.0))
+                        .bg(gpui::linear_gradient(
+                            135.0,
+                            gpui::linear_color_stop(gpui::rgba(0x9B7B_FFFF), 0.0),
+                            gpui::linear_color_stop(gpui::rgba(0x5B3B_D9FF), 1.0),
+                        ))
+                        .text_size(px(12.0))
+                        .font_weight(Theme::weight_bold())
+                        .text_color(theme.on_accent)
+                        .child("\u{2713}"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(13.0))
+                        .font_weight(Theme::weight_medium())
+                        .text_color(theme.text)
+                        .child(feature.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .font_family(theme.mono_family.clone())
+                        .text_color(theme.text_muted)
+                        .child(format!("{:02}", index + 1)),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(theme.text_muted)
+                .child(feature.description.clone()),
+        )
 }
 
 fn signature_confirmation(

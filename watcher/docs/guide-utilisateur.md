@@ -86,10 +86,14 @@ ni d'un serveur local de configuration.
 
 - CheckMate vérifie CESAR toutes les 10 secondes, uniquement dans les créneaux.
   La detection se fait en HTTP leger, sans garder Chromium ouvert.
-- Dès que l'émargement apparaît, une notification s'affiche.
-- Une fenêtre demande "Je suis présent" ou "Absent".
-- Sur "Absent", CheckMate arrête la surveillance jusqu'au créneau suivant.
-  Ce choix est mémorisé, même après un redémarrage.
+- Dès que l'émargement apparaît, une fenêtre CheckMate s'ouvre avec le nom du
+  créneau et le temps restant. Aucun navigateur ne s'ouvre à ce stade.
+- Trois choix sont proposés : "Je suis présent", "Je suis absent" et
+  "J'ai signé à la main sur CESAR". Ce dernier sert uniquement si tu as déjà
+  signé toi-même sur le site : CheckMate marque alors le créneau comme signé
+  sans envoyer de signature.
+- Sur "Je suis absent", CheckMate arrête la surveillance jusqu'au créneau
+  suivant. Ce choix est mémorisé, même après un redémarrage.
 - Sur "Je suis présent", un navigateur visible s'ouvre avec la même session CESAR.
   Un overlay CheckMate animé accompagne le tracé, avec un trou autour du canvas,
   puis disparaît avant la validation. La confirmation s'affiche deux secondes,
@@ -97,18 +101,23 @@ ni d'un serveur local de configuration.
 - Le tracé est envoyé en une seule passe, instantanée. Si tu reprends la main et
   signes toi-même, tu peux fermer la fenêtre : CheckMate vérifie l'émargement et
   enregistre la présence au lieu de signaler une erreur.
-- À la fin, le tableau de bord affiche une animation de confirmation, coche
-  verte si la signature est passée, croix rouge avec le motif en cas d'échec.
-  Elle disparaît après quelques secondes.
+- Dès que la signature démarre, une petite fenêtre sans barre de titre passe au
+  premier plan et affiche l'attente sans voler le clavier. Elle s'ouvre même si
+  le tableau de bord est fermé et l'icône seule tourne. Elle enchaîne sur le
+  résultat, coche verte si la signature est passée, croix rouge avec le motif en
+  cas d'échec, puis se referme après quelques secondes. Le tableau de bord garde
+  la même animation.
 - Si la detection HTTP échoue ou rencontre un blocage, CheckMate prévient et
   réessaie au cycle suivant. Aucun navigateur ne reste ouvert pendant l'attente.
 - Une fois signé sur un créneau, CheckMate ne vérifie plus rien jusqu'au créneau
   suivant.
 
-Si tu ne réponds pas dans les 3 minutes, rien n'est signé. La fenêtre de
-confirmation reste ouverte pendant le délai et se rouvre si tu la fermes sans
-choisir. À l'expiration, une notification critique « Émargement raté » s'affiche,
-puis la demande revient 5 minutes plus tard.
+La fenêtre affiche un compte à rebours. Si personne ne répond avant la fin du
+délai, rien n'est signé : la fenêtre se ferme et une notification critique
+« Émargement raté » s'affiche. Fermer la fenêtre sans choisir compte aussi comme
+une absence de réponse. La demande peut revenir après le délai de nouvelle
+tentative configuré. Ces deux délais se règlent dans `[watcher]` avec
+`confirm_timeout` et `prompt_retry`.
 
 ## Notifications de notes
 
@@ -203,7 +212,7 @@ double-clic sur l'icône ouvre le tableau de bord.
 
 Les notifications sont affichées par le composant natif. Une notification
 identique remplace la précédente au lieu de s'empiler. Si le service de
-notification du bureau est absent, CheckMate affiche une fenêtre de confirmation
+notification du bureau est absent, CheckMate affiche une fenêtre d'information
 et l'indique dans `checkmate-native.log`, sans bloquer la surveillance.
 
 Un seul CheckMate tourne à la fois. Relancer le raccourci ne démarre pas un

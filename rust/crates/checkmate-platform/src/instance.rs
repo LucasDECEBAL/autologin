@@ -122,6 +122,15 @@ pub fn candidate_ports() -> Vec<u16> {
     ports_for(&data_seed())
 }
 
+/// Vrai si une coquille ecoute deja, sans lui demander le premier plan.
+///
+/// `acquire()` envoie une demande de focus a l'instance existante ; la
+/// fenetre de signature ne doit pas ramener le tableau de bord au passage.
+#[must_use]
+pub fn dashboard_running() -> bool {
+    candidate_ports().iter().any(|port| probe(*port))
+}
+
 /// Vrai si un moteur de surveillance ecoute sur ses ports reserves.
 ///
 /// Sert a l'icone : depuis la suppression du serveur local, `runtime.json`

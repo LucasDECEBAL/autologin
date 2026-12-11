@@ -109,7 +109,7 @@ pub fn paint_circle(
     let box_height = f32::from(bounds.size.height);
     let center_x = f32::from(bounds.origin.x) + box_width / 2.0;
     let center_y = f32::from(bounds.origin.y) + box_height / 2.0;
-    let radius = box_width.min(box_height) * 0.36;
+    let radius = box_width.min(box_height) * 0.42;
     let sweep = std::f32::consts::TAU * progress.clamp(0.0, 1.0);
     let mut path = gpui::PathBuilder::stroke(width);
     for index in 0..=96_u8 {

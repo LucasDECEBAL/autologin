@@ -164,14 +164,95 @@ fn unavailable(notice: &Notice, reason: &str) -> NotifyOutcome {
     NotifyOutcome::Unavailable(reason.to_owned())
 }
 
+/// Reponse choisie dans la fenetre de confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptAnswer {
+    Present,
+    Absent,
+    ManualSigned,
+}
+
+/// Resultat d'une demande de confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptOutcome {
+    Answered(PromptAnswer),
+    NoAnswer,
+}
+
 /// Demande une confirmation a l'utilisateur.
 ///
-/// Rend `Some(true)` pour present, `Some(false)` pour absent et `None` quand
-/// aucune reponse n'arrive dans le delai. La boucle traite `None` comme une
-/// nouvelle tentative differee.
+/// La fenetre native `checkmate-ui --confirm` porte la reponse. Sans fenetre
+/// disponible, le moteur considere qu'aucune reponse n'a ete donnee.
 #[must_use]
-pub fn ask(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
-    ask_dialog(title, body, timeout_seconds)
+pub fn ask(app_name: &str, label: &str, timeout_seconds: i64) -> PromptOutcome {
+    let timeout = timeout_seconds.max(1);
+    play_sound();
+    match native_ask(app_name, label, timeout) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            crate::log::warn(&format!(
+                "fenêtre de confirmation indisponible ({error}), repli sur la boîte système"
+            ));
+            fallback_ask(app_name, label, timeout)
+        }
+    }
+}
+
+fn native_ask(app_name: &str, label: &str, timeout_seconds: i64) -> Result<PromptOutcome, String> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let binary = crate::ui_binary().ok_or_else(|| "binaire checkmate-ui introuvable".to_owned())?;
+    let timeout = timeout_seconds.max(1);
+    let mut command = Command::new(binary);
+    command.args([
+        "--confirm",
+        "--app-name",
+        app_name,
+        "--label",
+        label,
+        "--timeout",
+        &timeout.to_string(),
+    ]);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    crate::hide_console(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("lancement impossible : {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(timeout.cast_unsigned().saturating_add(5));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return prompt_outcome(status.code()),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    crate::log::warn(
+                        "la fenêtre de confirmation n'a pas rendu la main, arrêt forcé",
+                    );
+                    return Ok(PromptOutcome::NoAnswer);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(format!("attente impossible : {error}")),
+        }
+    }
+}
+
+fn prompt_outcome(code: Option<i32>) -> Result<PromptOutcome, String> {
+    match code {
+        Some(10) => Ok(PromptOutcome::Answered(PromptAnswer::Present)),
+        Some(2) => Ok(PromptOutcome::Answered(PromptAnswer::Absent)),
+        Some(3) => Ok(PromptOutcome::Answered(PromptAnswer::ManualSigned)),
+        Some(4) => Ok(PromptOutcome::NoAnswer),
+        Some(0) => Err("interface de confirmation trop ancienne (code 0)".to_owned()),
+        Some(1) => Err("la fenêtre a signalé une erreur".to_owned()),
+        Some(other) => Err(format!("code de sortie inattendu : {other}")),
+        None => Err("fenêtre terminée sans code de sortie".to_owned()),
+    }
 }
 
 /// Joue un court son d'alerte si possible (best effort, silencieux en cas d'echec).
@@ -220,7 +301,34 @@ pub fn play_sound() {
     }
     #[cfg(target_os = "windows")]
     {
-        // pas d'implementation simple, on ignore
+        use std::process::{Command, Stdio};
+
+        let mut command = Command::new("powershell");
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 250",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        crate::hide_console(&mut command);
+        if let Ok(mut child) = command.spawn() {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+}
+
+fn fallback_ask(app_name: &str, label: &str, timeout_seconds: i64) -> PromptOutcome {
+    let body = format!("{label}\n\nEs-tu présent en cours ?");
+    match ask_dialog(app_name, &body, timeout_seconds) {
+        Some(true) => PromptOutcome::Answered(PromptAnswer::Present),
+        Some(false) => PromptOutcome::Answered(PromptAnswer::Absent),
+        None => PromptOutcome::NoAnswer,
     }
 }
 
@@ -242,9 +350,9 @@ fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
             "--timeout",
             &timeout,
             "--ok-label",
-            "Je suis present",
+            "Je suis présent",
             "--cancel-label",
-            "Absent",
+            "Je suis absent",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -305,8 +413,8 @@ fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
     use std::process::{Command, Stdio};
 
     let script = format!(
-        "display dialog {} with title {} buttons {{\"Absent\", \"Je suis present\"}} \
-         default button \"Je suis present\" giving up after {}",
+        "display dialog {} with title {} buttons {{\"Je suis absent\", \"Je suis présent\"}} \
+         default button \"Je suis présent\" giving up after {}",
         applescript(body),
         applescript(title),
         timeout_seconds.max(0)
@@ -321,9 +429,12 @@ fn ask_dialog(title: &str, body: &str, timeout_seconds: i64) -> Option<bool> {
     if text.contains("gave up:true") {
         return None;
     }
-    text.contains("button returned:Je suis present")
+    text.contains("button returned:Je suis présent")
         .then_some(true)
-        .or_else(|| text.contains("button returned:Absent").then_some(false))
+        .or_else(|| {
+            text.contains("button returned:Je suis absent")
+                .then_some(false)
+        })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
@@ -418,7 +529,9 @@ fn show_dialog(_title: &str, _body: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Notice, NoticeUrgency, NotifyOutcome};
+    use super::{
+        Notice, NoticeUrgency, NotifyOutcome, PromptAnswer, PromptOutcome, prompt_outcome,
+    };
 
     #[test]
     fn l_urgence_python_est_reconnue() {
@@ -442,5 +555,26 @@ mod tests {
             Some(("open".to_owned(), "Ouvrir".to_owned()))
         );
         assert_ne!(NotifyOutcome::Shown, NotifyOutcome::FallbackShown);
+    }
+
+    #[test]
+    fn les_codes_de_sortie_de_la_confirmation_sont_reconnus() {
+        assert_eq!(
+            prompt_outcome(Some(10)),
+            Ok(PromptOutcome::Answered(PromptAnswer::Present))
+        );
+        assert!(prompt_outcome(Some(0)).is_err());
+        assert_eq!(
+            prompt_outcome(Some(2)),
+            Ok(PromptOutcome::Answered(PromptAnswer::Absent))
+        );
+        assert_eq!(
+            prompt_outcome(Some(3)),
+            Ok(PromptOutcome::Answered(PromptAnswer::ManualSigned))
+        );
+        assert_eq!(prompt_outcome(Some(4)), Ok(PromptOutcome::NoAnswer));
+        assert!(prompt_outcome(Some(1)).is_err());
+        assert!(prompt_outcome(Some(5)).is_err());
+        assert!(prompt_outcome(None).is_err());
     }
 }
