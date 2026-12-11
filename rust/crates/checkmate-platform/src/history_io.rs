@@ -24,12 +24,7 @@ impl HistoryStore {
     #[must_use]
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let history = read(&path).unwrap_or_else(|error| {
-            crate::log::warn(&format!(
-                "historique de la veille illisible, reinitialisation : {error}"
-            ));
-            History::default()
-        });
+        let history = read_or_default(&path);
         Self { path, history }
     }
 
@@ -68,10 +63,12 @@ impl HistoryStore {
     /// Applique une modification sous verrou, apres relecture du fichier.
     ///
     /// Le verrou couvre la lecture, la modification et l'ecriture : une absence
-    /// prevue ajoutee par l'API pendant un controle n'est pas perdue.
+    /// prevue ajoutee par l'API pendant un controle n'est pas perdue. Un fichier
+    /// illisible repart d'un historique vide, comme `open`, pour ne pas bloquer
+    /// les controles ni la reinitialisation.
     pub fn update<T>(&mut self, update: impl FnOnce(&mut History) -> T) -> io::Result<T> {
         let _guard = Lock::acquire(&self.path)?;
-        self.history = read(&self.path)?;
+        self.history = read_or_default(&self.path);
         let result = update(&mut self.history);
         write(&self.path, &self.history.to_json())?;
         Ok(result)
@@ -135,6 +132,16 @@ fn read(path: &Path) -> io::Result<History> {
     }
     let text = fs::read_to_string(path)?;
     History::from_json(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Lit l'historique, en repartant d'un etat vide s'il est illisible.
+fn read_or_default(path: &Path) -> History {
+    read(path).unwrap_or_else(|error| {
+        crate::log::warn(&format!(
+            "historique de la veille illisible, reinitialisation : {error}"
+        ));
+        History::default()
+    })
 }
 
 /// Verrou exclusif sur `<history>.lock`, relache a la destruction.
@@ -257,6 +264,43 @@ mod tests {
         fs::write(&path, "{pas du json").expect("ecriture");
         let store = HistoryStore::open(&path);
         assert_eq!(store.history(), &History::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_fichier_casse_ne_bloque_pas_la_reinitialisation() {
+        let dir = directory("broken-reset");
+        let path = dir.join("history.json");
+        fs::write(&path, "{pas du json").expect("ecriture");
+        let mut store = HistoryStore::open(&path);
+        store.reset().expect("reinitialisation");
+        let text = fs::read_to_string(&path).expect("lecture");
+        let history = History::from_json(&text).expect("historique valide");
+        assert_eq!(history, History::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_fichier_casse_ne_bloque_pas_une_absence_prevue() {
+        let dir = directory("broken-expect");
+        let path = dir.join("history.json");
+        fs::write(&path, "{pas du json").expect("ecriture");
+        let mut store = HistoryStore::open(&path);
+        store
+            .expect(
+                date!(2026 - 12 - 09),
+                "Anglais",
+                "10:00",
+                None,
+                Some("2026-12-08T18:00:00"),
+            )
+            .expect("absence prevue");
+        let reloaded = HistoryStore::open(&path);
+        assert!(
+            reloaded
+                .history()
+                .is_expected(date!(2026 - 12 - 09), "Anglais", "10:00")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
