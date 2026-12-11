@@ -859,7 +859,10 @@ fn load_veille(root: &toml::Table) -> Result<VeilleConfig, ConfigError> {
             "[veille] retention_days doit être entre 30 et 3650".to_owned(),
         ));
     }
-    let absences_path = text(raw, "absences_path", "/absences").trim().to_owned();
+    let default_absences_path = VeilleConfig::default().absences_path;
+    let absences_path = text(raw, "absences_path", &default_absences_path)
+        .trim()
+        .to_owned();
     if !absences_path.starts_with('/') {
         return Err(ConfigError(
             "[veille] absences_path doit commencer par /".to_owned(),
@@ -1505,6 +1508,7 @@ mod tests {
         assert_eq!(config.veille.time, "19:00");
         assert_eq!(config.veille.reference_weeks, 8);
         assert_eq!(config.veille.volume_threshold, 1);
+        assert_eq!(config.veille.absences_path, "/mes-absences");
         assert_eq!(config.veille.absences_marker, absence::ABSENCES_MARKER);
         assert_eq!(config.watcher.history_file, PathBuf::from("history.json"));
     }
