@@ -819,15 +819,23 @@ fn merge_veille(
     let object = value
         .as_object()
         .ok_or_else(|| "réglages de la veille invalides : objet attendu".to_owned())?;
-    if let Some(enabled) = object.get("enabled").and_then(Value::as_bool) {
-        veille.enabled = enabled;
+    if let Some(value) = object.get("enabled") {
+        veille.enabled = value
+            .as_bool()
+            .ok_or_else(|| "enabled doit être un booléen".to_owned())?;
     }
-    if let Some(time) = object.get("time").and_then(Value::as_str) {
+    if let Some(value) = object.get("time") {
+        let time = value
+            .as_str()
+            .ok_or_else(|| "time doit être une chaîne HH:MM".to_owned())?;
         let parsed = checkmate_core::schedule::parse_time(time)
             .map_err(|error| format!("heure de la veille invalide : {}", error.0))?;
         veille.time = checkmate_core::schedule::time_text(parsed);
     }
-    if let Some(weeks) = object.get("reference_weeks").and_then(Value::as_u64) {
+    if let Some(value) = object.get("reference_weeks") {
+        let weeks = value
+            .as_u64()
+            .ok_or_else(|| "reference_weeks doit être un entier".to_owned())?;
         let weeks = u8::try_from(weeks)
             .ok()
             .filter(|value| {
@@ -838,20 +846,29 @@ fn merge_veille(
             .ok_or_else(|| "semaines de référence hors bornes".to_owned())?;
         veille.reference_weeks = weeks;
     }
-    if let Some(per_course) = object.get("per_course").and_then(Value::as_bool) {
-        veille.per_course = per_course;
+    if let Some(value) = object.get("per_course") {
+        veille.per_course = value
+            .as_bool()
+            .ok_or_else(|| "per_course doit être un booléen".to_owned())?;
     }
-    if let Some(daily) = object.get("daily_volume").and_then(Value::as_bool) {
-        veille.daily_volume = daily;
+    if let Some(value) = object.get("daily_volume") {
+        veille.daily_volume = value
+            .as_bool()
+            .ok_or_else(|| "daily_volume doit être un booléen".to_owned())?;
     }
-    if let Some(threshold) = object.get("volume_threshold").and_then(Value::as_i64) {
+    if let Some(value) = object.get("volume_threshold") {
+        let threshold = value
+            .as_i64()
+            .ok_or_else(|| "volume_threshold doit être un entier".to_owned())?;
         if !(0..=5).contains(&threshold) {
             return Err("seuil de volume hors bornes".to_owned());
         }
         veille.volume_threshold = threshold;
     }
-    if let Some(notify) = object.get("notify").and_then(Value::as_bool) {
-        veille.notify = notify;
+    if let Some(value) = object.get("notify") {
+        veille.notify = value
+            .as_bool()
+            .ok_or_else(|| "notify doit être un booléen".to_owned())?;
     }
     Ok(())
 }
@@ -979,6 +996,15 @@ mod tests {
         assert_eq!(veille.absences_path, "/custom");
         assert_eq!(veille.absences_marker, "data-custom");
         assert_eq!(veille.retention_days, 90);
+    }
+
+    #[test]
+    fn refuse_les_reglages_veille_mal_types() {
+        let mut veille = checkmate_core::config::VeilleConfig::default();
+        assert!(merge_veille(&mut veille, &json!({"reference_weeks": "huit"})).is_err());
+        assert!(merge_veille(&mut veille, &json!({"reference_weeks": -1})).is_err());
+        assert!(merge_veille(&mut veille, &json!({"volume_threshold": "un"})).is_err());
+        assert!(merge_veille(&mut veille, &json!({"time": 19})).is_err());
     }
 
     #[test]
