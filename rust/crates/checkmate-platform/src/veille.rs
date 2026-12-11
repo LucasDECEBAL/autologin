@@ -49,17 +49,18 @@ where
 {
     let mut store = HistoryStore::open(&config.watcher.history_file);
     let lessons = source(date)?;
-    let detection = absence::record_and_detect(
-        store.history_mut(),
-        date,
-        lessons.clone(),
-        config.veille.detection(),
-        config.veille.retention_days,
-        fetched_at,
-        source_name,
-    );
-    store
-        .save()
+    let detection = store
+        .update(|history| {
+            absence::record_and_detect(
+                history,
+                date,
+                lessons.clone(),
+                config.veille.detection(),
+                config.veille.retention_days,
+                fetched_at,
+                source_name,
+            )
+        })
         .map_err(|error| format!("historique non enregistré : {error}"))?;
     Ok(Outcome {
         date,
