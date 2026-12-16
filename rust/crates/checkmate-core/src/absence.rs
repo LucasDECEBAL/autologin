@@ -7,6 +7,7 @@
 //! quotidien.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -985,11 +986,13 @@ fn clean_table_cell(html: &str, tag_re: &Regex) -> String {
         .join(" ")
 }
 
+static TABLE_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\d{1,2})/(\d{1,2})/(\d{4})\s+(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})")
+        .expect("expression reguliere de date valide")
+});
+
 fn parse_table_date(text: &str) -> Option<(Date, String, String)> {
-    let regex =
-        Regex::new(r"(\d{1,2})/(\d{1,2})/(\d{4})\s+(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})")
-            .ok()?;
-    let capture = regex.captures(text)?;
+    let capture = TABLE_DATE.captures(text)?;
     let day = capture.get(1)?.as_str().parse::<u8>().ok()?;
     let month = Month::try_from(capture.get(2)?.as_str().parse::<u8>().ok()?).ok()?;
     let year = capture.get(3)?.as_str().parse::<i32>().ok()?;
