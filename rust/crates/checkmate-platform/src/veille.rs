@@ -76,11 +76,8 @@ pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, Stri
     let fetched_at = now_iso();
     let outcome = check_with_source(config, date, &fetched_at, "cesar", |day| {
         let absences = session.absences(day).map_err(|error| error.0)?;
-        let lessons = match session.day_lessons(day) {
-            Ok(day_lessons) => absence::merge_lessons(day_lessons, absences),
-            Err(_) => absences,
-        };
-        Ok(lessons)
+        let calendar = session.day_lessons(day).map_err(|error| error.0)?;
+        Ok(absence::merge_lessons(calendar, absences))
     })?;
     if !dry_run
         && config.veille.notify
@@ -254,6 +251,8 @@ pub fn history_path(config: &Config) -> &Path {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
     use std::path::PathBuf;
 
     use checkmate_core::absence::{DayRecord, LessonStatus};
@@ -344,6 +343,97 @@ mod tests {
         .expect_err("erreur");
         assert!(error.contains("CESAR"));
         assert!(!config.watcher.history_file.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn respond(stream: &mut std::net::TcpStream, status: u16, extra: &str, body: &str) {
+        let response = format!(
+            "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
+    }
+
+    fn read_request(stream: &mut std::net::TcpStream) -> (String, String, String) {
+        let mut buffer = Vec::new();
+        let mut chunk = [0_u8; 1024];
+        while let Ok(read) = stream.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
+            buffer.extend_from_slice(&chunk[..read]);
+            let text = String::from_utf8_lossy(&buffer);
+            if let Some(header_end) = text.find("\r\n\r\n") {
+                let length = text[..header_end]
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|value| value.trim().parse::<usize>().unwrap_or(0))
+                    })
+                    .unwrap_or(0);
+                if buffer.len() >= header_end + 4 + length {
+                    break;
+                }
+            }
+        }
+        let text = String::from_utf8_lossy(&buffer).into_owned();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_str(), ""));
+        let request_line = head.lines().next().unwrap_or_default().to_owned();
+        let headers = head.lines().skip(1).collect::<Vec<_>>().join("\n");
+        (request_line, headers, body.to_owned())
+    }
+
+    fn config_for_server(port: u16, dir: &Path) -> Config {
+        let mut config = config_with_history(dir);
+        config.cesar.base_url = format!("http://127.0.0.1:{port}");
+        config.cesar.username = "eleve".to_owned();
+        config.cesar.password = "secret".to_owned();
+        config.watcher.http_cookies_file = dir.join("http-cookies.json");
+        config.veille.notify = false;
+        config
+    }
+
+    #[test]
+    fn un_echec_du_calendrier_ne_marque_pas_la_journee() {
+        let dir = directory("calendar-error");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("ecoute");
+        let port = listener.local_addr().expect("adresse").port();
+        let server = std::thread::spawn(move || {
+            for _ in 0..5 {
+                let (mut stream, _) = listener.accept().expect("connexion");
+                let (line, _headers, _body) = read_request(&mut stream);
+                if line.starts_with("GET /connexion") {
+                    respond(
+                        &mut stream,
+                        200,
+                        "",
+                        r#"<form><input name="_csrf_token" value="tok"></form>"#,
+                    );
+                } else if line.starts_with("POST /connexion") {
+                    respond(
+                        &mut stream,
+                        303,
+                        "Location: /\r\nSet-Cookie: PHPSESSID=abc; Path=/; HttpOnly; SameSite=Lax\r\n",
+                        "",
+                    );
+                } else if line.starts_with("GET /mes-absences") {
+                    respond(
+                        &mut stream,
+                        200,
+                        "",
+                        r#"<div data-checkmate-absences-value="[{&quot;start&quot;:&quot;10:00&quot;,&quot;end&quot;:&quot;11:00&quot;,&quot;course&quot;:&quot;Anglais&quot;,&quot;status&quot;:&quot;absent&quot;}]"></div>"#,
+                    );
+                } else {
+                    respond(&mut stream, 200, "", "<html>accueil</html>");
+                }
+            }
+        });
+        let config = config_for_server(port, &dir);
+        let error = check(&config, date!(2026 - 12 - 09), true).expect_err("calendrier illisible");
+        assert!(error.contains("calendrier"), "erreur inattendue : {error}");
+        assert!(!config.watcher.history_file.exists());
+        server.join().expect("serveur");
         let _ = fs::remove_dir_all(&dir);
     }
 }
