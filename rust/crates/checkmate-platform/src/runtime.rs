@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -120,7 +120,7 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
             schedule.days.contains(&index)
         })
         .collect();
-    let veille = veille_snapshot(input.config, input.now);
+    let veille = veille_snapshot(input.config, input.config_path, input.now);
     json!({
         "version": checkmate_core::VERSION,
         "channel": input.config.updates.channel,
@@ -166,35 +166,73 @@ pub fn snapshot(input: &SnapshotInput<'_>) -> Value {
     })
 }
 
-type VeilleCache = (PathBuf, Option<SystemTime>, time::Date, Value);
+type VeilleCache = (
+    PathBuf,
+    Option<SystemTime>,
+    time::Date,
+    PathBuf,
+    Option<SystemTime>,
+    u64,
+    Value,
+);
 
 static VEILLE_CACHE: OnceLock<Mutex<Option<VeilleCache>>> = OnceLock::new();
+static VEILLE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-fn veille_snapshot(config: &Config, now: PrimitiveMoment) -> Value {
-    let path = config.watcher.history_file.clone();
-    let stamp = fs::metadata(&path)
+fn veille_snapshot(config: &Config, config_path: &Path, now: PrimitiveMoment) -> Value {
+    let history_path = config.watcher.history_file.clone();
+    let history_stamp = fs::metadata(&history_path)
         .and_then(|metadata| metadata.modified())
         .ok();
+    let config_stamp = fs::metadata(config_path)
+        .and_then(|metadata| metadata.modified())
+        .ok();
+    let generation = VEILLE_GENERATION.load(Ordering::Relaxed);
     let cache = VEILLE_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock()
-        && let Some((cached_path, cached_stamp, cached_date, value)) = guard.as_ref()
-        && *cached_path == path
-        && *cached_stamp == stamp
+        && let Some((
+            cached_history,
+            cached_history_stamp,
+            cached_date,
+            cached_config,
+            cached_config_stamp,
+            cached_generation,
+            value,
+        )) = guard.as_ref()
+        && *cached_history == history_path
+        && *cached_history_stamp == history_stamp
         && *cached_date == now.date
+        && cached_config.as_path() == config_path
+        && *cached_config_stamp == config_stamp
+        && *cached_generation == generation
     {
         return value.clone();
     }
-    let value = compute_veille_snapshot(config, now);
+    let veille = config_io::load_with(config_path, false)
+        .map_or_else(|_| config.veille.clone(), |fresh| fresh.veille);
+    let value = compute_veille_snapshot(config, &veille, now);
     if let Ok(mut guard) = cache.lock() {
-        *guard = Some((path, stamp, now.date, value.clone()));
+        *guard = Some((
+            history_path,
+            history_stamp,
+            now.date,
+            config_path.to_path_buf(),
+            config_stamp,
+            generation,
+            value.clone(),
+        ));
     }
     value
 }
 
-fn compute_veille_snapshot(config: &Config, now: PrimitiveMoment) -> Value {
+fn compute_veille_snapshot(
+    config: &Config,
+    veille: &checkmate_core::config::VeilleConfig,
+    now: PrimitiveMoment,
+) -> Value {
     let store = HistoryStore::open(&config.watcher.history_file);
     let history = store.history();
-    let detection = absence::detect(history, now.date, config.veille.detection());
+    let detection = absence::detect(history, now.date, veille.detection());
     let lessons = history.day(now.date).map_or_else(Vec::new, |day| {
         day.lessons
             .iter()
@@ -247,15 +285,15 @@ fn compute_veille_snapshot(config: &Config, now: PrimitiveMoment) -> Value {
             })
         })
         .collect::<Vec<_>>();
-    let points = history_points(history, now.date, config.veille.reference_weeks);
+    let points = history_points(history, now.date, veille.reference_weeks);
     json!({
-        "enabled": config.veille.enabled,
-        "time": config.veille.time,
-        "reference_weeks": config.veille.reference_weeks,
-        "per_course": config.veille.per_course,
-        "daily_volume": config.veille.daily_volume,
-        "volume_threshold": config.veille.volume_threshold,
-        "notify": config.veille.notify,
+        "enabled": veille.enabled,
+        "time": veille.time,
+        "reference_weeks": veille.reference_weeks,
+        "per_course": veille.per_course,
+        "daily_volume": veille.daily_volume,
+        "volume_threshold": veille.volume_threshold,
+        "notify": veille.notify,
         "last_check_at": history.last_check,
         "last_check_date": history.last_check_date,
         "lessons": lessons,
@@ -806,6 +844,7 @@ fn veille_save(context: &ActionContext, payload: &Value) -> Result<Value, (u16, 
     let mut veille = context.config.veille.clone();
     merge_veille(&mut veille, &value).map_err(|error| (400, error))?;
     config_io::save_veille(&context.config_path, &veille).map_err(|error| (500, error.0))?;
+    VEILLE_GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(json!({
         "status": "ok",
         "message": "Réglages de la veille enregistrés. Un redémarrage peut être nécessaire.",
@@ -1005,6 +1044,49 @@ mod tests {
         assert!(merge_veille(&mut veille, &json!({"reference_weeks": -1})).is_err());
         assert!(merge_veille(&mut veille, &json!({"volume_threshold": "un"})).is_err());
         assert!(merge_veille(&mut veille, &json!({"time": 19})).is_err());
+    }
+
+    const CONFIG_MINIMALE: &str = r#"[cesar]
+base_url = "https://cesar.example.fr/"
+username = "eleve"
+password = "secret"
+"#;
+
+    fn contexte_veille(directory: &Path) -> (ActionContext, PathBuf) {
+        let config_path = directory.join("config.toml");
+        fs::write(&config_path, CONFIG_MINIMALE).expect("config");
+        let config = config_io::load_with(&config_path, false).expect("chargement");
+        let context = ActionContext {
+            config_path: config_path.clone(),
+            state_path: directory.join("state.json"),
+            config,
+            stop: Arc::new(AtomicBool::new(false)),
+        };
+        (context, config_path)
+    }
+
+    #[test]
+    fn l_instantane_suit_les_reglages_de_la_veille() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-veille-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        let (context, config_path) = contexte_veille(&directory);
+        let mut config = context.config.clone();
+        config.watcher.history_file = directory.join("history.json");
+        let now = PrimitiveMoment::now();
+        let before = veille_snapshot(&config, &config_path, now);
+        assert_eq!(before["time"], "19:00");
+        assert_eq!(before["reference_weeks"], 8);
+        veille_save(
+            &context,
+            &json!({"veille": {"time": "20:00", "reference_weeks": 4}}),
+        )
+        .expect("enregistrement");
+        let after = veille_snapshot(&config, &config_path, now);
+        assert_eq!(after["time"], "20:00");
+        assert_eq!(after["reference_weeks"], 4);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]
