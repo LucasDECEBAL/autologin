@@ -681,6 +681,7 @@ fn veille_ready(
                                 ButtonKind::Secondary,
                                 !state.veille_busy,
                             )
+                            .debug_selector(|| "veille-check".to_owned())
                             .when(state.focus == FocusId::VeilleCheck, |button| {
                                 button.border_2().border_color(theme.focus_ring)
                             })
@@ -698,6 +699,7 @@ fn veille_ready(
                                 ButtonKind::Ghost,
                                 true,
                             )
+                            .debug_selector(|| "veille-settings".to_owned())
                             .when(state.focus == FocusId::VeilleSettings, |button| {
                                 button.border_2().border_color(theme.focus_ring)
                             })
@@ -776,6 +778,7 @@ fn veille_finding_row(
                 ButtonKind::Secondary,
                 !state.veille_busy,
             )
+            .debug_selector(move || format!("veille-expect-{index}"))
             .when(state.focus == FocusId::VeilleExpect(index), |button| {
                 button.border_2().border_color(theme.focus_ring)
             })
@@ -980,6 +983,7 @@ fn veille_history_card(
                         ButtonKind::Danger,
                         true,
                     )
+                    .debug_selector(|| "veille-reset".to_owned())
                     .when(state.focus == FocusId::VeilleReset, |button| {
                         button.border_2().border_color(theme.focus_ring)
                     })
@@ -3644,6 +3648,7 @@ fn veille_settings_card(
             .gap(theme.spacing.sm)
             .child(
                 components::button(theme, "veille-cancel", "Annuler", ButtonKind::Ghost, true)
+                    .debug_selector(|| "veille-cancel".to_owned())
                     .when(state.focus == FocusId::VeilleCancel, |button| {
                         button.border_2().border_color(theme.focus_ring)
                     })
@@ -3659,6 +3664,7 @@ fn veille_settings_card(
                     ButtonKind::Primary,
                     !state.veille_busy,
                 )
+                .debug_selector(|| "veille-save".to_owned())
                 .when(state.focus == FocusId::VeilleSave, |button| {
                     button.border_2().border_color(theme.focus_ring)
                 })
@@ -3708,6 +3714,7 @@ fn veille_toggle_row(
                 ButtonKind::Secondary,
                 true,
             )
+            .debug_selector(move || id.to_owned())
             .when(state.focus == *focus, |button| {
                 button.border_2().border_color(theme.focus_ring)
             })
