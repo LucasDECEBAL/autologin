@@ -542,6 +542,34 @@ pub fn veille(
         )
 }
 
+fn veille_hero_title(veille: &VeilleView) -> String {
+    if !veille.enabled {
+        "Veille désactivée".to_owned()
+    } else if veille.unusual {
+        match veille.findings.len() {
+            1 => "1 absence inhabituelle".to_owned(),
+            count => format!("{count} absences inhabituelles"),
+        }
+    } else {
+        "Journée normale".to_owned()
+    }
+}
+
+fn veille_hero_detail(veille: &VeilleView) -> String {
+    let last = veille.last_check_at.as_deref().map_or_else(
+        || "aucun contrôle enregistré".to_owned(),
+        timefmt::date_time,
+    );
+    if veille.enabled {
+        format!(
+            "Dernier contrôle : {last}. Prochain contrôle à {}.",
+            veille.time
+        )
+    } else {
+        format!("Dernier contrôle : {last}. Aucun contrôle automatique planifié.")
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn veille_ready(
     state: &AppState,
@@ -557,17 +585,8 @@ fn veille_ready(
                 "Le service n'a pas encore publié l'état de la veille.",
             ));
     };
-    let title = if !veille.enabled {
-        "Veille désactivée".to_owned()
-    } else if veille.unusual {
-        format!("{} absences inhabituelles", veille.findings.len())
-    } else {
-        "Journée normale".to_owned()
-    };
-    let last = veille.last_check_at.as_deref().map_or_else(
-        || "aucun contrôle enregistré".to_owned(),
-        timefmt::date_time,
-    );
+    let title = veille_hero_title(veille);
+    let detail = veille_hero_detail(veille);
     let mut hero = components::card(theme)
         .child(components::section_label(theme, "Aujourd'hui"))
         .child(
@@ -583,13 +602,7 @@ fn veille_ready(
                     veille.tone(),
                 )),
         )
-        .child(components::muted(
-            theme,
-            format!(
-                "Dernier contrôle : {last}. Prochain contrôle à {}.",
-                veille.time
-            ),
-        ))
+        .child(components::muted(theme, detail))
         .child(components::divider(theme))
         .child(
             div()
@@ -4143,8 +4156,8 @@ pub fn preview_points(points: &[SignaturePoint]) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::visible_error;
-    use checkmate_core::status::StatusSnapshot;
+    use super::{veille_hero_detail, veille_hero_title, visible_error};
+    use checkmate_core::status::{StatusSnapshot, VeilleFindingView, VeilleView};
 
     fn status(mode: &str, message: Option<&str>) -> StatusSnapshot {
         StatusSnapshot {
@@ -4163,5 +4176,31 @@ mod tests {
             Some("erreur recente")
         );
         assert!(visible_error(&status("error", Some(""))).is_none());
+    }
+
+    #[test]
+    fn le_titre_de_la_veille_accorde_le_pluriel() {
+        let mut veille = VeilleView {
+            enabled: true,
+            unusual: true,
+            ..VeilleView::default()
+        };
+        veille.findings.push(VeilleFindingView::default());
+        assert_eq!(veille_hero_title(&veille), "1 absence inhabituelle");
+        veille.findings.push(VeilleFindingView::default());
+        assert_eq!(veille_hero_title(&veille), "2 absences inhabituelles");
+    }
+
+    #[test]
+    fn la_veille_desactivee_n_annonce_pas_de_prochain_controle() {
+        let veille = VeilleView {
+            enabled: false,
+            time: "19:00".to_owned(),
+            last_check_at: Some("2026-11-27T19:00:00".to_owned()),
+            ..VeilleView::default()
+        };
+        let detail = veille_hero_detail(&veille);
+        assert!(!detail.contains("Prochain contrôle"));
+        assert!(detail.contains("Aucun contrôle automatique planifié"));
     }
 }
