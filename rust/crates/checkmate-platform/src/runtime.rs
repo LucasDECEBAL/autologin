@@ -841,7 +841,9 @@ fn veille_save(context: &ActionContext, payload: &Value) -> Result<Value, (u16, 
         .get("veille")
         .cloned()
         .unwrap_or_else(|| fields.clone());
-    let mut veille = context.config.veille.clone();
+    let current =
+        config_io::load_with(&context.config_path, false).map_err(|error| (500, error.0))?;
+    let mut veille = current.veille;
     merge_veille(&mut veille, &value).map_err(|error| (400, error))?;
     config_io::save_veille(&context.config_path, &veille).map_err(|error| (500, error.0))?;
     VEILLE_GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -1063,6 +1065,21 @@ password = "secret"
             stop: Arc::new(AtomicBool::new(false)),
         };
         (context, config_path)
+    }
+
+    #[test]
+    fn veille_save_relit_les_reglages_enregistres() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-veille-save-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        let (context, config_path) = contexte_veille(&directory);
+        veille_save(&context, &json!({"veille": {"time": "20:00"}})).expect("premier");
+        veille_save(&context, &json!({"veille": {"reference_weeks": 4}})).expect("second");
+        let saved = config_io::load_with(&config_path, false).expect("relecture");
+        assert_eq!(saved.veille.time, "20:00");
+        assert_eq!(saved.veille.reference_weeks, 4);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]
