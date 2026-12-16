@@ -4098,6 +4098,30 @@ pub fn reference_lines(state: &AppState) -> Vec<String> {
         lines.push(format!("creneaux: {}", status.schedule.windows.join(", ")));
         lines.push(format!("jours: {}", status.schedule.days.join(",")));
         lines.push(format!("compteurs: {}", counters_line(status)));
+        if let Some(veille) = status.veille.as_ref() {
+            lines.push(format!("veille: {}", veille_hero_title(veille)));
+            lines.push(format!("veille-detail: {}", veille_hero_detail(veille)));
+            lines.push(format!("veille-cours: {}", veille.lessons.len()));
+            lines.push(format!("veille-trouvees: {}", veille.findings.len()));
+        }
+    }
+    if matches!(&state.overlay, Some(Overlay::VeilleSettings)) {
+        lines.push(format!("veille-active: {}", state.veille_form.enabled));
+        lines.push(format!("veille-heure: {}", state.veille_form.time));
+        lines.push(format!(
+            "veille-semaines: {}",
+            state.veille_form.reference_weeks
+        ));
+        lines.push(format!(
+            "veille-seuil: {}",
+            state.veille_form.volume_threshold
+        ));
+        lines.push(format!(
+            "veille-par-cours: {}",
+            state.veille_form.per_course
+        ));
+        lines.push(format!("veille-volume: {}", state.veille_form.daily_volume));
+        lines.push(format!("veille-notification: {}", state.veille_form.notify));
     }
     if matches!(state.status, Loadable::Failed(_)) {
         lines.push("erreur: service injoignable".to_owned());

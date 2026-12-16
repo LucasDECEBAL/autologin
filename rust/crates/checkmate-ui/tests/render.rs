@@ -19,10 +19,15 @@ use checkmate_core::setup::{
     Credentials, FinishPayload, SchedulePayload, SetupResult, SetupState, SetupStep,
     SignaturePayload,
 };
-use checkmate_core::status::{ActionResult, StatusSnapshot};
+use checkmate_core::status::{
+    ActionResult, StatusSnapshot, VeilleExpectedView, VeilleFindingView, VeilleHistoryPoint,
+    VeilleLessonView, VeilleView,
+};
 use checkmate_ui::app::{CheckmateApp, SignaturePopup};
 use checkmate_ui::client::{ApiError, Backend, SetupBackend};
-use checkmate_ui::state::{FormState, Loadable, Overlay, SignatureOutcome, SignatureResult};
+use checkmate_ui::state::{
+    FocusId, FormState, Loadable, Overlay, Screen, SignatureOutcome, SignatureResult, VeilleForm,
+};
 use checkmate_ui::views;
 
 struct Fake;
@@ -34,6 +39,73 @@ impl Fake {
 
     fn setup() -> SetupState {
         serde_json::from_str(include_str!("../../../fixtures/api/setup-state.json")).unwrap()
+    }
+}
+
+fn veille_status() -> StatusSnapshot {
+    StatusSnapshot {
+        veille: Some(VeilleView {
+            enabled: true,
+            time: "19:00".to_owned(),
+            reference_weeks: 8,
+            per_course: true,
+            daily_volume: true,
+            volume_threshold: 1,
+            notify: true,
+            last_check_at: Some("2026-11-27T19:00:00".to_owned()),
+            last_check_date: Some("2026-11-27".to_owned()),
+            lessons: vec![
+                VeilleLessonView {
+                    start: "08:30".to_owned(),
+                    end: "09:30".to_owned(),
+                    course: "Mathématiques".to_owned(),
+                    room: Some("A12".to_owned()),
+                    status: "present".to_owned(),
+                    expected: false,
+                    finding: false,
+                },
+                VeilleLessonView {
+                    start: "10:00".to_owned(),
+                    end: "11:00".to_owned(),
+                    course: "Anglais".to_owned(),
+                    room: Some("A04".to_owned()),
+                    status: "absent".to_owned(),
+                    expected: false,
+                    finding: true,
+                },
+            ],
+            findings: vec![VeilleFindingView {
+                course: "Anglais".to_owned(),
+                start: "10:00".to_owned(),
+                end: "11:00".to_owned(),
+                reason: "usual_presence".to_owned(),
+                reference_seen: 8,
+                reference_present: 8,
+            }],
+            expected: vec![VeilleExpectedView {
+                date: "2026-11-27".to_owned(),
+                course: "Histoire".to_owned(),
+                start: "14:00".to_owned(),
+                note: None,
+            }],
+            history: vec![VeilleHistoryPoint {
+                date: "2026-11-27".to_owned(),
+                lessons: 2,
+                absences: 1,
+                unusual: true,
+                findings: 1,
+                expected: 0,
+            }],
+            reference_days: 40,
+            daily_absences: 1,
+            daily_median: 0,
+            daily_threshold: 1,
+            expected_count: 1,
+            cancelled: 0,
+            not_open: 0,
+            unusual: true,
+        }),
+        ..Fake::status()
     }
 }
 
@@ -507,4 +579,71 @@ fn le_popup_de_signature_affiche_l_animation(cx: &mut TestAppContext) {
         popup_visual.debug_bounds("signature-popup").is_some(),
         "la fenetre d'animation doit se rendre"
     );
+}
+
+#[gpui::test]
+fn l_ecran_veille_se_rend(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.screen = Screen::Veille;
+        app.state.status = Loadable::Ready(veille_status());
+        app.state.focus = FocusId::VeilleCheck;
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    assert!(
+        visual.debug_bounds("veille").is_some(),
+        "ecran Veille absent"
+    );
+    for selector in [
+        "veille-check",
+        "veille-settings",
+        "veille-expect-0",
+        "veille-reset",
+    ] {
+        assert!(
+            visual.debug_bounds(selector).is_some(),
+            "controle de la veille absent : {selector}"
+        );
+    }
+    view.update(&mut visual.cx, |app, _| snapshot(&app.state, "veille"));
+}
+
+#[gpui::test]
+fn les_reglages_de_la_veille_se_rendent(cx: &mut TestAppContext) {
+    let (view, visual) = harness(cx);
+    let status = veille_status();
+    let form = VeilleForm::from_view(status.veille.as_ref().expect("veille garnie"));
+    view.update(&mut visual.cx, |app, cx| {
+        app.state.screen = Screen::Veille;
+        app.state.status = Loadable::Ready(status);
+        app.state.veille_form = form;
+        app.state.overlay = Some(Overlay::VeilleSettings);
+        app.state.focus = FocusId::VeilleToggleEnabled;
+        app.state.ensure_focus();
+        cx.notify();
+    });
+    draw(visual);
+    assert!(visual.debug_bounds("modal").is_some(), "fond modal absent");
+    assert!(
+        visual.debug_bounds("veille-settings").is_some(),
+        "carte des reglages absente"
+    );
+    for selector in [
+        "veille-enabled",
+        "veille-per-course",
+        "veille-daily-volume",
+        "veille-notify",
+        "veille-save",
+        "veille-cancel",
+    ] {
+        assert!(
+            visual.debug_bounds(selector).is_some(),
+            "controle des reglages absent : {selector}"
+        );
+    }
+    view.update(&mut visual.cx, |app, _| {
+        snapshot(&app.state, "reglages-veille");
+    });
 }

@@ -1,0 +1,11 @@
+ecran: veille
+focus: focus : vérifier la veille
+titre: Creneau signe
+version: 0.7.1-beta.1 (beta)
+creneaux: 08:00-12:30, 13:30-17:30
+jours: mon,tue,wed,thu,fri
+compteurs: Demarrages=42 Detections=37 Signatures=12 Erreurs=1
+veille: 1 absence inhabituelle
+veille-detail: Dernier contrôle : 27/11/2026 a 19:00. Prochain contrôle à 19:00.
+veille-cours: 2
+veille-trouvees: 1
