@@ -7,6 +7,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use checkmate_core::absence::{self, DayRecord, History};
 use fs2::FileExt;
@@ -120,12 +121,16 @@ fn read(path: &Path) -> io::Result<History> {
     History::from_json(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
+static WARNED_ILLEGIBLE: AtomicBool = AtomicBool::new(false);
+
 /// Lit l'historique, en repartant d'un etat vide s'il est illisible.
 fn read_or_default(path: &Path) -> History {
     read(path).unwrap_or_else(|error| {
-        crate::log::warn(&format!(
-            "historique de la veille illisible, reinitialisation : {error}"
-        ));
+        if !WARNED_ILLEGIBLE.swap(true, Ordering::Relaxed) {
+            crate::log::warn(&format!(
+                "historique de la veille illisible, reinitialisation : {error}"
+            ));
+        }
         History::default()
     })
 }
