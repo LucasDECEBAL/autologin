@@ -18,8 +18,8 @@ use checkmate_core::engine::{self, AnswerDecision, SignalOptions, SignalPlan};
 use checkmate_core::policy;
 use checkmate_core::release_notes::PENDING_NOTE_KEY;
 use checkmate_core::updates::Release;
-use time::PrimitiveDateTime;
 use time::macros::format_description;
+use time::{Date, PrimitiveDateTime};
 
 use crate::cesar_http::CesarHttp;
 use crate::config_io;
@@ -184,6 +184,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     }
 
     let mut veille_attempt: Option<Instant> = None;
+    let mut veille_last_check = load_last_check(&config);
     if let Some(pause) = pause(&config, &state) {
         logger.info(
             "watcher",
@@ -213,6 +214,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             tray.as_mut(),
             logger,
             veille_attempt,
+            veille_last_check,
         );
         if stop.load(Ordering::Relaxed) {
             return stop_exit_code(sigint.load(Ordering::Relaxed));
@@ -252,7 +254,13 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             None,
         );
         if !options.once {
-            try_veille(&config, options.dry_run, &mut veille_attempt, logger);
+            try_veille(
+                &config,
+                options.dry_run,
+                &mut veille_attempt,
+                &mut veille_last_check,
+                logger,
+            );
         }
         if let Some(pause) = pause(&config, &state) {
             logger.info(
@@ -271,6 +279,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 tray.as_mut(),
                 logger,
                 veille_attempt,
+                veille_last_check,
             );
             continue;
         }
@@ -665,6 +674,7 @@ fn wait_for_new_window(
     tray: Option<&mut TrayGuard>,
     logger: &Logger,
     veille_attempt: Option<Instant>,
+    veille_last_check: Option<Date>,
 ) {
     let mut tray = tray;
     let mut last_veille_probe: Option<Instant> = None;
@@ -679,7 +689,7 @@ fn wait_for_new_window(
             Some(key) => schedule.window_key(now).as_deref() != Some(key),
         };
         let probe = last_veille_probe.is_none_or(|at| at.elapsed() >= VEILLE_PROBE);
-        if changed || (probe && veille_due(config, veille_attempt)) {
+        if changed || (probe && veille_due(config, veille_attempt, veille_last_check)) {
             return;
         }
         if probe {
@@ -693,31 +703,38 @@ fn wait_for_new_window(
     }
 }
 
-fn veille_decision(config: &Config) -> CheckDecision {
+fn load_last_check(config: &Config) -> Option<Date> {
+    HistoryStore::open(&config.watcher.history_file).last_check_date()
+}
+
+fn veille_decision(config: &Config, last_check: Option<Date>) -> CheckDecision {
     let Ok(time) = checkmate_core::schedule::parse_time(&config.veille.time) else {
         return CheckDecision::Disabled;
     };
-    let store = HistoryStore::open(&config.watcher.history_file);
-    absence::check_decision(
-        config.veille.enabled,
-        time,
-        local_now(),
-        store.last_check_date(),
-    )
+    absence::check_decision(config.veille.enabled, time, local_now(), last_check)
 }
 
-fn veille_due(config: &Config, attempt: Option<Instant>) -> bool {
+fn veille_due(config: &Config, attempt: Option<Instant>, last_check: Option<Date>) -> bool {
     if attempt.is_some_and(|at| at.elapsed() < VEILLE_RETRY) {
         return false;
     }
-    matches!(veille_decision(config), CheckDecision::Check { .. })
+    matches!(
+        veille_decision(config, last_check),
+        CheckDecision::Check { .. }
+    )
 }
 
-fn try_veille(config: &Config, dry_run: bool, attempt: &mut Option<Instant>, logger: &Logger) {
+fn try_veille(
+    config: &Config,
+    dry_run: bool,
+    attempt: &mut Option<Instant>,
+    last_check: &mut Option<Date>,
+    logger: &Logger,
+) {
     if attempt.is_some_and(|at| at.elapsed() < VEILLE_RETRY) {
         return;
     }
-    let CheckDecision::Check { date } = veille_decision(config) else {
+    let CheckDecision::Check { date } = veille_decision(config, *last_check) else {
         return;
     };
     logger.info(
@@ -727,6 +744,7 @@ fn try_veille(config: &Config, dry_run: bool, attempt: &mut Option<Instant>, log
     match veille::check(config, date, dry_run) {
         Ok(outcome) => {
             *attempt = None;
+            *last_check = Some(date);
             if outcome.detection.unusual() {
                 logger.info(
                     "veille",
