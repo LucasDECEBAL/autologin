@@ -108,11 +108,11 @@ pub fn send(notice: &Notice) -> NotifyOutcome {
     }
 }
 
-/// Envoie une notification puis attend l'action sur Windows.
+/// Envoie une notification puis attend l'action ou la fermeture.
 ///
-/// Sur Linux, `notify-rust` ne rend pas la main avant un clic : l'envoi simple
-/// suffit et l'appelant garde son propre cycle de vie.
-#[cfg(target_os = "windows")]
+/// Sans action, rend la main apres l'envoi. Avec une action, bloque jusqu'au
+/// clic ou a la fermeture de la notification : l'appelant doit etre hors de la
+/// boucle principale (thread detache ou tache de fond).
 pub fn send_and_wait(notice: &Notice) -> NotifyOutcome {
     match build(notice).show() {
         Ok(handle) => {
@@ -132,12 +132,6 @@ pub fn send_and_wait(notice: &Notice) -> NotifyOutcome {
         }
         Err(error) => unavailable(notice, &error.to_string()),
     }
-}
-
-/// Variante hors Windows : l'envoi simple est deja bloquant ou suffisant.
-#[cfg(not(target_os = "windows"))]
-pub fn send_and_wait(notice: &Notice) -> NotifyOutcome {
-    send(notice)
 }
 
 fn build(notice: &Notice) -> Notification {

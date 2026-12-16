@@ -218,8 +218,8 @@ pub fn notify_detection(detection: &Detection) {
     let notice = Notice::new(title, body)
         .with_urgency(NoticeUrgency::Normal)
         .with_action("open-veille", "Ouvrir la veille");
-    // Sur Windows, `send_and_wait` attend le clic ; un thread evite de bloquer
-    // la boucle de surveillance ou la commande.
+    // `send_and_wait` attend le clic ou la fermeture ; un thread evite de
+    // bloquer la boucle de surveillance ou la commande.
     std::thread::spawn(move || {
         let _ = notify::send_and_wait(&notice);
     });
