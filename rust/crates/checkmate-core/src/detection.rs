@@ -78,7 +78,8 @@ pub fn calendar_signal(html: &str, today: Date) -> Result<Option<AttendanceSigna
 ///
 /// Le calendrier CESAR porte `startDate` et `endDate` en millisecondes et un
 /// `attendanceSheet` imbrique. Une ligne signee donne une presence, une ligne
-/// ouverte non signee une absence, et l'absence de ligne un emargement non
+/// dont l'emargement est ferme (`signingOff` vrai) et non signee donne une
+/// absence, et une ligne encore ouverte ou absente donne un emargement non
 /// ouvert. Un cours annule est marque comme tel.
 pub fn calendar_day(html: &str, day: Date) -> Result<Vec<Lesson>, String> {
     let attributes = calendar_attributes(html)?;
