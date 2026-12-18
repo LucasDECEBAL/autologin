@@ -880,7 +880,7 @@ fn veille_save(config_path: &Path, payload: &Value) -> Result<Value, (u16, Strin
     VEILLE_GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(json!({
         "status": "ok",
-        "message": "Réglages de la veille enregistrés. Un redémarrage peut être nécessaire.",
+        "message": "Réglages de la veille enregistrés.",
     }))
 }
 
