@@ -161,7 +161,9 @@ fn line_status(course: &Value, settings: &CalendarSettings) -> Result<LessonStat
         if line_signed(line) {
             return Ok(LessonStatus::Present);
         }
-        if line.get("signingOff") == Some(&Value::Bool(true)) {
+        if line.get("signingOff") == Some(&Value::Bool(true))
+            && seconds_left(line, settings.max_minutes, settings.server_now)? <= 0
+        {
             return Ok(LessonStatus::Absent);
         }
         return Ok(LessonStatus::NotOpen);
@@ -508,6 +510,37 @@ mod tests {
         assert_eq!(lessons[0].status, LessonStatus::Present);
         assert_eq!(lessons[1].status, LessonStatus::NotOpen);
         assert_eq!(lessons[2].status, LessonStatus::Cancelled);
+    }
+
+    #[test]
+    fn un_emargement_encore_ouvert_reste_non_ouvert() {
+        let offset = OffsetDateTime::now_local()
+            .unwrap_or_else(|_| OffsetDateTime::now_utc())
+            .offset();
+        let start = time::macros::datetime!(2026 - 12 - 09 09:00).assume_offset(offset);
+        let start_ms = start.unix_timestamp() * 1_000;
+        let day = start.date();
+        let schedules = serde_json::json!([{
+            "uuid": "c1",
+            "startDate": start_ms,
+            "endDate": start_ms + 3_600_000,
+            "lessonStatus": "Actif",
+            "schoolSubject": {"name": "Maths"},
+            "attendanceSheet": {"attendanceSheetLines": [{
+                "uuid": "l1",
+                "createdAt": 1_700_000_000_000_i64,
+                "signingOff": true,
+                "signature": {"signed": false},
+                "planningGroupSubscription": {"studentRegistration": {"uuid": "e"}}
+            }]}
+        }])
+        .to_string();
+        let open = page(&schedules, r#"{"uuid":"e"}"#, "60", "1700000030");
+        let lessons = calendar_day(&open, day).expect("calendrier");
+        assert_eq!(lessons[0].status, LessonStatus::NotOpen);
+        let closed = page(&schedules, r#"{"uuid":"e"}"#, "60", "1700004000");
+        let lessons = calendar_day(&closed, day).expect("calendrier");
+        assert_eq!(lessons[0].status, LessonStatus::Absent);
     }
 
     #[test]
