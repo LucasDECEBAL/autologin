@@ -36,10 +36,13 @@ pub struct Outcome {
 /// Controle une journee avec une source d'absences injectee.
 ///
 /// La source est appelee une seule fois. En cas d'erreur, l'historique n'est
-/// ni modifie ni horodate : le prochain controle pourra reessayer.
+/// ni modifie ni horodate : le prochain controle pourra reessayer. `today` est
+/// le jour reel du controle, distinct de `date` pour les controles retroactifs
+/// ou planifies.
 pub fn check_with_source<F>(
     config: &Config,
     date: Date,
+    today: Date,
     fetched_at: &str,
     source_name: &str,
     source: F,
@@ -54,6 +57,7 @@ where
             absence::record_and_detect(
                 history,
                 date,
+                today,
                 lessons.clone(),
                 config.veille.detection(),
                 config.veille.retention_days,
@@ -91,7 +95,8 @@ fn check_impl(
 ) -> Result<Outcome, String> {
     let mut session = CesarHttp::open(config).map_err(|error| error.0)?;
     let fetched_at = now_iso();
-    let outcome = check_with_source(config, date, &fetched_at, "cesar", |day| {
+    let today = today();
+    let outcome = check_with_source(config, date, today, &fetched_at, "cesar", |day| {
         let absences = session.absences(day).map_err(|error| error.0)?;
         let calendar = session.day_lessons(day).map_err(|error| error.0)?;
         Ok(absence::merge_lessons(calendar, absences))
@@ -350,6 +355,7 @@ mod tests {
         let outcome = check_with_source(
             &config,
             date!(2026 - 12 - 09),
+            date!(2026 - 12 - 09),
             "2026-12-09T19:00:00",
             "test",
             |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
@@ -377,6 +383,7 @@ mod tests {
         let error = check_with_source(
             &config,
             date!(2026 - 12 - 09),
+            date!(2026 - 12 - 10),
             "2026-12-09T19:00:00",
             "test",
             |_| Err("CESAR indisponible".to_owned()),
@@ -384,6 +391,51 @@ mod tests {
         .expect_err("erreur");
         assert!(error.contains("CESAR"));
         assert!(!config.watcher.history_file.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_controle_retroactif_ne_deplace_pas_le_dernier_controle() {
+        let dir = directory("retroactive");
+        let config = config_with_history(&dir);
+        let mut history = HistoryStore::open(&config.watcher.history_file);
+        history
+            .record_day(
+                date!(2026 - 12 - 09),
+                DayRecord {
+                    lessons: vec![lesson("Anglais", "10:00", LessonStatus::Present)],
+                    source: "test".to_owned(),
+                    fetched_at: None,
+                },
+                None,
+            )
+            .expect("journee recente");
+        let outcome = check_with_source(
+            &config,
+            date!(2024 - 01 - 01),
+            date!(2026 - 12 - 10),
+            "2026-12-10T19:00:00",
+            "test",
+            |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
+        )
+        .expect("controle retroactif");
+        assert_eq!(outcome.date, date!(2024 - 01 - 01));
+        let reloaded = HistoryStore::open(&config.watcher.history_file);
+        assert_eq!(reloaded.last_check_date(), Some(date!(2026 - 12 - 10)));
+        assert!(reloaded.history().day(date!(2026 - 12 - 09)).is_some());
+
+        check_with_source(
+            &config,
+            date!(2026 - 12 - 20),
+            date!(2026 - 12 - 10),
+            "2026-12-10T19:05:00",
+            "test",
+            |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
+        )
+        .expect("controle futur");
+        let reloaded = HistoryStore::open(&config.watcher.history_file);
+        assert_eq!(reloaded.last_check_date(), Some(date!(2026 - 12 - 10)));
+        assert!(reloaded.history().day(date!(2026 - 12 - 20)).is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 

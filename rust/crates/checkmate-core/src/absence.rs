@@ -469,9 +469,11 @@ impl Detection {
 /// Rend la detection apres purge de l'historique. Une journee sans cours est
 /// enregistree telle quelle : elle ne declenche rien mais evite de relire CESAR.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn record_and_detect(
     history: &mut History,
     date: Date,
+    today: Date,
     lessons: Vec<Lesson>,
     config: DetectionConfig,
     retention_days: i64,
@@ -484,7 +486,7 @@ pub fn record_and_detect(
         fetched_at: Some(fetched_at.to_owned()),
     };
     history.record_day(date, day, Some(fetched_at));
-    history.set_last_check(date, fetched_at);
+    history.set_last_check(today, fetched_at);
     let detection = detect(history, date, config);
     history.flags.insert(
         date_key(date),
@@ -493,7 +495,7 @@ pub fn record_and_detect(
             findings: u64::try_from(detection.findings.len()).unwrap_or(u64::MAX),
         },
     );
-    history.prune(date, retention_days);
+    history.prune(today, retention_days);
     detection
 }
 
