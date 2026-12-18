@@ -808,7 +808,7 @@ fn try_veille(
         "veille",
         &format!("controle du {} en cours", absence::date_key(date)),
     );
-    match veille::check(&veille.config, date, dry_run) {
+    match veille::check(&veille.config, &veille.config_path, date, dry_run) {
         Ok(outcome) => {
             *attempt = None;
             veille.mark_checked(date);

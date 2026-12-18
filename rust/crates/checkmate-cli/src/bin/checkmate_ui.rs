@@ -79,7 +79,7 @@ fn main() {
         return;
     }
     if !headless && args.iter().any(|argument| argument == "--veille") {
-        run_veille();
+        run_veille(config_argument(&args));
         return;
     }
     if !headless {

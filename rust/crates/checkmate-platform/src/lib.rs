@@ -311,13 +311,16 @@ pub fn spawn_dashboard() -> bool {
 /// Utilise par l'action de la notification. Contrairement a `spawn_dashboard`,
 /// le binaire est resolu explicitement : le processus appelant est le moteur,
 /// pas l'interface.
-pub fn spawn_veille() -> bool {
+pub fn spawn_veille(config_path: Option<&std::path::Path>) -> bool {
     let Some(executable) = ui_binary() else {
         log::warn("checkmate-ui introuvable pour ouvrir la veille");
         return false;
     };
     let mut command = std::process::Command::new(executable);
     command.arg("--veille");
+    if let Some(path) = config_path {
+        command.arg("--config").arg(path);
+    }
     for (key, value) in graphical_environment() {
         command.env(key, value);
     }

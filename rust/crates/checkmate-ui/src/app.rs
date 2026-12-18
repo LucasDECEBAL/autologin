@@ -1641,8 +1641,8 @@ pub fn run() {
 }
 
 /// Lance l'application en fenetre sur la veille du soir.
-pub fn run_veille() {
-    run_screen(false, None, Some(Screen::Veille));
+pub fn run_veille(config_path: Option<std::path::PathBuf>) {
+    run_screen(false, config_path, Some(Screen::Veille));
 }
 
 /// Duree sans signature au bout de laquelle la fenetre lancee par le moteur
@@ -1790,7 +1790,7 @@ fn run_screen(setup: bool, config_path: Option<std::path::PathBuf>, initial: Opt
                 Some(path) => cx.new(|cx| {
                     CheckmateApp::with_backend(
                         cx,
-                        Arc::new(NativeBackend::discover()),
+                        Arc::new(NativeBackend::new(path.clone())),
                         Arc::new(NativeSetup::new(path)),
                     )
                 }),

@@ -93,17 +93,28 @@ where
 ///
 /// La notification part dans un thread detache pour ne pas bloquer le watcher
 /// ni l'API. Le CLI utilise `check_blocking` pour l'attendre avant de sortir.
-pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, String> {
-    check_impl(config, date, dry_run, false)
+pub fn check(
+    config: &Config,
+    config_path: &Path,
+    date: Date,
+    dry_run: bool,
+) -> Result<Outcome, String> {
+    check_impl(config, config_path, date, dry_run, false)
 }
 
 /// Variante bloquante pour le CLI : attend la notification avant de rendre la main.
-pub fn check_blocking(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, String> {
-    check_impl(config, date, dry_run, true)
+pub fn check_blocking(
+    config: &Config,
+    config_path: &Path,
+    date: Date,
+    dry_run: bool,
+) -> Result<Outcome, String> {
+    check_impl(config, config_path, date, dry_run, true)
 }
 
 fn check_impl(
     config: &Config,
+    config_path: &Path,
     date: Date,
     dry_run: bool,
     wait_notification: bool,
@@ -122,10 +133,11 @@ fn check_impl(
         && outcome.detection.unusual()
     {
         if wait_notification {
-            notify_detection(&outcome.detection);
+            notify_detection(&outcome.detection, config_path);
         } else {
             let detection = outcome.detection.clone();
-            std::thread::spawn(move || notify_detection(&detection));
+            let config_path = config_path.to_path_buf();
+            std::thread::spawn(move || notify_detection(&detection, &config_path));
         }
     }
     Ok(outcome)
@@ -238,7 +250,7 @@ pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, St
 ///
 /// Bloquant : attend l'action ou la fermeture de la notification. Les appelants
 /// qui doivent rester disponibles lancent cet appel dans un thread.
-pub fn notify_detection(detection: &Detection) {
+pub fn notify_detection(detection: &Detection, config_path: &Path) {
     let count = detection.findings.len();
     let title = match count {
         1 => "1 absence inhabituelle".to_owned(),
@@ -259,7 +271,8 @@ pub fn notify_detection(detection: &Detection) {
     );
     let notice = Notice::new(title, body)
         .with_urgency(NoticeUrgency::Normal)
-        .with_action("open-veille", "Ouvrir la veille");
+        .with_action("open-veille", "Ouvrir la veille")
+        .with_config_path(config_path);
     let _ = notify::send_and_wait(&notice);
 }
 
@@ -580,7 +593,9 @@ mod tests {
             }
         });
         let config = config_for_server(port, &dir);
-        let error = check(&config, date!(2026 - 12 - 09), true).expect_err("calendrier illisible");
+        let config_path = dir.join("config.toml");
+        let error = check(&config, &config_path, date!(2026 - 12 - 09), true)
+            .expect_err("calendrier illisible");
         assert!(error.contains("calendrier"), "erreur inattendue : {error}");
         assert!(!config.watcher.history_file.exists());
         server.join().expect("serveur");

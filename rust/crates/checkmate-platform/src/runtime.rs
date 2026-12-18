@@ -765,7 +765,8 @@ fn veille_check(config_path: &Path, payload: &Value) -> Result<Value, (u16, Stri
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let config = config_io::load_with(config_path, true).map_err(|error| (500, error.0))?;
-    let outcome = veille::check(&config, date, dry_run).map_err(|error| (502, error))?;
+    let outcome =
+        veille::check(&config, config_path, date, dry_run).map_err(|error| (502, error))?;
     Ok(json!({
         "status": "ok",
         "date": absence::date_key(outcome.date),

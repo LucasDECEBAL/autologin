@@ -606,7 +606,7 @@ fn veille_check(args: &VeilleCheckArgs) -> i32 {
             return 2;
         }
     };
-    match veille::check_blocking(&config, date, args.dry_run) {
+    match veille::check_blocking(&config, &path, date, args.dry_run) {
         Ok(outcome) => {
             if args.json {
                 print_json(&detection_json(&outcome.detection, &outcome.lessons));
