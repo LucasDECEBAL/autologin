@@ -232,12 +232,17 @@ fn compute_veille_snapshot(
 ) -> Value {
     let store = HistoryStore::open(&config.watcher.history_file);
     let history = store.history();
-    let detection = absence::detect(history, now.date, veille.detection());
-    let lessons = history.day(now.date).map_or_else(Vec::new, |day| {
+    let checked_date = history
+        .last_check_date
+        .as_deref()
+        .and_then(absence::parse_date);
+    let display_date = checked_date.unwrap_or(now.date);
+    let detection = absence::detect(history, display_date, veille.detection());
+    let lessons = history.day(display_date).map_or_else(Vec::new, |day| {
         day.lessons
             .iter()
             .map(|lesson| {
-                let expected = history.is_expected(now.date, &lesson.course, &lesson.start);
+                let expected = history.is_expected(display_date, &lesson.course, &lesson.start);
                 let finding = detection
                     .findings
                     .iter()
@@ -308,6 +313,7 @@ fn compute_veille_snapshot(
         "cancelled": detection.cancelled,
         "not_open": detection.not_open,
         "unusual": detection.unusual(),
+        "checked_today": checked_date == Some(now.date),
     })
 }
 
@@ -1121,6 +1127,48 @@ password = "secret"
         let after = veille_snapshot(&config, &config_path, now);
         assert_eq!(after["time"], "20:00");
         assert_eq!(after["reference_weeks"], 4);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn l_instantane_garde_le_dernier_jour_controle() {
+        let directory =
+            std::env::temp_dir().join(format!("checkmate-veille-jour-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("dossier");
+        let (context, config_path) = contexte_veille(&directory);
+        let mut config = context.config.clone();
+        config.watcher.history_file = directory.join("history.json");
+        let mut store = HistoryStore::open(&config.watcher.history_file);
+        store
+            .record_day(
+                time::macros::date!(2026 - 12 - 17),
+                checkmate_core::absence::DayRecord {
+                    lessons: vec![checkmate_core::absence::Lesson {
+                        start: "10:00".to_owned(),
+                        end: "11:00".to_owned(),
+                        course: "Anglais".to_owned(),
+                        room: None,
+                        status: checkmate_core::absence::LessonStatus::Absent,
+                    }],
+                    source: "test".to_owned(),
+                    fetched_at: None,
+                },
+                None,
+            )
+            .expect("journee");
+        store
+            .set_last_check(time::macros::date!(2026 - 12 - 17), "2026-12-17T19:00:00")
+            .expect("controle");
+        let now = PrimitiveMoment {
+            date: time::macros::date!(2026 - 12 - 18),
+            time: time::Time::MIDNIGHT,
+        };
+        let value = veille_snapshot(&config, &config_path, now);
+        assert_eq!(value["last_check_date"], "2026-12-17");
+        assert_eq!(value["checked_today"], false);
+        assert_eq!(value["lessons"].as_array().map(Vec::len), Some(1));
+        assert_eq!(value["lessons"][0]["course"], "Anglais");
         let _ = fs::remove_dir_all(&directory);
     }
 

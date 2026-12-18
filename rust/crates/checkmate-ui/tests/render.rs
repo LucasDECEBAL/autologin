@@ -104,6 +104,7 @@ fn veille_status() -> StatusSnapshot {
             cancelled: 0,
             not_open: 0,
             unusual: true,
+            checked_today: true,
         }),
         ..Fake::status()
     }

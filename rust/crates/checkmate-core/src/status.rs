@@ -84,6 +84,8 @@ impl VeilleView {
             Tone::Neutral
         } else if self.unusual {
             Tone::Warning
+        } else if !self.checked_today {
+            Tone::Neutral
         } else {
             Tone::Active
         }
@@ -97,6 +99,8 @@ impl VeilleView {
             "En attente du premier contrôle"
         } else if self.unusual {
             "Absences inhabituelles"
+        } else if !self.checked_today {
+            "En attente du contrôle du jour"
         } else {
             "Journée normale"
         }
@@ -170,6 +174,8 @@ pub struct VeilleView {
     pub not_open: u64,
     #[serde(default)]
     pub unusual: bool,
+    #[serde(default)]
+    pub checked_today: bool,
 }
 
 /// Cours affiche dans la veille.
@@ -432,10 +438,20 @@ mod tests {
         assert_eq!(pending.tone(), Tone::Neutral);
         assert_eq!(pending.status_label(), "En attente du premier contrôle");
 
+        let waiting = VeilleView {
+            enabled: true,
+            last_check_at: Some("2026-12-17T19:00:00".to_owned()),
+            last_check_date: Some("2026-12-17".to_owned()),
+            ..VeilleView::default()
+        };
+        assert_eq!(waiting.tone(), Tone::Neutral);
+        assert_eq!(waiting.status_label(), "En attente du contrôle du jour");
+
         let checked = VeilleView {
             enabled: true,
             last_check_at: Some("2026-12-18T19:00:00".to_owned()),
             last_check_date: Some("2026-12-18".to_owned()),
+            checked_today: true,
             ..VeilleView::default()
         };
         assert_eq!(checked.tone(), Tone::Active);

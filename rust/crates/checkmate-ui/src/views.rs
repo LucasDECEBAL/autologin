@@ -454,6 +454,11 @@ fn veille_dashboard_card(
             names.push(format!("et {} autres", veille.findings.len() - 3));
         }
         names.join(", ")
+    } else if !veille.checked_today {
+        format!(
+            "En attente du contrôle du jour. Prochain contrôle à {}.",
+            veille.time
+        )
     } else {
         format!(
             "Aucune absence inhabituelle. Prochain contrôle à {}.",
@@ -558,8 +563,19 @@ fn veille_hero_title(veille: &VeilleView) -> String {
             1 => "1 absence inhabituelle".to_owned(),
             count => format!("{count} absences inhabituelles"),
         }
+    } else if !veille.checked_today {
+        "En attente du contrôle du jour".to_owned()
     } else {
         "Journée normale".to_owned()
+    }
+}
+
+fn veille_hero_section(veille: &VeilleView) -> &'static str {
+    let pending = veille.last_check_date.is_none() || veille.last_check_at.is_none();
+    if pending || veille.checked_today {
+        "Aujourd'hui"
+    } else {
+        "Dernier contrôle"
     }
 }
 
@@ -596,7 +612,10 @@ fn veille_ready(
     let title = veille_hero_title(veille);
     let detail = veille_hero_detail(veille);
     let mut hero = components::card(theme)
-        .child(components::section_label(theme, "Aujourd'hui"))
+        .child(components::section_label(
+            theme,
+            veille_hero_section(veille),
+        ))
         .child(
             div()
                 .flex()
@@ -4195,7 +4214,7 @@ pub fn preview_points(points: &[SignaturePoint]) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{veille_hero_detail, veille_hero_title, visible_error};
+    use super::{veille_hero_detail, veille_hero_section, veille_hero_title, visible_error};
     use checkmate_core::status::{StatusSnapshot, VeilleFindingView, VeilleView};
 
     fn status(mode: &str, message: Option<&str>) -> StatusSnapshot {
@@ -4224,6 +4243,7 @@ mod tests {
             unusual: true,
             last_check_at: Some("2026-11-27T19:00:00".to_owned()),
             last_check_date: Some("2026-11-27".to_owned()),
+            checked_today: true,
             ..VeilleView::default()
         };
         veille.findings.push(VeilleFindingView::default());
@@ -4239,6 +4259,18 @@ mod tests {
             ..VeilleView::default()
         };
         assert_eq!(veille_hero_title(&veille), "En attente du premier contrôle");
+    }
+
+    #[test]
+    fn le_titre_de_la_veille_attend_le_controle_du_jour() {
+        let veille = VeilleView {
+            enabled: true,
+            last_check_at: Some("2026-12-17T19:00:00".to_owned()),
+            last_check_date: Some("2026-12-17".to_owned()),
+            ..VeilleView::default()
+        };
+        assert_eq!(veille_hero_title(&veille), "En attente du contrôle du jour");
+        assert_eq!(veille_hero_section(&veille), "Dernier contrôle");
     }
 
     #[test]
