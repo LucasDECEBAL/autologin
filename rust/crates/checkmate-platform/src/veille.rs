@@ -184,7 +184,7 @@ pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, St
         let url = session::current_url(page).await;
         let html_path = output.join("absences.html");
         let metadata_path = output.join("capture.json");
-        fs::write(&html_path, html).map_err(|error| {
+        write_private(&html_path, html).map_err(|error| {
             format!(
                 "écriture de la capture impossible ({}) : {error}",
                 html_path.display()
@@ -195,9 +195,9 @@ pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, St
             "captured_at": now_iso(),
             "marker": config.veille.absences_marker,
         });
-        fs::write(
+        write_private(
             &metadata_path,
-            serde_json::to_string_pretty(&metadata).unwrap_or_default(),
+            &serde_json::to_string_pretty(&metadata).unwrap_or_default(),
         )
         .map_err(|error| {
             format!(
@@ -267,6 +267,26 @@ pub fn today() -> Date {
 #[must_use]
 pub fn history_path(config: &Config) -> &Path {
     &config.watcher.history_file
+}
+
+fn write_private(path: &Path, content: &str) -> io::Result<()> {
+    fs::write(path, content)?;
+    restrict_permissions(path)
+}
+
+#[cfg(unix)]
+fn restrict_permissions(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_mode(0o600);
+    fs::set_permissions(path, permissions)
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)]
+fn restrict_permissions(_path: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]
@@ -413,6 +433,19 @@ mod tests {
         config.watcher.http_cookies_file = dir.join("http-cookies.json");
         config.veille.notify = false;
         config
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn la_capture_est_ecrite_en_0600() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = directory("capture-private");
+        let path = dir.join("absences.html");
+        write_private(&path, "<html></html>").expect("ecriture");
+        let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
