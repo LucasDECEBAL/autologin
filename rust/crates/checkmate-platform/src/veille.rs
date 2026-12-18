@@ -71,7 +71,24 @@ where
 }
 
 /// Controle une journee sur CESAR, puis notifie si necessaire.
+///
+/// La notification part dans un thread detache pour ne pas bloquer le watcher
+/// ni l'API. Le CLI utilise `check_blocking` pour l'attendre avant de sortir.
 pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, String> {
+    check_impl(config, date, dry_run, false)
+}
+
+/// Variante bloquante pour le CLI : attend la notification avant de rendre la main.
+pub fn check_blocking(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, String> {
+    check_impl(config, date, dry_run, true)
+}
+
+fn check_impl(
+    config: &Config,
+    date: Date,
+    dry_run: bool,
+    wait_notification: bool,
+) -> Result<Outcome, String> {
     let mut session = CesarHttp::open(config).map_err(|error| error.0)?;
     let fetched_at = now_iso();
     let outcome = check_with_source(config, date, &fetched_at, "cesar", |day| {
@@ -84,7 +101,12 @@ pub fn check(config: &Config, date: Date, dry_run: bool) -> Result<Outcome, Stri
         && config.notifications.enabled
         && outcome.detection.unusual()
     {
-        notify_detection(&outcome.detection);
+        if wait_notification {
+            notify_detection(&outcome.detection);
+        } else {
+            let detection = outcome.detection.clone();
+            std::thread::spawn(move || notify_detection(&detection));
+        }
     }
     Ok(outcome)
 }
@@ -193,6 +215,9 @@ pub fn capture_page(config: &Config, output: &Path) -> Result<CaptureOutcome, St
 }
 
 /// Envoie la notification de resume avec l'action d'ouverture de la veille.
+///
+/// Bloquant : attend l'action ou la fermeture de la notification. Les appelants
+/// qui doivent rester disponibles lancent cet appel dans un thread.
 pub fn notify_detection(detection: &Detection) {
     let count = detection.findings.len();
     let title = match count {
@@ -215,11 +240,7 @@ pub fn notify_detection(detection: &Detection) {
     let notice = Notice::new(title, body)
         .with_urgency(NoticeUrgency::Normal)
         .with_action("open-veille", "Ouvrir la veille");
-    // `send_and_wait` attend le clic ou la fermeture ; un thread evite de
-    // bloquer la boucle de surveillance ou la commande.
-    std::thread::spawn(move || {
-        let _ = notify::send_and_wait(&notice);
-    });
+    let _ = notify::send_and_wait(&notice);
 }
 
 /// Instant local ISO, sans dependance a l'horloge de `checkmate-core`.
