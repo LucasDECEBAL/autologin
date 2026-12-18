@@ -131,7 +131,8 @@ l'historique. Le bouton "Vérifier maintenant" lance un contrôle immédiat.
 
 Le contrôle par défaut :
 
-- se déclenche à l'heure configurée, dans le fuseau local de l'ordinateur ;
+- se déclenche à l'heure configurée, dans le fuseau local de l'ordinateur (pas
+  de fuseau `Europe/Paris` imposé) ;
 - est rattrapé au démarrage suivant si CheckMate était fermé à cette heure ;
 - compare le même jour de la semaine et le même cours sur les 8 dernières
   semaines ;
@@ -163,6 +164,7 @@ volume_threshold = 1
 retention_days = 365
 notify = true
 absences_path = "/mes-absences"
+absences_marker = "data-checkmate-absences-value"
 ```
 
 `volume_threshold = 1` correspond au réglage prudent : si la médiane est 0, il
