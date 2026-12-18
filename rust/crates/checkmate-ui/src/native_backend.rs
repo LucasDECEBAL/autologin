@@ -559,4 +559,38 @@ history_file = "{}"
         ));
         let _ = fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn veille_check_n_est_pas_une_action_inconnue() {
+        let root = temp_dir("veille-check");
+        let config_path = root.join("config.toml");
+        let config_text = format!(
+            r#"
+[cesar]
+base_url = "http://127.0.0.1:1"
+username = "demo"
+password = "secret"
+
+[watcher]
+history_file = "{}"
+"#,
+            root.join("history.json")
+                .display()
+                .to_string()
+                .replace('\\', "/")
+        );
+        fs::write(&config_path, config_text).expect("config");
+        let backend = NativeBackend::new(config_path);
+        let error = backend
+            .action(&ActionRequest::veille(
+                "veille-check",
+                serde_json::json!({"date": "2026-12-09", "dry_run": true}),
+            ))
+            .expect_err("cesar injoignable");
+        assert!(
+            matches!(error, ApiError::Rejected { status: 502, .. }),
+            "action mal routee : {error:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
 }
