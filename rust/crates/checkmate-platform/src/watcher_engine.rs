@@ -5,10 +5,11 @@
 //! `checkmate_core::engine` pour rester testables sans horloge ni reseau.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use checkmate_browser::SignError;
 use checkmate_browser::sign::{self as browser_sign, SignOptions};
@@ -49,6 +50,76 @@ const SIGNATURE_TIMEOUT: Duration = Duration::from_mins(15);
 const VEILLE_RETRY: Duration = Duration::from_mins(15);
 /// Intervalle de verification de l'heure du soir pendant une attente.
 const VEILLE_PROBE: Duration = Duration::from_secs(60);
+
+/// Etat de la veille conserve par le watcher entre les tours.
+///
+/// La configuration `[veille]` et la date du dernier controle sont relues
+/// lorsque leurs fichiers changent : un reglage enregistre depuis l'ecran ou
+/// un controle lance par le CLI est pris en compte sans redemarrage.
+struct VeilleState {
+    config: Config,
+    config_path: PathBuf,
+    config_stamp: Option<SystemTime>,
+    history_path: PathBuf,
+    history_stamp: Option<SystemTime>,
+    last_check: Option<Date>,
+}
+
+impl VeilleState {
+    fn new(config: &Config, config_path: &Path) -> Self {
+        let mut state = Self {
+            config: config.clone(),
+            config_path: config_path.to_path_buf(),
+            config_stamp: file_stamp(config_path),
+            history_path: config.watcher.history_file.clone(),
+            history_stamp: None,
+            last_check: None,
+        };
+        state.refresh_history();
+        state
+    }
+
+    fn refresh(&mut self) {
+        self.refresh_config();
+        if self.history_path != self.config.watcher.history_file {
+            self.history_path
+                .clone_from(&self.config.watcher.history_file);
+            self.history_stamp = None;
+        }
+        self.refresh_history();
+    }
+
+    fn refresh_config(&mut self) {
+        let stamp = file_stamp(&self.config_path);
+        if stamp == self.config_stamp {
+            return;
+        }
+        if let Ok(fresh) = config_io::load_with(&self.config_path, false) {
+            self.config = fresh;
+        }
+        self.config_stamp = stamp;
+    }
+
+    fn refresh_history(&mut self) {
+        let stamp = file_stamp(&self.history_path);
+        if stamp == self.history_stamp {
+            return;
+        }
+        self.last_check = HistoryStore::open(&self.history_path).last_check_date();
+        self.history_stamp = stamp;
+    }
+
+    fn mark_checked(&mut self, date: Date) {
+        self.last_check = Some(date);
+        self.history_stamp = file_stamp(&self.history_path);
+    }
+}
+
+fn file_stamp(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
 
 /// Point d'entree de la boucle. Rend le code de sortie du processus.
 #[allow(clippy::too_many_lines)]
@@ -184,7 +255,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
     }
 
     let mut veille_attempt: Option<Instant> = None;
-    let mut veille_last_check = load_last_check(&config);
+    let mut veille_state = VeilleState::new(&config, &options.config_path);
     if let Some(pause) = pause(&config, &state) {
         logger.info(
             "watcher",
@@ -214,7 +285,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
             tray.as_mut(),
             logger,
             veille_attempt,
-            veille_last_check,
+            &mut veille_state,
         );
         if stop.load(Ordering::Relaxed) {
             return stop_exit_code(sigint.load(Ordering::Relaxed));
@@ -255,10 +326,9 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
         );
         if !options.once {
             try_veille(
-                &config,
+                &mut veille_state,
                 options.dry_run,
                 &mut veille_attempt,
-                &mut veille_last_check,
                 logger,
             );
         }
@@ -279,7 +349,7 @@ pub fn run(options: &Options, logger: &Logger) -> i32 {
                 tray.as_mut(),
                 logger,
                 veille_attempt,
-                veille_last_check,
+                &mut veille_state,
             );
             continue;
         }
@@ -674,7 +744,7 @@ fn wait_for_new_window(
     tray: Option<&mut TrayGuard>,
     logger: &Logger,
     veille_attempt: Option<Instant>,
-    veille_last_check: Option<Date>,
+    veille: &mut VeilleState,
 ) {
     let mut tray = tray;
     let mut last_veille_probe: Option<Instant> = None;
@@ -689,7 +759,7 @@ fn wait_for_new_window(
             Some(key) => schedule.window_key(now).as_deref() != Some(key),
         };
         let probe = last_veille_probe.is_none_or(|at| at.elapsed() >= VEILLE_PROBE);
-        if changed || (probe && veille_due(config, veille_attempt, veille_last_check)) {
+        if changed || (probe && veille_due(veille, veille_attempt)) {
             return;
         }
         if probe {
@@ -703,10 +773,6 @@ fn wait_for_new_window(
     }
 }
 
-fn load_last_check(config: &Config) -> Option<Date> {
-    HistoryStore::open(&config.watcher.history_file).last_check_date()
-}
-
 fn veille_decision(config: &Config, last_check: Option<Date>) -> CheckDecision {
     let Ok(time) = checkmate_core::schedule::parse_time(&config.veille.time) else {
         return CheckDecision::Disabled;
@@ -714,37 +780,38 @@ fn veille_decision(config: &Config, last_check: Option<Date>) -> CheckDecision {
     absence::check_decision(config.veille.enabled, time, local_now(), last_check)
 }
 
-fn veille_due(config: &Config, attempt: Option<Instant>, last_check: Option<Date>) -> bool {
+fn veille_due(veille: &mut VeilleState, attempt: Option<Instant>) -> bool {
     if attempt.is_some_and(|at| at.elapsed() < VEILLE_RETRY) {
         return false;
     }
+    veille.refresh();
     matches!(
-        veille_decision(config, last_check),
+        veille_decision(&veille.config, veille.last_check),
         CheckDecision::Check { .. }
     )
 }
 
 fn try_veille(
-    config: &Config,
+    veille: &mut VeilleState,
     dry_run: bool,
     attempt: &mut Option<Instant>,
-    last_check: &mut Option<Date>,
     logger: &Logger,
 ) {
     if attempt.is_some_and(|at| at.elapsed() < VEILLE_RETRY) {
         return;
     }
-    let CheckDecision::Check { date } = veille_decision(config, *last_check) else {
+    veille.refresh();
+    let CheckDecision::Check { date } = veille_decision(&veille.config, veille.last_check) else {
         return;
     };
     logger.info(
         "veille",
         &format!("controle du {} en cours", absence::date_key(date)),
     );
-    match veille::check(config, date, dry_run) {
+    match veille::check(&veille.config, date, dry_run) {
         Ok(outcome) => {
             *attempt = None;
-            *last_check = Some(date);
+            veille.mark_checked(date);
             if outcome.detection.unusual() {
                 logger.info(
                     "veille",
@@ -986,4 +1053,58 @@ fn now_iso() -> String {
 fn format_moment(moment: PrimitiveDateTime) -> String {
     let pattern = format_description!("[day]/[month] [hour]:[minute]");
     moment.format(&pattern).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use checkmate_core::config::{DefaultPaths, default_config};
+    use time::macros::date;
+
+    fn directory(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("checkmate-watcher-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("dossier");
+        path
+    }
+
+    #[test]
+    fn l_etat_de_veille_suit_les_fichiers() {
+        let dir = directory("veille-state");
+        let config_path = dir.join("config.toml");
+        let history_path = dir.join("history.json");
+        let mut paths = DefaultPaths::placeholder();
+        paths.history_file = history_path.clone();
+        let mut startup = default_config(&paths, checkmate_core::VERSION);
+        startup.cesar.base_url = "https://cesar.example.fr/".to_owned();
+        startup.cesar.username = "eleve".to_owned();
+        startup.watcher.history_file = history_path.clone();
+        config_io::save(&config_path, &startup, Some("secret"), None).expect("config");
+        let mut state = VeilleState::new(&startup, &config_path);
+        assert_eq!(state.config.veille.time, "19:00");
+
+        std::thread::sleep(Duration::from_millis(20));
+        let mut veille = startup.veille.clone();
+        veille.time = "20:00".to_owned();
+        config_io::save_veille(&config_path, &veille).expect("reglages");
+        state.refresh();
+        assert_eq!(state.config.veille.time, "20:00");
+
+        let mut store = HistoryStore::open(&history_path);
+        store
+            .set_last_check(date!(2026 - 12 - 18), "2026-12-18T19:00:00")
+            .expect("controle");
+        state.refresh();
+        assert_eq!(state.last_check, Some(date!(2026 - 12 - 18)));
+
+        std::thread::sleep(Duration::from_millis(20));
+        let mut other = HistoryStore::open(&history_path);
+        other
+            .set_last_check(date!(2026 - 12 - 19), "2026-12-19T19:00:00")
+            .expect("controle externe");
+        state.refresh();
+        assert_eq!(state.last_check, Some(date!(2026 - 12 - 19)));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
