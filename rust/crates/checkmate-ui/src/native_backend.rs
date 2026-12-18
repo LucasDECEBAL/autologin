@@ -145,6 +145,20 @@ impl Backend for NativeBackend {
     #[allow(clippy::too_many_lines)]
     fn action(&self, request: &ActionRequest) -> Result<ActionResult, ApiError> {
         let config = self.load_config()?;
+        let empty = serde_json::Value::Null;
+        let payload = request.payload.as_ref().unwrap_or(&empty);
+        if let Some(result) = runtime::veille_action(&self.config_path, request.action, payload) {
+            return result
+                .map(|value| ActionResult {
+                    ok: value.get("status").and_then(serde_json::Value::as_str) == Some("ok"),
+                    message: value
+                        .get("message")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    ..Default::default()
+                })
+                .map_err(|(status, message)| ApiError::Rejected { status, message });
+        }
         match request.action {
             "quit" | "stop" => {
                 let mut store =
@@ -464,6 +478,85 @@ windows = ["08:00-09:00"]
         let backend = NativeBackend::new(config_path.clone());
         let status = backend.status().expect("statut natif");
         assert_ne!(status.started_at, "");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn execute_les_actions_de_veille() {
+        let root = temp_dir("veille");
+        let history_path = root.join("history.json");
+        let config_path = root.join("config.toml");
+        let config_text = format!(
+            r#"
+[cesar]
+base_url = "https://cesar.example"
+username = "demo"
+password = "secret"
+
+[watcher]
+history_file = "{}"
+"#,
+            history_path.display().to_string().replace('\\', "/")
+        );
+        fs::write(&config_path, config_text).expect("config");
+        let backend = NativeBackend::new(config_path.clone());
+        let saved = backend
+            .action(&ActionRequest::veille(
+                "veille-save",
+                serde_json::json!({"veille": {"time": "20:30"}}),
+            ))
+            .expect("sauvegarde");
+        assert!(saved.ok);
+        let config = config_io::load_with(&config_path, false).expect("config");
+        assert_eq!(config.veille.time, "20:30");
+
+        let expected = backend
+            .action(&ActionRequest::veille(
+                "veille-expect",
+                serde_json::json!({"date": "2026-12-09", "course": "Anglais", "start": "10:00"}),
+            ))
+            .expect("absence prevue");
+        assert!(expected.ok);
+        let store = checkmate_platform::history_io::HistoryStore::open(&history_path);
+        assert!(store.history().is_expected(
+            time::macros::date!(2026 - 12 - 09),
+            "Anglais",
+            "10:00"
+        ));
+
+        let unexpect = backend
+            .action(&ActionRequest::veille(
+                "veille-unexpect",
+                serde_json::json!({"date": "2026-12-09", "course": "Anglais", "start": "10:00"}),
+            ))
+            .expect("retrait");
+        assert!(unexpect.ok);
+        let store = checkmate_platform::history_io::HistoryStore::open(&history_path);
+        assert!(!store.history().is_expected(
+            time::macros::date!(2026 - 12 - 09),
+            "Anglais",
+            "10:00"
+        ));
+
+        let _ = backend
+            .action(&ActionRequest::veille(
+                "veille-expect",
+                serde_json::json!({"date": "2026-12-09", "course": "Anglais", "start": "10:00"}),
+            ))
+            .expect("absence prevue");
+        let reset = backend
+            .action(&ActionRequest::veille(
+                "veille-reset",
+                serde_json::json!({}),
+            ))
+            .expect("reset");
+        assert!(reset.ok);
+        let store = checkmate_platform::history_io::HistoryStore::open(&history_path);
+        assert!(!store.history().is_expected(
+            time::macros::date!(2026 - 12 - 09),
+            "Anglais",
+            "10:00"
+        ));
         let _ = fs::remove_dir_all(root);
     }
 }

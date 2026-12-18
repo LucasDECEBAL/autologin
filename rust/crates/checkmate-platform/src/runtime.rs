@@ -620,9 +620,31 @@ fn serve(
     }
 }
 
+/// Execute une action de veille, partagee entre le serveur local et le backend
+/// natif de l'interface.
+///
+/// Rend `None` si l'action n'est pas une action de veille.
+pub fn veille_action(
+    config_path: &Path,
+    action: &str,
+    payload: &Value,
+) -> Option<Result<Value, (u16, String)>> {
+    match action {
+        "veille-check" => Some(veille_check(config_path, payload)),
+        "veille-expect" => Some(veille_expect(config_path, payload)),
+        "veille-unexpect" => Some(veille_unexpect(config_path, payload)),
+        "veille-reset" => Some(veille_reset(config_path)),
+        "veille-save" => Some(veille_save(config_path, payload)),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
     let action = payload["action"].as_str().unwrap_or_default();
+    if let Some(result) = veille_action(&context.config_path, action, payload) {
+        return result;
+    }
     match action {
         "quit" | "stop" => {
             context.stop.store(true, Ordering::Release);
@@ -641,11 +663,6 @@ fn perform(context: &ActionContext, payload: &Value) -> Result<Value, (u16, Stri
                 "message": "Notification de test envoyee."
             }))
         }
-        "veille-check" => veille_check(context, payload),
-        "veille-expect" => veille_expect(context, payload),
-        "veille-unexpect" => veille_unexpect(context, payload),
-        "veille-reset" => veille_reset(context),
-        "veille-save" => veille_save(context, payload),
         "mark-signed" => {
             let now = PrimitiveMoment::now();
             let moment = time::PrimitiveDateTime::new(now.date, now.time);
@@ -730,7 +747,7 @@ fn action_payload(payload: &Value) -> &Value {
     payload.get("payload").unwrap_or(payload)
 }
 
-fn veille_check(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+fn veille_check(config_path: &Path, payload: &Value) -> Result<Value, (u16, String)> {
     let fields = action_payload(payload);
     let date = fields
         .get("date")
@@ -741,8 +758,7 @@ fn veille_check(context: &ActionContext, payload: &Value) -> Result<Value, (u16,
         .get("dry_run")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let config =
-        config_io::load_with(&context.config_path, true).map_err(|error| (500, error.0))?;
+    let config = config_io::load_with(config_path, true).map_err(|error| (500, error.0))?;
     let outcome = veille::check(&config, date, dry_run).map_err(|error| (502, error))?;
     Ok(json!({
         "status": "ok",
@@ -755,7 +771,7 @@ fn veille_check(context: &ActionContext, payload: &Value) -> Result<Value, (u16,
     }))
 }
 
-fn veille_expect(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+fn veille_expect(config_path: &Path, payload: &Value) -> Result<Value, (u16, String)> {
     let fields = action_payload(payload);
     let date = fields
         .get("date")
@@ -775,7 +791,8 @@ fn veille_expect(context: &ActionContext, payload: &Value) -> Result<Value, (u16
         .map(checkmate_core::schedule::time_text)
         .map_err(|error| (400, error.0))?;
     let note = fields.get("note").and_then(Value::as_str);
-    let mut store = HistoryStore::open(&context.config.watcher.history_file);
+    let config = config_io::load_with(config_path, false).map_err(|error| (500, error.0))?;
+    let mut store = HistoryStore::open(&config.watcher.history_file);
     let inserted = store
         .expect(date, course, &start, note, Some(&veille::now_iso()))
         .map_err(|error| (500, format!("historique non enregistré : {error}")))?;
@@ -790,7 +807,7 @@ fn veille_expect(context: &ActionContext, payload: &Value) -> Result<Value, (u16
     }))
 }
 
-fn veille_unexpect(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+fn veille_unexpect(config_path: &Path, payload: &Value) -> Result<Value, (u16, String)> {
     let fields = action_payload(payload);
     let date = fields
         .get("date")
@@ -809,7 +826,8 @@ fn veille_unexpect(context: &ActionContext, payload: &Value) -> Result<Value, (u
     let start = checkmate_core::schedule::parse_time(start)
         .map(checkmate_core::schedule::time_text)
         .map_err(|error| (400, error.0))?;
-    let mut store = HistoryStore::open(&context.config.watcher.history_file);
+    let config = config_io::load_with(config_path, false).map_err(|error| (500, error.0))?;
+    let mut store = HistoryStore::open(&config.watcher.history_file);
     let removed = store
         .remove_expected(date, course, &start)
         .map_err(|error| (500, format!("historique non enregistré : {error}")))?;
@@ -824,8 +842,9 @@ fn veille_unexpect(context: &ActionContext, payload: &Value) -> Result<Value, (u
     }))
 }
 
-fn veille_reset(context: &ActionContext) -> Result<Value, (u16, String)> {
-    let mut store = HistoryStore::open(&context.config.watcher.history_file);
+fn veille_reset(config_path: &Path) -> Result<Value, (u16, String)> {
+    let config = config_io::load_with(config_path, false).map_err(|error| (500, error.0))?;
+    let mut store = HistoryStore::open(&config.watcher.history_file);
     store
         .reset()
         .map_err(|error| (500, format!("historique non enregistré : {error}")))?;
@@ -835,17 +854,16 @@ fn veille_reset(context: &ActionContext) -> Result<Value, (u16, String)> {
     }))
 }
 
-fn veille_save(context: &ActionContext, payload: &Value) -> Result<Value, (u16, String)> {
+fn veille_save(config_path: &Path, payload: &Value) -> Result<Value, (u16, String)> {
     let fields = action_payload(payload);
     let value = fields
         .get("veille")
         .cloned()
         .unwrap_or_else(|| fields.clone());
-    let current =
-        config_io::load_with(&context.config_path, false).map_err(|error| (500, error.0))?;
+    let current = config_io::load_with(config_path, false).map_err(|error| (500, error.0))?;
     let mut veille = current.veille;
     merge_veille(&mut veille, &value).map_err(|error| (400, error))?;
-    config_io::save_veille(&context.config_path, &veille).map_err(|error| (500, error.0))?;
+    config_io::save_veille(config_path, &veille).map_err(|error| (500, error.0))?;
     VEILLE_GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(json!({
         "status": "ok",
@@ -1073,9 +1091,9 @@ password = "secret"
             std::env::temp_dir().join(format!("checkmate-veille-save-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).expect("dossier");
-        let (context, config_path) = contexte_veille(&directory);
-        veille_save(&context, &json!({"veille": {"time": "20:00"}})).expect("premier");
-        veille_save(&context, &json!({"veille": {"reference_weeks": 4}})).expect("second");
+        let (_context, config_path) = contexte_veille(&directory);
+        veille_save(&config_path, &json!({"veille": {"time": "20:00"}})).expect("premier");
+        veille_save(&config_path, &json!({"veille": {"reference_weeks": 4}})).expect("second");
         let saved = config_io::load_with(&config_path, false).expect("relecture");
         assert_eq!(saved.veille.time, "20:00");
         assert_eq!(saved.veille.reference_weeks, 4);
@@ -1096,7 +1114,7 @@ password = "secret"
         assert_eq!(before["time"], "19:00");
         assert_eq!(before["reference_weeks"], 8);
         veille_save(
-            &context,
+            &config_path,
             &json!({"veille": {"time": "20:00", "reference_weeks": 4}}),
         )
         .expect("enregistrement");
