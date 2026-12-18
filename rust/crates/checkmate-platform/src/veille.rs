@@ -38,13 +38,14 @@ pub struct Outcome {
 /// La source est appelee une seule fois. En cas d'erreur, l'historique n'est
 /// ni modifie ni horodate : le prochain controle pourra reessayer. `today` est
 /// le jour reel du controle, distinct de `date` pour les controles retroactifs
-/// ou planifies.
+/// ou planifies. `persist` a faux calcule la detection sans ecrire l'historique.
 pub fn check_with_source<F>(
     config: &Config,
     date: Date,
     today: Date,
     fetched_at: &str,
     source_name: &str,
+    persist: bool,
     source: F,
 ) -> Result<Outcome, String>
 where
@@ -52,20 +53,34 @@ where
 {
     let mut store = HistoryStore::open(&config.watcher.history_file);
     let lessons = source(date)?;
-    let detection = store
-        .update(|history| {
-            absence::record_and_detect(
-                history,
-                date,
-                today,
-                lessons.clone(),
-                config.veille.detection(),
-                config.veille.retention_days,
-                fetched_at,
-                source_name,
-            )
-        })
-        .map_err(|error| format!("historique non enregistré : {error}"))?;
+    let detection = if persist {
+        store
+            .update(|history| {
+                absence::record_and_detect(
+                    history,
+                    date,
+                    today,
+                    lessons.clone(),
+                    config.veille.detection(),
+                    config.veille.retention_days,
+                    fetched_at,
+                    source_name,
+                )
+            })
+            .map_err(|error| format!("historique non enregistré : {error}"))?
+    } else {
+        let mut history = store.history().clone();
+        absence::record_and_detect(
+            &mut history,
+            date,
+            today,
+            lessons.clone(),
+            config.veille.detection(),
+            config.veille.retention_days,
+            fetched_at,
+            source_name,
+        )
+    };
     Ok(Outcome {
         date,
         detection,
@@ -96,7 +111,7 @@ fn check_impl(
     let mut session = CesarHttp::open(config).map_err(|error| error.0)?;
     let fetched_at = now_iso();
     let today = today();
-    let outcome = check_with_source(config, date, today, &fetched_at, "cesar", |day| {
+    let outcome = check_with_source(config, date, today, &fetched_at, "cesar", !dry_run, |day| {
         let absences = session.absences(day).map_err(|error| error.0)?;
         let calendar = session.day_lessons(day).map_err(|error| error.0)?;
         Ok(absence::merge_lessons(calendar, absences))
@@ -358,6 +373,7 @@ mod tests {
             date!(2026 - 12 - 09),
             "2026-12-09T19:00:00",
             "test",
+            true,
             |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
         )
         .expect("controle");
@@ -386,6 +402,7 @@ mod tests {
             date!(2026 - 12 - 10),
             "2026-12-09T19:00:00",
             "test",
+            true,
             |_| Err("CESAR indisponible".to_owned()),
         )
         .expect_err("erreur");
@@ -416,6 +433,7 @@ mod tests {
             date!(2026 - 12 - 10),
             "2026-12-10T19:00:00",
             "test",
+            true,
             |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
         )
         .expect("controle retroactif");
@@ -430,12 +448,38 @@ mod tests {
             date!(2026 - 12 - 10),
             "2026-12-10T19:05:00",
             "test",
+            true,
             |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Present)]),
         )
         .expect("controle futur");
         let reloaded = HistoryStore::open(&config.watcher.history_file);
         assert_eq!(reloaded.last_check_date(), Some(date!(2026 - 12 - 10)));
         assert!(reloaded.history().day(date!(2026 - 12 - 20)).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_dry_run_ne_modifie_pas_l_historique() {
+        let dir = directory("dry-run");
+        let config = config_with_history(&dir);
+        let mut store = HistoryStore::open(&config.watcher.history_file);
+        store
+            .set_last_check(date!(2026 - 12 - 08), "2026-12-08T19:00:00")
+            .expect("controle precedent");
+        let before = store.history().clone();
+        let outcome = check_with_source(
+            &config,
+            date!(2026 - 12 - 09),
+            date!(2026 - 12 - 10),
+            "2026-12-10T19:00:00",
+            "test",
+            false,
+            |_| Ok(vec![lesson("Anglais", "10:00", LessonStatus::Absent)]),
+        )
+        .expect("dry-run");
+        assert_eq!(outcome.lessons.len(), 1);
+        let reloaded = HistoryStore::open(&config.watcher.history_file);
+        assert_eq!(reloaded.history(), &before);
         let _ = fs::remove_dir_all(&dir);
     }
 

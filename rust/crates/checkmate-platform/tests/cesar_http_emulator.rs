@@ -131,10 +131,11 @@ fn controle_la_veille_complete_sur_l_emulateur() {
     for weeks in 1..=8 {
         let date = today - time::Duration::weeks(weeks);
         let stamp = format!("{}T19:00:00", absence::date_key(date));
-        let outcome = veille::check_with_source(&config, date, today, &stamp, "emulateur", |day| {
-            session.absences(day).map_err(|error| error.0)
-        })
-        .expect("reference");
+        let outcome =
+            veille::check_with_source(&config, date, today, &stamp, "emulateur", true, |day| {
+                session.absences(day).map_err(|error| error.0)
+            })
+            .expect("reference");
         assert!(
             !outcome.detection.unusual(),
             "une journee de reference ne doit rien signaler"
@@ -145,10 +146,11 @@ fn controle_la_veille_complete_sur_l_emulateur() {
         .send_json(serde_json::json!({"name": "alert"}))
         .expect("scenario d'absences");
     let stamp = format!("{}T19:00:00", absence::date_key(today));
-    let outcome = veille::check_with_source(&config, today, today, &stamp, "emulateur", |day| {
-        session.absences(day).map_err(|error| error.0)
-    })
-    .expect("controle du soir");
+    let outcome =
+        veille::check_with_source(&config, today, today, &stamp, "emulateur", true, |day| {
+            session.absences(day).map_err(|error| error.0)
+        })
+        .expect("controle du soir");
     assert!(outcome.detection.unusual());
     assert_eq!(outcome.detection.findings.len(), 2);
     assert_eq!(
