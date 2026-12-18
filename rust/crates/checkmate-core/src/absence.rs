@@ -297,19 +297,21 @@ impl History {
         let before_days = self.days.len();
         let before_expected = self.expected.len();
         let before_flags = self.flags.len();
+        let before_last_check = self.last_check_date.clone();
         self.days
-            .retain(|date, _| parse_date(date).is_none_or(|value| value >= cutoff));
+            .retain(|date, _| parse_date(date).is_some_and(|value| value >= cutoff));
         self.flags
-            .retain(|date, _| parse_date(date).is_none_or(|value| value >= cutoff));
+            .retain(|date, _| parse_date(date).is_some_and(|value| value >= cutoff));
         self.expected
-            .retain(|item| parse_date(&item.date).is_none_or(|value| value >= cutoff));
+            .retain(|item| parse_date(&item.date).is_some_and(|value| value >= cutoff));
         self.last_check_date = self
             .last_check_date
             .take()
-            .filter(|date| parse_date(date).is_none_or(|value| value >= cutoff));
+            .filter(|date| parse_date(date).is_some_and(|value| value >= cutoff));
         before_days != self.days.len()
             || before_flags != self.flags.len()
             || before_expected != self.expected.len()
+            || before_last_check != self.last_check_date
     }
 
     /// Efface tout l'historique et les absences prevues.
@@ -1133,6 +1135,41 @@ mod tests {
         assert!(history.prune(date!(2026 - 12 - 09), 365));
         assert!(history.day(date!(2024 - 01 - 01)).is_none());
         assert!(history.day(date!(2026 - 12 - 01)).is_some());
+    }
+
+    #[test]
+    fn purge_retire_les_dates_invalides() {
+        let mut history = History {
+            last_check_date: Some("date-invalide".to_owned()),
+            ..History::default()
+        };
+        history.days.insert("date-invalide".to_owned(), day(vec![]));
+        history
+            .flags
+            .insert("date-invalide".to_owned(), DayFlags::default());
+        history.expected.push(ExpectedAbsence {
+            date: "2026-13-40".to_owned(),
+            course: "Anglais".to_owned(),
+            start: "10:00".to_owned(),
+            note: None,
+            created_at: None,
+        });
+        assert!(history.prune(date!(2026 - 12 - 09), 365));
+        assert!(history.days.is_empty());
+        assert!(history.flags.is_empty());
+        assert_eq!(history.expected, Vec::<ExpectedAbsence>::new());
+        assert!(history.last_check_date.is_none());
+        assert!(!history.prune(date!(2026 - 12 - 09), 365));
+    }
+
+    #[test]
+    fn purge_signale_la_date_de_controle_retiree() {
+        let mut history = History {
+            last_check_date: Some("2024-01-01".to_owned()),
+            ..History::default()
+        };
+        assert!(history.prune(date!(2026 - 12 - 09), 365));
+        assert!(history.last_check_date.is_none());
     }
 
     #[test]
