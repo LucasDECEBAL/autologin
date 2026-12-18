@@ -233,9 +233,15 @@ fn compute_veille_snapshot(
     let store = HistoryStore::open(&config.watcher.history_file);
     let history = store.history();
     let checked_date = history
-        .last_check_date
+        .last_checked_day
         .as_deref()
-        .and_then(absence::parse_date);
+        .and_then(absence::parse_date)
+        .or_else(|| {
+            history
+                .last_check_date
+                .as_deref()
+                .and_then(absence::parse_date)
+        });
     let display_date = checked_date.unwrap_or(now.date);
     let detection = absence::detect(history, display_date, veille.detection());
     let lessons = history.day(display_date).map_or_else(Vec::new, |day| {
@@ -1159,14 +1165,19 @@ password = "secret"
             )
             .expect("journee");
         store
-            .set_last_check(time::macros::date!(2026 - 12 - 17), "2026-12-17T19:00:00")
+            .set_last_check(time::macros::date!(2026 - 12 - 18), "2026-12-18T08:00:00")
             .expect("controle");
+        store
+            .update(|history| {
+                history.last_checked_day = Some("2026-12-17".to_owned());
+            })
+            .expect("jour controle");
         let now = PrimitiveMoment {
             date: time::macros::date!(2026 - 12 - 18),
             time: time::Time::MIDNIGHT,
         };
         let value = veille_snapshot(&config, &config_path, now);
-        assert_eq!(value["last_check_date"], "2026-12-17");
+        assert_eq!(value["last_check_date"], "2026-12-18");
         assert_eq!(value["checked_today"], false);
         assert_eq!(value["lessons"].as_array().map(Vec::len), Some(1));
         assert_eq!(value["lessons"][0]["course"], "Anglais");

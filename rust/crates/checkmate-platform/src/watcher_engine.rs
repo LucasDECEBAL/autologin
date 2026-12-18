@@ -811,7 +811,7 @@ fn try_veille(
     match veille::check(&veille.config, &veille.config_path, date, dry_run) {
         Ok(outcome) => {
             *attempt = None;
-            veille.mark_checked(date);
+            veille.mark_checked(local_date());
             if outcome.detection.unusual() {
                 logger.info(
                     "veille",

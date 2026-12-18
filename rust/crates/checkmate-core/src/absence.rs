@@ -182,6 +182,9 @@ pub struct History {
     /// Date du dernier controle reussi.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_check_date: Option<String>,
+    /// Journee effectivement controlee lors du dernier controle reussi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_checked_day: Option<String>,
 }
 
 fn history_version() -> u32 {
@@ -197,6 +200,7 @@ impl Default for History {
             expected: Vec::new(),
             last_check: None,
             last_check_date: None,
+            last_checked_day: None,
         }
     }
 }
@@ -298,6 +302,7 @@ impl History {
         let before_expected = self.expected.len();
         let before_flags = self.flags.len();
         let before_last_check = self.last_check_date.clone();
+        let before_checked_day = self.last_checked_day.clone();
         self.days
             .retain(|date, _| parse_date(date).is_some_and(|value| value >= cutoff));
         self.flags
@@ -308,10 +313,15 @@ impl History {
             .last_check_date
             .take()
             .filter(|date| parse_date(date).is_some_and(|value| value >= cutoff));
+        self.last_checked_day = self
+            .last_checked_day
+            .take()
+            .filter(|date| parse_date(date).is_some_and(|value| value >= cutoff));
         before_days != self.days.len()
             || before_flags != self.flags.len()
             || before_expected != self.expected.len()
             || before_last_check != self.last_check_date
+            || before_checked_day != self.last_checked_day
     }
 
     /// Efface tout l'historique et les absences prevues.
@@ -487,6 +497,7 @@ pub fn record_and_detect(
     };
     history.record_day(date, day, Some(fetched_at));
     history.set_last_check(today, fetched_at);
+    history.last_checked_day = Some(date_key(date));
     let detection = detect(history, date, config);
     history.flags.insert(
         date_key(date),
@@ -1143,6 +1154,7 @@ mod tests {
     fn purge_retire_les_dates_invalides() {
         let mut history = History {
             last_check_date: Some("date-invalide".to_owned()),
+            last_checked_day: Some("date-invalide".to_owned()),
             ..History::default()
         };
         history.days.insert("date-invalide".to_owned(), day(vec![]));
@@ -1161,6 +1173,7 @@ mod tests {
         assert!(history.flags.is_empty());
         assert_eq!(history.expected, Vec::<ExpectedAbsence>::new());
         assert!(history.last_check_date.is_none());
+        assert!(history.last_checked_day.is_none());
         assert!(!history.prune(date!(2026 - 12 - 09), 365));
     }
 
