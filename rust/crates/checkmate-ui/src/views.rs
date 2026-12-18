@@ -435,8 +435,14 @@ fn veille_dashboard_card(
     theme: &Theme,
     cx: &mut Context<CheckmateApp>,
 ) -> Div {
+    let pending = veille.last_check_date.is_none() || veille.last_check_at.is_none();
     let detail = if !veille.enabled {
         "Désactivée. Ouvre les réglages pour choisir l'heure et les signaux.".to_owned()
+    } else if pending {
+        format!(
+            "Aucun contrôle enregistré. Prochain contrôle à {}.",
+            veille.time
+        )
     } else if veille.unusual {
         let mut names = veille
             .findings
@@ -545,6 +551,8 @@ pub fn veille(
 fn veille_hero_title(veille: &VeilleView) -> String {
     if !veille.enabled {
         "Veille désactivée".to_owned()
+    } else if veille.last_check_date.is_none() || veille.last_check_at.is_none() {
+        "En attente du premier contrôle".to_owned()
     } else if veille.unusual {
         match veille.findings.len() {
             1 => "1 absence inhabituelle".to_owned(),
@@ -4214,12 +4222,23 @@ mod tests {
         let mut veille = VeilleView {
             enabled: true,
             unusual: true,
+            last_check_at: Some("2026-11-27T19:00:00".to_owned()),
+            last_check_date: Some("2026-11-27".to_owned()),
             ..VeilleView::default()
         };
         veille.findings.push(VeilleFindingView::default());
         assert_eq!(veille_hero_title(&veille), "1 absence inhabituelle");
         veille.findings.push(VeilleFindingView::default());
         assert_eq!(veille_hero_title(&veille), "2 absences inhabituelles");
+    }
+
+    #[test]
+    fn le_titre_de_la_veille_en_attente() {
+        let veille = VeilleView {
+            enabled: true,
+            ..VeilleView::default()
+        };
+        assert_eq!(veille_hero_title(&veille), "En attente du premier contrôle");
     }
 
     #[test]

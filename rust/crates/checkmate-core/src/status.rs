@@ -74,9 +74,13 @@ impl StatusSnapshot {
 }
 
 impl VeilleView {
+    fn pending(&self) -> bool {
+        self.last_check_date.is_none() || self.last_check_at.is_none()
+    }
+
     /// Ton visuel de la carte de veille.
     pub fn tone(&self) -> Tone {
-        if !self.enabled {
+        if !self.enabled || self.pending() {
             Tone::Neutral
         } else if self.unusual {
             Tone::Warning
@@ -89,6 +93,8 @@ impl VeilleView {
     pub fn status_label(&self) -> &'static str {
         if !self.enabled {
             "Désactivée"
+        } else if self.pending() {
+            "En attente du premier contrôle"
         } else if self.unusual {
             "Absences inhabituelles"
         } else {
@@ -378,7 +384,7 @@ impl ActionResult {
 
 #[cfg(test)]
 mod tests {
-    use super::StatusSnapshot;
+    use super::{StatusSnapshot, Tone, VeilleView};
 
     fn snapshot(mode: &str) -> StatusSnapshot {
         StatusSnapshot {
@@ -408,12 +414,31 @@ mod tests {
 
     #[test]
     fn classe_les_modes_connus() {
-        use super::Tone;
         assert_eq!(snapshot("active").tone(), Tone::Active);
         assert_eq!(snapshot("signing").tone(), Tone::Active);
         assert_eq!(snapshot("outside").tone(), Tone::Idle);
         assert_eq!(snapshot("error").tone(), Tone::Error);
         assert_eq!(snapshot("blocked").tone(), Tone::Warning);
         assert_eq!(snapshot("inconnu").tone(), Tone::Neutral);
+    }
+
+    #[test]
+    fn la_veille_en_attente_n_est_pas_verte() {
+        let pending = VeilleView {
+            enabled: true,
+            unusual: true,
+            ..VeilleView::default()
+        };
+        assert_eq!(pending.tone(), Tone::Neutral);
+        assert_eq!(pending.status_label(), "En attente du premier contrôle");
+
+        let checked = VeilleView {
+            enabled: true,
+            last_check_at: Some("2026-12-18T19:00:00".to_owned()),
+            last_check_date: Some("2026-12-18".to_owned()),
+            ..VeilleView::default()
+        };
+        assert_eq!(checked.tone(), Tone::Active);
+        assert_eq!(checked.status_label(), "Journée normale");
     }
 }
